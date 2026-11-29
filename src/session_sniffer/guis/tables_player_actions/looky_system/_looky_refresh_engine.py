@@ -134,7 +134,6 @@ class _DbLookupSnapshot:
 
     ip_to_entries: dict[str, list[tuple[str, bool, int, str]]]
     all_usernames_cf: set[str]
-    canonical_name_by_cf: dict[str, str]
     notes_by_cf: dict[str, str]
     unconfirmed_ips_by_cf: dict[str, list[tuple[str, str]]]
 
@@ -142,12 +141,11 @@ class _DbLookupSnapshot:
 def _collect_existing_usernames(db_path: Path) -> _DbLookupSnapshot:
     """Build a `_DbLookupSnapshot` for the given database file."""
     ip_to_entries, ip_to_seen = dict[str, list[tuple[str, bool, int, str]]](), dict[str, dict[str, int]]()
-    all_usernames_cf, canonical_name_by_cf, notes_by_cf = set[str](), dict[str, str](), dict[str, str]()
+    all_usernames_cf, notes_by_cf = set[str](), dict[str, str]()
     unconfirmed_ips_by_cf, seen_unconfirmed_ips = defaultdict[str, list[tuple[str, str]]](list), defaultdict[str, set[str]](set)
     for entry in load_userip_database_model(db_path).entries:
         username_cf = entry.username.casefold()
         all_usernames_cf.add(username_cf)
-        canonical_name_by_cf.setdefault(username_cf, entry.username)
         if entry.notes and username_cf not in notes_by_cf:
             notes_by_cf[username_cf] = entry.notes
         if not entry.is_looky and not entry.detections_count and is_single_ipv4(entry.ip) and entry.ip not in seen_unconfirmed_ips[username_cf]:
@@ -162,7 +160,7 @@ def _collect_existing_usernames(db_path: Path) -> _DbLookupSnapshot:
             entries_for_ip = ip_to_entries[entry.ip]
             prev_name, prev_looky, prev_det, prev_notes = entries_for_ip[existing_idx]
             entries_for_ip[existing_idx] = (prev_name, prev_looky or entry.is_looky, max(prev_det, entry.detections_count), prev_notes or entry.notes)
-    return _DbLookupSnapshot(ip_to_entries, all_usernames_cf, canonical_name_by_cf, notes_by_cf, unconfirmed_ips_by_cf)
+    return _DbLookupSnapshot(ip_to_entries, all_usernames_cf, notes_by_cf, unconfirmed_ips_by_cf)
 
 
 @dataclass(slots=True)
@@ -246,16 +244,18 @@ def build_pending_entries_for_database(
         ip_target_db = (ip_owners.get(ip) or next((db for db in matched_non_random if db.stem.casefold() != 'randomlist'), None)) if is_searchlist else None
         seen_new_cf: set[str] = set()
         for player_entry in players:
-            name_cf = player_entry.name.casefold()
-            if name_cf in seen_new_cf:
+            looky_name = player_entry.name.strip()
+            name_cf = looky_name.casefold()
+            if not looky_name or name_cf in seen_new_cf:
                 continue
             if (existing_info := existing_by_cf.get(name_cf)) is not None:
-                display_name, existing_is_looky, existing_det, existing_notes = existing_info
+                _, existing_is_looky, existing_det, existing_notes = existing_info
+                display_name = looky_name
                 if is_searchlist and not existing_notes:
                     existing_notes = snapshot.notes_by_cf.get(name_cf, '')
                 is_confirmation, is_known = True, True
             else:
-                display_name = snapshot.canonical_name_by_cf.get(name_cf, player_entry.name)
+                display_name = looky_name
                 existing_notes = snapshot.notes_by_cf.get(name_cf, '') if is_searchlist else ''
                 existing_is_looky, existing_det, is_confirmation, is_known = False, 0, False, name_cf in snapshot.all_usernames_cf
 

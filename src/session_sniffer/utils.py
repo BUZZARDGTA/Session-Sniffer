@@ -41,7 +41,7 @@ from session_sniffer.utils_exceptions import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
     from packaging.version import Version
 
@@ -352,6 +352,44 @@ def dedup_preserve_order[T](*iterables: Iterable[T]) -> list[T]:
             if item not in seen:
                 seen.add(item)
                 unique.append(item)
+
+    return unique
+
+
+def build_canonical_username_map(*iterables: Iterable[str]) -> dict[str, str]:
+    """Build a `{casefold: username}` map from username iterables ordered from highest to lowest authority."""
+    canonical_by_cf: dict[str, str] = {}
+    for iterable in iterables:
+        for raw_name in iterable:
+            cleaned = raw_name.strip()
+            if cleaned:
+                canonical_by_cf.setdefault(cleaned.casefold(), cleaned)
+    return canonical_by_cf
+
+
+def dedup_usernames_preserve_order(
+    *iterables: Iterable[str],
+    canonical_by_cf: Mapping[str, str] | None = None,
+) -> list[str]:
+    """Concatenate username iterables while deduplicating case-insensitively and preserving order.
+
+    When *canonical_by_cf* maps a username's casefolded key to an authoritative casing,
+    that canonical casing is emitted in place of any differently cased variant while
+    preserving the username's first-seen position.
+    """
+    seen_cf: set[str] = set()
+    unique: list[str] = []
+
+    for iterable in iterables:
+        for raw_name in iterable:
+            cleaned = raw_name.strip()
+            if not cleaned:
+                continue
+            folded = cleaned.casefold()
+            if folded not in seen_cf:
+                seen_cf.add(folded)
+                canonical = canonical_by_cf.get(folded, '') if canonical_by_cf is not None else ''
+                unique.append(canonical or cleaned)
 
     return unique
 

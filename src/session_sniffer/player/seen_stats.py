@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from session_sniffer.constants.standard import LOCAL_TZ
 from session_sniffer.models import SessionLogFile
+from session_sniffer.utils import dedup_usernames_preserve_order
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -167,7 +168,7 @@ def _update_entry_metadata(entry: LeaderboardEntry, player_info: dict[str, Any],
     """Update display metadata from a player entry."""
     raw_usernames = player_info.get('Usernames')
     if isinstance(raw_usernames, list) and raw_usernames and (overwrite or not entry.usernames):
-        entry.usernames = _to_str_list(cast('list[object]', raw_usernames))
+        entry.usernames = dedup_usernames_preserve_order(_to_str_list(cast('list[object]', raw_usernames)))
 
     raw_country = player_info.get('Country')
     if isinstance(raw_country, str) and raw_country != _UNRESOLVED_LOOKUP and (overwrite or not entry.country):

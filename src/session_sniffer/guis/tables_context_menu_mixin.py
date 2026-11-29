@@ -38,7 +38,7 @@ from session_sniffer.player.session_host import HostDiagnosticsSnapshot, Session
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings.settings import Settings
 from session_sniffer.text_utils import format_elapsed_time
-from session_sniffer.utils import dedup_preserve_order, run_cmd_script
+from session_sniffer.utils import dedup_preserve_order, dedup_usernames_preserve_order, run_cmd_script
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -170,7 +170,7 @@ class TableContextMenuMixin(QTableView):
                 )
                 return
 
-            all_usernames = dedup_preserve_order(*(resolve_usernames_for_player(player, include_relay_mod_menus=True) for player in players))
+            all_usernames = dedup_usernames_preserve_order(*(resolve_usernames_for_player(player, include_relay_mod_menus=True) for player in players))
             if not all_usernames:
                 return
             if len(all_usernames) == 1:

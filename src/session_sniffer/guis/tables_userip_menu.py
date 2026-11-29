@@ -48,7 +48,7 @@ from session_sniffer.player.userip_groups import MIN_GROUP_USERNAMES
 from session_sniffer.player.userip_loader import collect_split_account_groups, collect_userip_account_groups, get_cached_userip_databases
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings.settings import Settings
-from session_sniffer.utils import dedup_preserve_order
+from session_sniffer.utils import dedup_usernames_preserve_order
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -491,7 +491,7 @@ def build_userip_menu(
     persisted_usernames = collect_persisted_usernames_for_ip(player.userip.db_path, ip_address)
     userip_seeds, _ = get_player_userip_group_seeds(player, persisted_usernames=persisted_usernames)
     live_non_detached = [u for u in resolve_usernames_for_player(player) if u.casefold() not in player.detached_userip_usernames_cf]
-    _add_resolve_split_group_if_needed(userip_menu, dedup_preserve_order(userip_seeds, live_non_detached))
+    _add_resolve_split_group_if_needed(userip_menu, dedup_usernames_preserve_order(userip_seeds, live_non_detached))
     userip_menu.addSeparator()
     add_action(
         userip_menu,
@@ -705,7 +705,7 @@ def build_userip_menu_multi(
     if all(not UserIPDatabases.is_known_ip(ip) for ip in ip_addresses):
         userip_menu = add_menu(context_menu, tr('UserIP'), icon=QIcon(str(ICONS_DIR_PATH / 'database.svg')))
         add_userip_menu = add_menu(userip_menu, tr('Add Selected'), icon=QIcon(str(ICONS_DIR_PATH / 'plus.svg')))
-        all_usernames = dedup_preserve_order(*(resolve_usernames_for_player(player) for player in players))
+        all_usernames = dedup_usernames_preserve_order(*(resolve_usernames_for_player(player) for player in players))
         populate_userip_databases_menu(
             add_userip_menu,
             UserIPDatabases.get_userip_database_filepaths(),
@@ -748,7 +748,7 @@ def build_userip_menu_multi(
                 icon=QIcon(str(ICONS_DIR_PATH / 'square-pen.svg')),
             )
 
-        selected_usernames = dedup_preserve_order(
+        selected_usernames = dedup_usernames_preserve_order(
             *((p.userip.usernames if p.userip is not None else resolve_usernames_for_player(p)) for p in players),
         )
         if len(selected_usernames) >= MIN_GROUP_USERNAMES:

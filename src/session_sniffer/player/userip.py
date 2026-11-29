@@ -24,7 +24,7 @@ from session_sniffer.player.userip_groups import are_usernames_unlinked, build_k
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings import Settings
 from session_sniffer.text_utils import format_triple_quoted_text, split_usernames
-from session_sniffer.utils import dedup_preserve_order
+from session_sniffer.utils import dedup_preserve_order, dedup_usernames_preserve_order
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -287,7 +287,8 @@ class UserIPDatabases:
                 sources=[entry_model.source], detections_count=entry_model.detections_count, added_at=entry_model.added_at,
                 updated_at=entry_model.updated_at, first_seen_at=entry_model.first_seen_at, last_seen_at=entry_model.last_seen_at,
             )
-        if username not in existing.usernames:
+        username_cf = username.casefold()
+        if all(existing_name.casefold() != username_cf for existing_name in existing.usernames):
             existing.usernames.append(username)
         if note and note not in existing.notes:
             existing.notes.append(note)
@@ -312,7 +313,8 @@ class UserIPDatabases:
             existing_index = build_state.conflict_index_by_key.get(conflict_lookup_key)
             if existing_index is not None:
                 existing_conflict = build_state.conflicts[existing_index]
-                if username not in split_usernames(existing_conflict.conflicting_username):
+                username_cf = username.casefold()
+                if all(name.casefold() != username_cf for name in split_usernames(existing_conflict.conflicting_username)):
                     build_state.conflicts[existing_index] = existing_conflict._replace(
                         conflicting_username=f'{existing_conflict.conflicting_username}, {username}',
                     )
@@ -425,7 +427,8 @@ class UserIPDatabases:
         existing_index = range_index_by_key.get(range_key)
         if existing_index is not None:
             existing = range_entries[existing_index]
-            if username not in existing.usernames:
+            username_cf = username.casefold()
+            if all(existing_name.casefold() != username_cf for existing_name in existing.usernames):
                 existing.usernames.append(username)
             if note and note not in existing.notes:
                 existing.notes.append(note)
@@ -495,10 +498,10 @@ class UserIPDatabases:
             last_seen_at = pick_latest_iso(last_seen_at, matched.last_seen_at)
 
         return UserIP(
-            ip=ip, db_path=primary.db_path, settings=primary.settings, usernames=dedup_preserve_order(combined_usernames),
+            ip=ip, db_path=primary.db_path, settings=primary.settings, usernames=dedup_usernames_preserve_order(combined_usernames),
             notes=dedup_preserve_order(combined_notes), sources=dedup_preserve_order(combined_sources), detections_count=detections_count,
             added_at=added_at, updated_at=updated_at, first_seen_at=first_seen_at, last_seen_at=last_seen_at,
-            known_alts=tuple(alt for alt in dedup_preserve_order(combined_known_alts) if alt.casefold() not in direct_cfs),
+            known_alts=tuple(alt for alt in dedup_usernames_preserve_order(combined_known_alts) if alt.casefold() not in direct_cfs),
         )
 
     @staticmethod
@@ -618,14 +621,14 @@ class UserIPDatabases:
             for ip, userip_obj in list(ip_to_userip.items()):
                 expanded = cls._expand_usernames_with_cluster_dict(userip_obj.usernames, known_alts_clusters)
                 if expanded != userip_obj.usernames:
-                    existing_names = set(userip_obj.usernames)
-                    ip_to_userip[ip] = userip_obj._replace(usernames=expanded, known_alts=tuple(n for n in expanded if n not in existing_names))
+                    existing_cfs = {n.casefold() for n in userip_obj.usernames}
+                    ip_to_userip[ip] = userip_obj._replace(usernames=expanded, known_alts=tuple(n for n in expanded if n.casefold() not in existing_cfs))
 
             for index, range_obj in enumerate(range_entries):
                 expanded = cls._expand_usernames_with_cluster_dict(range_obj.usernames, known_alts_clusters)
                 if expanded != range_obj.usernames:
-                    existing_names = set(range_obj.usernames)
-                    range_entries[index] = range_obj._replace(usernames=expanded, known_alts=tuple(n for n in expanded if n not in existing_names))
+                    existing_cfs = {n.casefold() for n in range_obj.usernames}
+                    range_entries[index] = range_obj._replace(usernames=expanded, known_alts=tuple(n for n in expanded if n.casefold() not in existing_cfs))
 
         include_looky_for_snapshots = Settings.looky_enabled and Settings.is_gta5_feature_set() and CaptureState.is_local_capture()
 
@@ -841,7 +844,7 @@ class UserIPDatabases:
             kept_usernames = [next((u for u in userip.usernames if u.casefold() not in excluded_cf), userip.usernames[0])]
 
         kept_cfs = {u.casefold() for u in kept_usernames}
-        anchor_and_kept = dedup_preserve_order(anchors, kept_usernames)
+        anchor_and_kept = dedup_usernames_preserve_order(anchors, kept_usernames)
         kept_alts = tuple(
             alt for alt in userip.known_alts
             if alt.casefold() not in excluded_cf and alt.casefold() not in kept_cfs and not any(are_usernames_unlinked(alt, ref) for ref in anchor_and_kept)

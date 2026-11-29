@@ -57,10 +57,11 @@ from session_sniffer.networking.looky_system import (
 from session_sniffer.player.registry import SessionTracker
 from session_sniffer.player.userip import UserIPDatabases
 from session_sniffer.player.userip_groups import record_looky_db_correlation
-from session_sniffer.player.userip_loader import update_userip_databases
+from session_sniffer.player.userip_loader import sync_userip_username_casing, update_userip_databases
 from session_sniffer.rendering_core.events import wake_rendering_core
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings.settings import Settings
+from session_sniffer.utils import build_canonical_username_map
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -468,7 +469,16 @@ def sync_player_looky_usernames_and_userip(
     live_update: tuple[Player, Sequence[str]] | None,
     snapshot_updates: Sequence[tuple[Player, Sequence[str]]],
 ) -> None:
-    """Correlate Looky usernames with UserIP databases, re-resolve `userip`, rebuild usernames, and wake the renderer."""
+    """Correlate Looky usernames with UserIP databases, sync canonical casing, re-resolve `userip`, rebuild usernames, and wake the renderer."""
+    authoritative_by_cf = (
+        player.get_authoritative_username_casing_map(looky_usernames=player_looky_names)
+        if isinstance(player, Player)
+        else build_canonical_username_map(player_looky_names)
+    )
+    if live_update is not None:
+        for cf, canonical_name in live_update[0].get_authoritative_username_casing_map(looky_usernames=live_update[1]).items():
+            authoritative_by_cf.setdefault(cf, canonical_name)
+    sync_userip_username_casing(authoritative_by_cf)
     record_looky_db_correlation(player_looky_names, UserIPDatabases.get_known_username_dbs_cf())
     update_userip_databases()
     player.userip = UserIPDatabases.resolve_userip_for_player(player) if isinstance(player, Player) else UserIPDatabases.resolve_userip(player.ip)

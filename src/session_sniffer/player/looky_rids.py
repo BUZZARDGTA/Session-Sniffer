@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING
 from session_sniffer.models.player import Player
 from session_sniffer.networking.looky_system import get_cached_rid_for_username
 from session_sniffer.player.registry import PlayersRegistry, SessionTracker
-from session_sniffer.utils import dedup_preserve_order
+from session_sniffer.utils import dedup_usernames_preserve_order
 
 if TYPE_CHECKING:
     from session_sniffer.guis.tables_player_actions._ip_lookup_dialog import StandaloneIPLookup
@@ -47,10 +47,10 @@ def resolve_player_rockstar_ids(target: Player | StandaloneIPLookup) -> list[tup
                     if resolved:
                         break
 
-    candidate_names = dedup_preserve_order(
+    candidate_names = dedup_usernames_preserve_order(
+        target.mod_menus.usernames if isinstance(target, Player) and target.mod_menus is not None else (),
         target.userip.usernames if target.userip is not None else (),
         target.usernames,
-        target.mod_menus.usernames if isinstance(target, Player) and target.mod_menus is not None else (),
     )
     for username in candidate_names:
         cleaned = username.strip()

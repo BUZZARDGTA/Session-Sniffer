@@ -51,7 +51,7 @@ from session_sniffer.player.userip_loader import (
 )
 from session_sniffer.player.userip_log_history import enrich_userip_entry_from_logs
 from session_sniffer.rendering_core.events import wake_rendering_core
-from session_sniffer.utils import dedup_preserve_order
+from session_sniffer.utils import dedup_usernames_preserve_order
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -365,7 +365,7 @@ class UserIPEntriesOperationsMixin(QDialog):
 
     def _collect_existing_usernames_for_entry(self, entry_value: str, *, database_path: Path | None = None) -> list[str]:
         """Return existing usernames in the table model for *entry_value* (scoped to *database_path* when provided)."""
-        return dedup_preserve_order(
+        return dedup_usernames_preserve_order(
             username
             for row in range(self._model.rowCount())
             if self._get_row_entry_value(row) == entry_value
@@ -429,7 +429,7 @@ class UserIPEntriesOperationsMixin(QDialog):
         with QSignalBlocker(self._fs_watcher):
             added_pairs = append_userip_entries(database_path, new_entry_models, anchor_usernames_by_ip={entry_value: anchor_username} if anchor_username else None)
             if added_pairs:
-                group_candidates = dedup_preserve_order(([anchor_username] if anchor_username else ()), added_usernames)
+                group_candidates = dedup_usernames_preserve_order(([anchor_username] if anchor_username else ()), added_usernames)
                 if len(group_candidates) >= MIN_GROUP_USERNAMES:
                     group_usernames(group_candidates, self._account_group_clusters_map())
                 refresh_userip_and_wake_renderer()
@@ -524,7 +524,7 @@ class UserIPEntriesOperationsMixin(QDialog):
         if not self._dirty:
             ref_anchor = anchor_username or (existing_names[0] if existing_names else '')
             linked_existing = [name for name in existing_names if not ref_anchor or not are_usernames_unlinked(name, ref_anchor)]
-            group_candidates = dedup_preserve_order(linked_existing, ([anchor_username] if anchor_username else ()), added_usernames)
+            group_candidates = dedup_usernames_preserve_order(linked_existing, ([anchor_username] if anchor_username else ()), added_usernames)
             if len(group_candidates) >= MIN_GROUP_USERNAMES:
                 with QSignalBlocker(self._fs_watcher):
                     if group_usernames(group_candidates, self._account_group_clusters_map()):

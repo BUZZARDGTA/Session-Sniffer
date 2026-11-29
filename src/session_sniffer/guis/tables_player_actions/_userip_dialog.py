@@ -40,7 +40,7 @@ from session_sniffer.player.userip_groups import (
 from session_sniffer.player.userip_loader import collect_userip_account_groups, get_account_group_clusters_map
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings import Settings
-from session_sniffer.utils import dedup_preserve_order
+from session_sniffer.utils import dedup_usernames_preserve_order
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -62,7 +62,12 @@ class UserIPDetectedDialog(PlayerInfoDialogMixin):
         if self._player.userip is None and self._userip is not None:
             self._player.userip = self._userip
         if self._userip is not None and self._userip.usernames:
-            self._player.usernames = dedup_preserve_order(self._player.usernames, self._userip.usernames)
+            include_looky = Settings.looky_enabled and Settings.is_gta5_feature_set() and CaptureState.is_local_capture()
+            self._player.usernames = dedup_usernames_preserve_order(
+                self._player.usernames,
+                self._userip.usernames,
+                canonical_by_cf=self._player.get_authoritative_username_casing_map(include_looky=include_looky),
+            )
 
         initial_usernames = self._get_usernames()
         display = format_player_display(player.ip, initial_usernames)
@@ -96,7 +101,12 @@ class UserIPDetectedDialog(PlayerInfoDialogMixin):
         if resolved is not None:
             self._player.userip = resolved
             if resolved.usernames:
-                self._player.usernames = dedup_preserve_order(self._player.usernames, resolved.usernames)
+                include_looky = Settings.looky_enabled and Settings.is_gta5_feature_set() and CaptureState.is_local_capture()
+                self._player.usernames = dedup_usernames_preserve_order(
+                    self._player.usernames,
+                    resolved.usernames,
+                    canonical_by_cf=self._player.get_authoritative_username_casing_map(include_looky=include_looky),
+                )
             return resolved
         return None
 
@@ -104,7 +114,12 @@ class UserIPDetectedDialog(PlayerInfoDialogMixin):
         userip = self._get_userip()
         userip_names = userip.usernames if userip is not None else []
         if self._player.usernames and userip_names:
-            return dedup_preserve_order(self._player.usernames, userip_names)
+            include_looky = Settings.looky_enabled and Settings.is_gta5_feature_set() and CaptureState.is_local_capture()
+            return dedup_usernames_preserve_order(
+                self._player.usernames,
+                userip_names,
+                canonical_by_cf=self._player.get_authoritative_username_casing_map(include_looky=include_looky),
+            )
         if self._player.usernames:
             return self._player.usernames
         return list(userip_names)
@@ -263,7 +278,7 @@ def get_player_userip_group_seeds(player: Player, *, persisted_usernames: Sequen
     filtered = UserIPDatabases.filter_userip_for_player(player, player.userip) or UserIPDatabases.resolve_userip_for_player(player)
     if filtered is None:
         seeds = [u for u in resolve_usernames_for_player(player) if u.strip() and u.strip().casefold() not in player.detached_userip_usernames_cf]
-        return dedup_preserve_order(seeds), frozenset(player.detached_userip_usernames_cf)
+        return dedup_usernames_preserve_order(seeds), frozenset(player.detached_userip_usernames_cf)
 
     filtered_cfs = {u.strip().casefold() for u in filtered.usernames if u.strip()}
     raw_persisted = list(persisted_usernames) if persisted_usernames is not None else collect_persisted_usernames_for_ip(filtered.db_path, player.ip)
@@ -273,7 +288,7 @@ def get_player_userip_group_seeds(player: Player, *, persisted_usernames: Sequen
             if e.username.strip() and e.ip.strip() == player.ip and (not filtered_cfs or e.username.strip().casefold() in filtered_cfs)
         ]
     ):
-        raw_persisted = dedup_preserve_order(exact_names)
+        raw_persisted = dedup_usernames_preserve_order(exact_names)
 
     base_candidates = raw_persisted if (exact_ip_first and raw_persisted) else list(filtered.usernames)
     non_detached = [u for u in base_candidates if u.strip() and u.strip().casefold() not in player.detached_userip_usernames_cf]
@@ -282,7 +297,7 @@ def get_player_userip_group_seeds(player: Player, *, persisted_usernames: Sequen
         u for u in raw_persisted
         if u.strip() and u.strip().casefold() not in player.detached_userip_usernames_cf and not any(are_usernames_unlinked(u, a) for a in anchors)
     ]
-    return dedup_preserve_order(anchors, extra_persisted), frozenset(player.detached_userip_usernames_cf) if non_detached else frozenset()
+    return dedup_usernames_preserve_order(anchors, extra_persisted), frozenset(player.detached_userip_usernames_cf) if non_detached else frozenset()
 
 
 def collect_grouped_usernames_for_player(player: Player, *, persisted_usernames: Sequence[str] | None = None) -> list[str]:
@@ -293,7 +308,7 @@ def collect_grouped_usernames_for_player(player: Player, *, persisted_usernames:
     seed_cfs = {u.casefold() for u in seeds}
     groups = collect_userip_account_groups(include_disabled=False, excluded_cfs=excluded_cfs, extra_seed_usernames=seeds)
     matched_names = [u for group in groups if group.usernames_cf & seed_cfs for u in group.usernames]
-    candidates = [u for u in dedup_preserve_order(seeds, matched_names) if u.casefold() not in excluded_cfs]
+    candidates = [u for u in dedup_usernames_preserve_order(seeds, matched_names) if u.casefold() not in excluded_cfs]
     if len(candidates) <= 1:
         return candidates
     return [u for u in candidates if any(u.casefold() != v.casefold() and not are_usernames_unlinked(u, v) for v in candidates)]
@@ -312,7 +327,7 @@ def prompt_and_group_with(parent: QWidget, source_usernames: Sequence[str]) -> t
     if not ok or not target_username.strip():
         return None
     target_clean = target_username.strip()
-    combined = dedup_preserve_order(source_usernames, [target_clean])
+    combined = dedup_usernames_preserve_order(source_usernames, [target_clean])
     if len(combined) < MIN_GROUP_USERNAMES:
         QMessageBox.information(parent, TITLE, tr('Please enter a different username to group with.'))
         return None
@@ -339,7 +354,7 @@ def prompt_and_ungroup(parent: QWidget, group_members: list[str], *, selected_ip
 
 def userip_group_with(parent: QWidget, players: Sequence[Player]) -> None:
     """Prompt the user to type/select a username and group it with the selected player(s)' usernames."""
-    source_usernames = dedup_preserve_order(
+    source_usernames = dedup_usernames_preserve_order(
         *((player.userip.usernames if player.userip is not None and player.userip.usernames else resolve_usernames_for_player(player)) for player in players),
     )
     if not source_usernames:
@@ -363,7 +378,7 @@ def userip_group_with(parent: QWidget, players: Sequence[Player]) -> None:
 
 def userip_group_selected(parent: QWidget, players: Sequence[Player]) -> None:
     """Group all usernames across the selected players together."""
-    usernames = dedup_preserve_order(
+    usernames = dedup_usernames_preserve_order(
         *((player.userip.usernames if player.userip is not None and player.userip.usernames else resolve_usernames_for_player(player)) for player in players),
     )
     if len(usernames) < MIN_GROUP_USERNAMES:
@@ -405,7 +420,7 @@ def get_player_looky_username_lists(player: Player) -> tuple[list[str], list[str
     with player.looky_system.lock:
         active_names = list(player.looky_system.usernames)
         cached_removed = list(player.looky_system.removed_usernames)
-    removed_names = dedup_preserve_order(cached_removed, get_excluded_looky_usernames(player.ip))
+    removed_names = dedup_usernames_preserve_order(cached_removed, get_excluded_looky_usernames(player.ip))
     return active_names, removed_names
 
 
@@ -446,7 +461,7 @@ def looky_remove_usernames_for_player(parent: QWidget, player: Player, active_lo
     )
     if dlg.exec() == SelectUsernamesDialog.DialogCode.Accepted:
         chosen = dlg.selected_usernames()
-        peer_names = dedup_preserve_order(active_looky_names, player.userip.usernames if player.userip is not None else (), player.usernames)
+        peer_names = dedup_usernames_preserve_order(active_looky_names, player.userip.usernames if player.userip is not None else (), player.usernames)
         if chosen and exclude_looky_usernames(player.ip, chosen, peer_usernames=peer_names):
             _refresh_player_looky_exclusions(player)
 

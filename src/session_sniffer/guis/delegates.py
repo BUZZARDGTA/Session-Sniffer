@@ -158,6 +158,12 @@ def _format_username_source_lines(
     lines: list[str] = []
     seen_casefolded: set[str] = set()
 
+    looky_list: list[str] = []
+    if looky_names is not None:
+        with player.looky_system.lock:
+            looky_list = list(player.looky_system.usernames) if player.looky_system.is_initialized else []
+    canonical_by_cf = player.get_authoritative_username_casing_map(looky_usernames=looky_list)
+
     def _append_source_line(singular_label: str, plural_label: str, raw_names: Sequence[str]) -> None:
         unique_names: list[str] = []
         for raw_name in raw_names:
@@ -167,7 +173,7 @@ def _format_username_source_lines(
             folded = cleaned.casefold()
             if folded not in seen_casefolded:
                 seen_casefolded.add(folded)
-                unique_names.append(cleaned)
+                unique_names.append(canonical_by_cf.get(folded, cleaned))
         if not unique_names:
             return
         label = tr_plural(singular_label, plural_label, len(unique_names))
@@ -190,11 +196,8 @@ def _format_username_source_lines(
             _append_source_line('DB Username', 'DB Usernames', player.userip.usernames)
     if player.ps3_username is not None and player.ps3_username:
         _append_source_line('PS3 Username', 'PS3 Usernames', (player.ps3_username,))
-    if looky_names is not None:
-        with player.looky_system.lock:
-            looky_list = list(player.looky_system.usernames) if player.looky_system.is_initialized else []
-        if looky_list:
-            _append_source_line('Looky Username', 'Looky Usernames', looky_list)
+    if looky_list:
+        _append_source_line('Looky Username', 'Looky Usernames', looky_list)
 
     return lines
 

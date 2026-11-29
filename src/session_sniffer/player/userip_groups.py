@@ -405,6 +405,32 @@ def rename_username_in_groups(old_username: str, new_username: str) -> bool:
         return changed
 
 
+def sync_canonical_names_in_groups(canonical_by_cf: Mapping[str, str]) -> bool:
+    """Update existing `canonical_names` entries in `userip_groups.json` whose casing differs from *canonical_by_cf*."""
+    if not canonical_by_cf:
+        return False
+    with _groups_lock:
+        _ensure_loaded_locked()
+        needs_update = any(
+            (clean_name := canonical_name.strip())
+            and cf in _cache.canonical_names
+            and _cache.canonical_names[cf] != clean_name
+            for cf, canonical_name in canonical_by_cf.items()
+        )
+        if not needs_update:
+            return False
+        _ensure_loaded_locked(force_stat=True)
+        changed = False
+        for cf, canonical_name in canonical_by_cf.items():
+            clean_name = canonical_name.strip()
+            if clean_name and cf in _cache.canonical_names and _cache.canonical_names[cf] != clean_name:
+                _cache.canonical_names[cf] = clean_name
+                changed = True
+        if changed:
+            _save_locked()
+        return changed
+
+
 def remove_usernames_from_groups(usernames_cf: AbstractSet[str]) -> bool:
     """Remove deleted database usernames (casefolded) from persisted `linked_pairs` and `canonical_names`."""
     if not usernames_cf:

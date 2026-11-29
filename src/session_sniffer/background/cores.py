@@ -34,7 +34,7 @@ from session_sniffer.networking.third_party_servers import is_third_party_server
 from session_sniffer.player.registry import PlayersRegistry, SessionTracker
 from session_sniffer.player.userip import UserIPDatabases, gui_dispatcher
 from session_sniffer.player.userip_groups import get_excluded_looky_usernames_cf, record_looky_db_correlation
-from session_sniffer.player.userip_loader import update_userip_databases
+from session_sniffer.player.userip_loader import sync_userip_username_casing, update_userip_databases
 from session_sniffer.rendering_core.events import wake_rendering_core
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings import Settings
@@ -823,6 +823,7 @@ def looky_core() -> None:
             db_by_username_cf = UserIPDatabases.get_known_username_dbs_cf()
             groups_updated = False
             matched_players_with_looky: list[tuple[Player, list[str]]] = []
+            authoritative_casing_by_cf: dict[str, str] = {}
             for ip in batch:
                 targets = _collect_players_for_looky_ip(ip)
                 if not targets:
@@ -839,12 +840,16 @@ def looky_core() -> None:
                     with target.looky_system.lock:
                         looky_usernames = list(target.looky_system.usernames)
 
+                    for cf, canonical_name in target.get_authoritative_username_casing_map(looky_usernames=looky_usernames).items():
+                        authoritative_casing_by_cf.setdefault(cf, canonical_name)
+
                     if not recorded_correlation and record_looky_db_correlation(looky_usernames, db_by_username_cf):
                         groups_updated = True
                     recorded_correlation = True
 
                     matched_players_with_looky.append((target, looky_usernames))
-            if groups_updated:
+            casing_updated = sync_userip_username_casing(authoritative_casing_by_cf)
+            if groups_updated or casing_updated:
                 update_userip_databases()
             for matched_player, looky_usernames in matched_players_with_looky:
                 if matched_player.userip is not None:

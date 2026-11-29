@@ -89,6 +89,8 @@ class ModMenuLogsParser:
     _cached_relay_usernames: ClassVar[_RelayUsernamesCache] = _EMPTY_RELAY_CACHE
     _session_host_entry: ClassVar[ModMenuSessionHostEntry | None] = None
     _active_host_menu_name: ClassVar[str | None] = None
+    _canonical_usernames_by_cf: ClassVar[dict[str, str]] = {}
+    version: ClassVar[int] = 0
 
     @staticmethod
     def _snapshot_paths_mod_times(paths: Iterable[Path]) -> FileModTimes:
@@ -153,6 +155,19 @@ class ModMenuLogsParser:
         return newest_menu_name, None, failed_paths
 
     @staticmethod
+    def _upsert_username_ci(usernames: list[str], username: str, *, overwrite_casing: bool = True) -> bool:
+        """Insert *username* into *usernames* deduplicating case-insensitively, optionally updating existing casing."""
+        target_cf = username.casefold()
+        for index, existing in enumerate(usernames):
+            if existing.casefold() == target_cf:
+                if overwrite_casing and existing != username:
+                    usernames[index] = username
+                    return True
+                return False
+        usernames.append(username)
+        return True
+
+    @staticmethod
     def _parse_ip_usernames_files(
         paths: Iterable[Path],
         expected_mod_times: FileModTimes,
@@ -162,6 +177,7 @@ class ModMenuLogsParser:
     ) -> tuple[dict[str, list[str]], set[Path]]:
         """Parse mod menu line-based log files into an ordered IP-to-usernames map."""
         temp_map: UsernamesByIP = defaultdict(list)
+        seen_idx_by_ip: defaultdict[str, dict[str, int]] = defaultdict(dict)
         failed_paths: set[Path] = set()
 
         for path in paths:
@@ -185,7 +201,12 @@ class ModMenuLogsParser:
                         if skip_relay_ips and is_gta5_relay_ip(ip):
                             continue
 
-                        if username not in temp_map[ip]:
+                        user_cf = username.casefold()
+                        ip_seen = seen_idx_by_ip[ip]
+                        if (existing_idx := ip_seen.get(user_cf)) is not None:
+                            temp_map[ip][existing_idx] = username
+                        else:
+                            ip_seen[user_cf] = len(temp_map[ip])
                             temp_map[ip].append(username)
             except (OSError, UnicodeDecodeError) as e:
                 logger.debug('Failed to read mod menu %s file "%s": %s', file_kind, path, e)
@@ -199,7 +220,7 @@ class ModMenuLogsParser:
         expected_mod_times: FileModTimes,
     ) -> tuple[dict[str, tuple[tuple[str, int], ...]], set[Path]]:
         """Parse session relay files into an ordered relay-IP-to-(username, timestamp) map."""
-        entries_by_ip: defaultdict[str, dict[str, int]] = defaultdict(dict)
+        entries_by_ip: defaultdict[str, dict[str, tuple[str, int]]] = defaultdict(dict)
         failed_paths: set[Path] = set()
 
         for path in paths:
@@ -225,12 +246,12 @@ class ModMenuLogsParser:
                         if not is_gta5_relay_ip(ip):
                             continue
 
-                        entries_by_ip[ip][username] = int(timestamp_str)
+                        entries_by_ip[ip][username.casefold()] = (username, int(timestamp_str))
             except (OSError, UnicodeDecodeError) as e:
                 logger.debug('Failed to read mod menu session relays file "%s": %s', path, e)
                 failed_paths.add(path)
 
-        return {ip: tuple(user_timestamps.items()) for ip, user_timestamps in entries_by_ip.items()}, failed_paths
+        return {ip: tuple(user_timestamps.values()) for ip, user_timestamps in entries_by_ip.items()}, failed_paths
 
     @classmethod
     def refresh(cls, *, include_relays: bool = True) -> None:
@@ -276,12 +297,8 @@ class ModMenuLogsParser:
                     cls._active_host_menu_name = active_host_menu_name
                     cls._session_host_entry = parsed_host_entry
                 cls._last_host_mod_times = {p: (-1, -1, -1, -1) if p in failed_host_paths else sig for p, sig in current_host_mod_times.items()}
-                if (
-                    parsed_host_entry is not None
-                    and not is_gta5_relay_ip(parsed_host_entry.ip)
-                    and parsed_host_entry.username not in cls._host_ip_to_usernames_map[parsed_host_entry.ip]
-                ):
-                    cls._host_ip_to_usernames_map[parsed_host_entry.ip].append(parsed_host_entry.username)
+                if parsed_host_entry is not None and not is_gta5_relay_ip(parsed_host_entry.ip):
+                    cls._upsert_username_ci(cls._host_ip_to_usernames_map[parsed_host_entry.ip], parsed_host_entry.username)
             if relays_changed and parsed_relays_map is not None:
                 if not failed_relay_paths:
                     cls._relay_ip_to_entries_map = parsed_relays_map
@@ -291,9 +308,8 @@ class ModMenuLogsParser:
                 if failed_log_paths and cls._ip_to_usernames_map:
                     for prev_ip, prev_users in cls._ip_to_usernames_map.items():
                         merged_users = frozen_map.setdefault(prev_ip, [])
-                        for u in prev_users:
-                            if u not in merged_users:
-                                merged_users.append(u)
+                        for prev_username in prev_users:
+                            cls._upsert_username_ci(merged_users, prev_username, overwrite_casing=False)
                 cls._ip_to_usernames_map = frozen_map
                 cls._last_mod_times = {p: (-1, -1, -1, -1) if p in failed_log_paths else sig for p, sig in current_mod_times.items()}
             if cls._host_ip_to_usernames_map:
@@ -305,13 +321,33 @@ class ModMenuLogsParser:
                             merged_map = dict(cls._ip_to_usernames_map)
                         merged_map[host_ip] = list(host_usernames)
                     else:
-                        missing = [u for u in host_usernames if u not in existing_usernames]
-                        if missing:
+                        updated_usernames = list(existing_usernames)
+                        host_merged = False
+                        for host_username in host_usernames:
+                            if cls._upsert_username_ci(updated_usernames, host_username):
+                                host_merged = True
+                        if host_merged:
                             if merged_map is None:
                                 merged_map = dict(cls._ip_to_usernames_map)
-                            merged_map[host_ip] = [*existing_usernames, *missing]
+                            merged_map[host_ip] = updated_usernames
                 if merged_map is not None:
                     cls._ip_to_usernames_map = merged_map
+            canonical_by_cf: dict[str, str] = {}
+            for ip_usernames in cls._ip_to_usernames_map.values():
+                for username in ip_usernames:
+                    canonical_by_cf[username.casefold()] = username
+            for relay_entries in cls._relay_ip_to_entries_map.values():
+                for username, _ in relay_entries:
+                    canonical_by_cf[username.casefold()] = username
+            if cls._session_host_entry is not None:
+                canonical_by_cf[cls._session_host_entry.username.casefold()] = cls._session_host_entry.username
+            cls._canonical_usernames_by_cf = canonical_by_cf
+            cls.version += 1
+
+    @classmethod
+    def get_canonical_usernames_by_cf(cls) -> dict[str, str]:
+        """Return the cached `{casefold: username}` snapshot of authoritative mod menu username casings."""
+        return cls._canonical_usernames_by_cf
 
     @classmethod
     def get_all_ip_to_usernames_map(cls) -> dict[str, list[str]]:

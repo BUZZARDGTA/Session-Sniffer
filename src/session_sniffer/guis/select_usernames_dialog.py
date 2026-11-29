@@ -39,7 +39,7 @@ from session_sniffer.player.userip_loader import get_cached_userip_usernames
 from session_sniffer.rendering_core.modmenu_logs_parser import ModMenuLogsParser
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings import Settings
-from session_sniffer.utils import dedup_preserve_order
+from session_sniffer.utils import dedup_usernames_preserve_order
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -66,27 +66,29 @@ def collect_known_usernames() -> list[str]:
             usernames.append(cleaned)
 
     include_looky = Settings.looky_enabled and Settings.is_gta5_feature_set() and CaptureState.is_local_capture()
-    for name in get_cached_userip_usernames():
-        _add_name(name)
+    all_players = (*PlayersRegistry.get_all_players(), *SessionTracker.get_all_snapshot_players())
     for modmenu_names in ModMenuLogsParser.get_all_ip_to_usernames_map().values():
         for name in modmenu_names:
             _add_name(name)
-    if include_looky:
-        for name in get_cached_looky_usernames():
-            _add_name(name)
-    for player in (*PlayersRegistry.get_all_players(), *SessionTracker.get_all_snapshot_players()):
-        if player.userip is not None:
-            for name in player.userip.usernames:
-                _add_name(name)
-        if player.ps3_username is not None and player.ps3_username:
-            _add_name(player.ps3_username)
+    for player in all_players:
         if player.mod_menus is not None:
             for name in player.mod_menus.usernames:
                 _add_name(name)
-        if include_looky:
+        if player.ps3_username is not None and player.ps3_username:
+            _add_name(player.ps3_username)
+    if include_looky:
+        for player in all_players:
             with player.looky_system.lock:
                 looky_names = list(player.looky_system.usernames) if player.looky_system.is_initialized else []
             for name in looky_names:
+                _add_name(name)
+        for name in get_cached_looky_usernames():
+            _add_name(name)
+    for name in get_cached_userip_usernames():
+        _add_name(name)
+    for player in all_players:
+        if player.userip is not None:
+            for name in player.userip.usernames:
                 _add_name(name)
         for name in player.usernames:
             _add_name(name)
@@ -463,7 +465,7 @@ def _run_username_input_dialog(
     suggestions_list.doubleClicked.connect(_on_suggestion_double_clicked)
 
     accepted = dialog.exec() == QDialog.DialogCode.Accepted
-    collected = dedup_preserve_order(
+    collected = dedup_usernames_preserve_order(
         cleaned for _, edit, _, _ in row_entries if (cleaned := edit.text().strip())
     )
     notes_by_username: dict[str, str] = {}

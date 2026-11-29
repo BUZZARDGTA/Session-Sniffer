@@ -36,7 +36,7 @@ from session_sniffer.i18n import tr, tr_plural
 from session_sniffer.player.userip import UserIPDatabases
 from session_sniffer.player.userip_groups import MIN_GROUP_USERNAMES, group_usernames, ungroup_usernames
 from session_sniffer.player.userip_loader import collect_userip_account_groups, get_account_group_clusters_map, move_userip_entries_to_database
-from session_sniffer.utils import dedup_preserve_order
+from session_sniffer.utils import dedup_usernames_preserve_order
 
 if TYPE_CHECKING:
     from session_sniffer.guis.file_watch import DebouncedFileWatcher
@@ -676,7 +676,7 @@ class EntriesContextMenuMixin(QDialog):
         row_gids = self._proxy.get_source_row_group_ids()
         target_gids = {row_gids[r] for r in source_rows if 0 <= r < len(row_gids)}
         seed_rows = [r for r in range(self._model.rowCount()) if r in source_rows or (r < len(row_gids) and row_gids[r] in target_gids)]
-        return dedup_preserve_order(self._get_row_username(r) for r in seed_rows if self._get_row_username(r))
+        return dedup_usernames_preserve_order(self._get_row_username(r) for r in seed_rows if self._get_row_username(r))
 
     def _collect_row_entry_keys(self, source_rows: list[int]) -> frozenset[tuple[Path, str, str]]:
         """Return `(db_path, username_cf, ip)` entry keys for *source_rows*."""
@@ -805,7 +805,7 @@ class EntriesContextMenuMixin(QDialog):
 
     def _collect_group_members_for_rows(self, source_rows: list[int]) -> list[str]:
         """Return all usernames currently grouped with the usernames on *source_rows*."""
-        return dedup_preserve_order(*(g.usernames for g in self._matching_groups_for_seeds(self._collect_row_seed_usernames(source_rows))))
+        return dedup_usernames_preserve_order(*(g.usernames for g in self._matching_groups_for_seeds(self._collect_row_seed_usernames(source_rows))))
 
     def _refresh_table_after_grouping(self) -> None:
         """Rebuild UserIP databases and refresh the proxy's group sorting and alternating background shading."""
@@ -821,7 +821,7 @@ class EntriesContextMenuMixin(QDialog):
         """Group all distinct usernames across the currently selected rows together."""
         if not (source_rows := self._get_selected_source_rows(warn_if_empty=True)):
             return
-        usernames = dedup_preserve_order(self._get_row_username(r) for r in source_rows if self._get_row_username(r))
+        usernames = dedup_usernames_preserve_order(self._get_row_username(r) for r in source_rows if self._get_row_username(r))
         if len(usernames) < MIN_GROUP_USERNAMES:
             QMessageBox.information(self, TITLE, tr('Select at least two rows with distinct usernames to group them together.'))
             return
@@ -834,14 +834,14 @@ class EntriesContextMenuMixin(QDialog):
     def _group_rows_with(self) -> None:
         """Prompt for a username and group it with the selected row(s)' usernames."""
         source_rows = self._get_selected_source_rows(warn_if_empty=True)
-        if not source_rows or not (usernames := dedup_preserve_order(self._get_row_username(r) for r in source_rows if self._get_row_username(r))):
+        if not source_rows or not (usernames := dedup_usernames_preserve_order(self._get_row_username(r) for r in source_rows if self._get_row_username(r))):
             return
         max_preview = 3
         source_display = ', '.join(usernames[:max_preview]) + (f" {tr('(+{count} more)', count=len(usernames) - max_preview)}" if len(usernames) > max_preview else '')
         target_username, ok = prompt_username_input(self, tr('Group With - {title}', title=TITLE), tr('Enter the username to group with "{display}":', display=source_display))
         if not ok or not (target_clean := target_username.strip()):
             return
-        combined = dedup_preserve_order(usernames, [target_clean])
+        combined = dedup_usernames_preserve_order(usernames, [target_clean])
         if len(combined) < MIN_GROUP_USERNAMES:
             QMessageBox.information(self, TITLE, tr('Please enter a different username to group with.'))
             return

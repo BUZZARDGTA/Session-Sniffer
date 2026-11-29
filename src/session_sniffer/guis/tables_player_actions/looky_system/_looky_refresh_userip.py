@@ -83,8 +83,10 @@ from session_sniffer.i18n import tr, tr_plural
 from session_sniffer.models import GUIState
 from session_sniffer.player.userip import UserIPDatabases
 from session_sniffer.player.userip_groups import get_excluded_looky_usernames_cf, record_looky_db_correlation
+from session_sniffer.player.userip_loader import sync_userip_username_casing
 from session_sniffer.settings.settings import Settings
 from session_sniffer.text_utils import pluralize
+from session_sniffer.utils import build_canonical_username_map
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -906,7 +908,11 @@ def looky_refresh_userip_entries(parent: QWidget, entries: list[tuple[Path, list
             total_ips_with_results, pluralize(total_ips_with_results),
         )
         if not pending_entries and not standalone_removals:
-            if sum(record_looky_db_correlation([lp.name.strip() for lp in lps if lp.name], UserIPDatabases.get_known_username_dbs_cf()) for lps in results.values()):
+            casing_updated = sync_userip_username_casing(
+                build_canonical_username_map(lp.name for lps in results.values() for lp in lps if lp.name),
+            )
+            correlated = sum(record_looky_db_correlation([lp.name.strip() for lp in lps if lp.name], UserIPDatabases.get_known_username_dbs_cf()) for lps in results.values())
+            if correlated or casing_updated:
                 refresh_userip_and_wake_renderer()
             info_message = tr_plural(
                 'No new usernames or unconfirmed candidate IPs found.\n\nAll resolved usernames already exist in the database.',
@@ -922,8 +928,14 @@ def looky_refresh_userip_entries(parent: QWidget, entries: list[tuple[Path, list
             if not (total_added or total_moved or total_removed):
                 return 0, 0, 0, 0
             rejected = {(e.ip, e.username.casefold()) for e in pending_entries} - {(e.ip, e.username.casefold()) for e in accepted}
+            non_rejected_names = [n for ip, lps in results.items() for lp in lps if (n := lp.name.strip()) and (ip, n.casefold()) not in rejected]
+            casing_updated = sync_userip_username_casing(build_canonical_username_map(non_rejected_names))
             dbs_cf = UserIPDatabases.get_known_username_dbs_cf()
-            if sum(record_looky_db_correlation([n for lp in lps if (n := lp.name.strip()) and (ip, n.casefold()) not in rejected], dbs_cf) for ip, lps in results.items()):
+            correlated = sum(
+                record_looky_db_correlation([n for lp in lps if (n := lp.name.strip()) and (ip, n.casefold()) not in rejected], dbs_cf)
+                for ip, lps in results.items()
+            )
+            if correlated or casing_updated:
                 refresh_userip_and_wake_renderer()
             return total_added, total_moved, total_removed, db_count
 

@@ -35,11 +35,17 @@ from session_sniffer.player.combo_rules import ComboRulesManager, matches_asn_en
 from session_sniffer.player.detections import GUIDetectionSettings
 from session_sniffer.player.registry import PlayersRegistry
 from session_sniffer.player.userip import UserIP, UserIPDatabases, gui_dispatcher
-from session_sniffer.player.userip_loader import append_userip_entry_if_missing, record_userip_detection, record_userip_last_seen, update_userip_databases
+from session_sniffer.player.userip_loader import (
+    append_userip_entry_if_missing,
+    record_userip_detection,
+    record_userip_last_seen,
+    sync_userip_username_casing,
+    update_userip_databases,
+)
 from session_sniffer.rendering_core.events import wake_rendering_core
 from session_sniffer.rendering_core.types import CaptureState, CaptureStats
 from session_sniffer.settings import Settings
-from session_sniffer.utils import dedup_preserve_order
+from session_sniffer.utils import dedup_usernames_preserve_order
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -401,7 +407,8 @@ def process_userip_task(
         if player.userip is None and UserIPDatabases.resolve_userip(player.ip) is not None:
             player.userip = userip
         if userip.usernames:
-            player.usernames = dedup_preserve_order(player.usernames, userip.usernames)
+            canonical_by_cf = player.get_authoritative_username_casing_map(looky_usernames=_get_active_looky_usernames(player))
+            player.usernames = dedup_usernames_preserve_order(player.usernames, userip.usernames, canonical_by_cf=canonical_by_cf)
 
         if connection_type == 'connected':
             effective_visual = notifications_state.visual_enabled and userip.settings.notifications
@@ -435,6 +442,14 @@ def process_userip_task(
             _active_userip_tasks.discard(task_key)
 
 
+def _get_active_looky_usernames(player: Player) -> tuple[str, ...]:
+    """Return active Looky usernames for *player* when Looky is enabled on a local GTA V capture."""
+    if not (Settings.looky_enabled and Settings.is_gta5_feature_set() and CaptureState.is_local_capture() and player.looky_system.is_initialized):
+        return ()
+    with player.looky_system.lock:
+        return tuple(player.looky_system.usernames)
+
+
 def spawn_connected_userip_detection(
     player: Player,
     userip: UserIP,
@@ -445,7 +460,7 @@ def spawn_connected_userip_detection(
     """Assign `userip` and `userip_detection` on `player` and start `process_userip_task`."""
     player.userip = userip
     if userip.usernames:
-        player.usernames = dedup_preserve_order(player.usernames, userip.usernames)
+        player.rebuild_usernames(looky_usernames=_get_active_looky_usernames(player))
     prev = player.userip_detection
     if prev is not None and prev.rejoin_index == player.rejoins and not player.left_event.is_set():
         prev.as_processed_task = True
@@ -463,55 +478,40 @@ def spawn_connected_userip_detection(
 
 
 def trigger_auto_username_userip(player: Player, detected_usernames: Sequence[str]) -> None:
-    """Auto-detect player UserIP from username and auto-feed matching database.
-
-    Exclusively active on PC (GTA V feature set and local capture).
-    """
+    """Auto-detect player UserIP from username and auto-feed matching database (GTA V local capture only)."""
     if not (Settings.userip_auto_feed_from_usernames and Settings.is_gta5_feature_set() and CaptureState.is_local_capture()):
         return
-
     if not detected_usernames or player.is_gta5_relay or player.has_relay_mod_menus or is_gta5_relay_ip(player.ip):
         return
-
     if player.userip is not None or UserIPDatabases.is_known_ip(player.ip) or UserIPDatabases.is_conflicting_ip(player.ip):
         return
 
-    candidate_usernames = dedup_preserve_order(detected_usernames, player.usernames)
-    matched = UserIPDatabases.resolve_userip_by_usernames(candidate_usernames, player.ip)
+    matched = UserIPDatabases.resolve_userip_by_usernames(dedup_usernames_preserve_order(detected_usernames, player.usernames), player.ip)
     if matched is None:
         return
-
     resolved_userip, matched_usernames = matched
 
-    should_trigger_detection = not player.left_event.is_set() and (
-        player.userip_detection is None or not player.userip_detection.as_processed_task
-    )
+    should_trigger_detection = not player.left_event.is_set() and (player.userip_detection is None or not player.userip_detection.as_processed_task)
     if should_trigger_detection:
         now = datetime.now(tz=LOCAL_TZ)
         player.userip_detection = PlayerUserIPDetection(
-            time=now.strftime('%H:%M:%S'),
-            date_time=now.strftime('%Y-%m-%d_%H:%M:%S'),
-            rejoin_index=player.rejoins,
-            type='Username',
+            time=now.strftime('%H:%M:%S'), date_time=now.strftime('%Y-%m-%d_%H:%M:%S'), rejoin_index=player.rejoins, type='Username',
         )
 
-    # Auto-feed the database if entry is not present
-    with player.looky_system.lock:
-        looky_cfs: set[str] = (
-            {name.casefold() for name in player.looky_system.usernames}
-            if Settings.looky_enabled and player.looky_system.is_initialized
-            else set()
-        )
+    looky_names = _get_active_looky_usernames(player)
+    looky_cfs = {name.casefold() for name in looky_names}
+    authoritative_by_cf = player.get_authoritative_username_casing_map(looky_usernames=looky_names)
+    casing_updated = sync_userip_username_casing({
+        matched_cf: canonical
+        for matched_username in matched_usernames
+        if (canonical := authoritative_by_cf.get(matched_cf := matched_username.casefold())) is not None and canonical != matched_username
+    })
     appended = False
     for matched_username in matched_usernames:
-        if append_userip_entry_if_missing(
-            resolved_userip.db_path,
-            matched_username,
-            player.ip,
-            is_looky=matched_username.casefold() in looky_cfs,
-        ):
+        effective_username = authoritative_by_cf.get(matched_username.casefold(), matched_username)
+        if append_userip_entry_if_missing(resolved_userip.db_path, effective_username, player.ip, is_looky=effective_username.casefold() in looky_cfs):
             appended = True
-    if appended:
+    if appended or casing_updated:
         update_userip_databases()
         resolved_userip = UserIPDatabases.resolve_userip(player.ip) or resolved_userip
 
@@ -520,13 +520,12 @@ def trigger_auto_username_userip(player: Player, detected_usernames: Sequence[st
             player.userip_detection = None
         return
 
-    # Immediate detection if not already processed
     if should_trigger_detection:
         spawn_connected_userip_detection(player, resolved_userip, detection_type='Username')
     else:
         player.userip = resolved_userip
         if resolved_userip.usernames:
-            player.usernames = dedup_preserve_order(player.usernames, resolved_userip.usernames)
+            player.rebuild_usernames(looky_usernames=looky_names)
 
     wake_rendering_core()
 

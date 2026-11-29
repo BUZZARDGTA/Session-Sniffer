@@ -33,9 +33,12 @@ from session_sniffer.player.userip_groups import (
     get_groups_state_token,
     remove_usernames_from_groups,
     rename_username_in_groups,
+    sync_canonical_names_in_groups,
 )
 from session_sniffer.player.userip_log_history import enrich_userip_entry_from_logs, warm_userip_log_history_cache_async
 from session_sniffer.rendering_core.events import wake_rendering_core
+from session_sniffer.rendering_core.modmenu_logs_parser import ModMenuLogsParser
+from session_sniffer.settings import Settings
 from session_sniffer.utils import FileSignature, atomic_write_text, dedup_preserve_order, get_file_signature, validate_file
 
 if TYPE_CHECKING:
@@ -57,6 +60,26 @@ _parsed_userip_databases: dict[Path, tuple[UserIPSettings, list[UserIPEntryModel
 _parsed_userip_settings_models: dict[Path, UserIPSettingsModel] = {}
 _pending_in_app_prev_entries: dict[Path, list[UserIPEntryModel] | None] = {}
 _in_app_rebuild_pending: list[bool] = [False]
+_db_username_variants_cache: list[dict[str, set[str]] | None] = [None]
+
+
+def _invalidate_db_username_variants_cache() -> None:
+    """Clear the cached casefolded-username variant index (caller must hold `_update_userip_databases_lock`)."""
+    _db_username_variants_cache[0] = None
+
+
+def _get_db_username_variants_locked() -> dict[str, set[str]]:
+    """Return `{username_cf: {stored_username, ...}}` across all parsed databases (caller must hold `_update_userip_databases_lock`)."""
+    if (cached := _db_username_variants_cache[0]) is not None:
+        return cached
+    variants: dict[str, set[str]] = {}
+    for _, entries in _parsed_userip_databases.values():
+        for entry in entries:
+            if cleaned := entry.username.strip():
+                variants.setdefault(cleaned.casefold(), set()).add(entry.username)
+    _db_username_variants_cache[0] = variants
+    return variants
+
 
 DEFAULT_USERIP_FILES_SETTINGS_BY_PATH: dict[Path, UserIPSettingsModel] = {
     USERIP_DATABASES_DIR_PATH / json_name: settings for json_name, settings in DEFAULT_USERIP_FILES_SETTINGS.items()
@@ -124,6 +147,7 @@ def rebind_in_app_userip_db_path(old_path: Path, new_path: Path) -> None:
             _parsed_userip_databases.pop(tracked_path, None)
             _parsed_userip_settings_models.pop(tracked_path, None)
             _pending_in_app_prev_entries.pop(tracked_path, None)
+        _invalidate_db_username_variants_cache()
         for tracked_key in [path for path in _last_in_app_db_digests if path == old_key or old_key in path.parents]:
             _last_in_app_db_digests.pop(tracked_key, None)
         if new_path.is_file() and new_path.suffix.lower() == '.json':
@@ -269,6 +293,7 @@ def userip_database_write(db_path: Path, *, content: str | bytes | None = None) 
             _parsed_userip_settings_models.pop(key, None)
             _parsed_userip_settings_models.pop(db_path, None)
             _pending_in_app_prev_entries.pop(key, None)
+            _invalidate_db_username_variants_cache()
             if db_path.is_file():
                 _record_in_app_db_write(key, content)
             else:
@@ -299,6 +324,7 @@ def write_userip_database_file(db_path: Path, db_model: UserIPDatabaseFile) -> s
             _last_userip_db_mod_times.pop(db_path, None)
             _parsed_userip_databases.pop(key, None)
             _parsed_userip_settings_models.pop(key, None)
+        _invalidate_db_username_variants_cache()
     return serialized
 
 
@@ -451,6 +477,8 @@ def _update_userip_databases_locked() -> tuple[float, bool]:
 
         new_databases.append((userip_path, *cached))
 
+    _invalidate_db_username_variants_cache()
+
     if _sync_groups_with_db_changes(prev_by_db, new_databases):
         current_groups_token = get_groups_state_token()
 
@@ -571,6 +599,7 @@ def _write_userip_db(
                 _parsed_userip_databases[key] = (_to_runtime_settings(settings), list(entries))
                 _parsed_userip_settings_models[key] = settings.model_copy()
                 _last_userip_db_mod_times[key] = new_sig
+                _invalidate_db_username_variants_cache()
                 new_databases = [(path, db_settings, db_entries) for path, (db_settings, db_entries) in _parsed_userip_databases.items()]
                 if sync_groups and _sync_groups_with_db_changes(prev_by_db, new_databases):
                     _last_userip_groups_token[:] = [get_groups_state_token()]
@@ -581,6 +610,7 @@ def _write_userip_db(
                 _last_userip_db_mod_times.pop(db_path, None)
                 _parsed_userip_databases.pop(key, None)
                 _parsed_userip_settings_models.pop(key, None)
+                _invalidate_db_username_variants_cache()
     except OSError as e:
         logger.warning('Failed to write UserIP database "%s" for %s: %s', db_path, action_label, e)
         return False
@@ -707,37 +737,87 @@ def _load_or_init_userip_db_model(db_path: Path) -> UserIPDatabaseFile:
     return UserIPDatabaseFile(settings=(default_settings or _FALLBACK_DB_SETTINGS).model_copy(), entries=[])
 
 
+def sync_userip_username_casing(canonical_by_cf: Mapping[str, str], *, rebuild_immediately: bool = False) -> bool:
+    """Rewrite UserIP database entries and group canonical names whose casing differs from *canonical_by_cf*."""
+    if not canonical_by_cf:
+        return False
+    modmenu_canonical = ModMenuLogsParser.get_canonical_usernames_by_cf() if Settings.is_gta5_feature_set() else {}
+    normalized_canonical = {
+        folded: modmenu_canonical.get(folded, clean_name)
+        for raw_cf, raw_name in canonical_by_cf.items()
+        if (clean_name := raw_name.strip()) and (folded := raw_cf.strip().casefold() or clean_name.casefold())
+    }
+    if not normalized_canonical:
+        return False
+    modified_dbs = 0
+    with _update_userip_databases_lock:
+        if not _parsed_userip_databases and USERIP_DATABASES_DIR_PATH.exists():
+            _update_userip_databases_locked()
+        variants_by_cf = _get_db_username_variants_locked()
+        mismatched_cfs = {
+            cf for cf, canonical_name in normalized_canonical.items()
+            if (existing_variants := variants_by_cf.get(cf)) is not None and (len(existing_variants) > 1 or canonical_name not in existing_variants)
+        }
+        if mismatched_cfs:
+            now_iso = get_current_iso_timestamp()
+            for db_path, (_, entries) in list(_parsed_userip_databases.items()):
+                if not db_path.is_file() or not any(
+                    (entry_cf := entry.username.strip().casefold()) in mismatched_cfs and entry.username != normalized_canonical[entry_cf] for entry in entries
+                ):
+                    continue
+                db_model = _load_or_init_userip_db_model(db_path)
+                updated_entries = [
+                    entry.model_copy(update={'username': target_name, 'updated_at': now_iso})
+                    if (target_name := normalized_canonical.get(entry.username.strip().casefold())) is not None and entry.username != target_name
+                    else entry
+                    for entry in db_model.entries
+                ]
+                if rewritten_count := sum(1 for old_e, new_e in zip(db_model.entries, updated_entries, strict=True) if old_e is not new_e):
+                    db_model.entries = updated_entries
+                    write_userip_database_file(db_path, db_model)
+                    modified_dbs += 1
+                    logger.info('Rewrote %d UserIP entr%s in "%s" to match canonical casing.', rewritten_count, 'y' if rewritten_count == 1 else 'ies', db_path.name)
+        changed = bool(modified_dbs or sync_canonical_names_in_groups(normalized_canonical))
+        if changed and rebuild_immediately:
+            _update_userip_databases_locked()
+        return changed
+
+
 def append_userip_entries(db_path: Path, entries: Sequence[UserIPEntryModel], *, anchor_usernames_by_ip: Mapping[str, str] | None = None) -> set[tuple[str, str]]:
     """Add entries to a UserIP `.json` database file, inserting next to matching IPs or usernames and avoiding duplicates."""
+    modmenu_canonical = ModMenuLogsParser.get_canonical_usernames_by_cf() if Settings.is_gta5_feature_set() else {}
     with _update_userip_databases_lock:
         db_model = _load_or_init_userip_db_model(db_path)
         existing_by_pair: dict[tuple[str, str], UserIPEntryModel] = {(entry.username.casefold(), entry.ip): entry for entry in db_model.entries}
-        added_pairs: set[tuple[str, str]] = set()
-        modified = False
-        now_iso = get_current_iso_timestamp()
+        added_pairs, modified, now_iso = set[tuple[str, str]](), False, get_current_iso_timestamp()
 
         for entry in entries:
             username, ip_or_range = entry.username.strip(), entry.ip.strip()
             if not username or not ip_or_range:
                 continue
-            cf_pair = (username.casefold(), ip_or_range)
+            username_cf = username.casefold()
+            effective_username = modmenu_canonical.get(username_cf, username) if entry.is_looky else username
+            cf_pair = (username_cf, ip_or_range)
             existing_entry = existing_by_pair.get(cf_pair)
             if existing_entry is None:
-                new_entry, _ = enrich_userip_entry_from_logs(entry.model_copy(update={'username': username, 'ip': ip_or_range, 'notes': entry.notes.strip()}))
+                new_entry, _ = enrich_userip_entry_from_logs(entry.model_copy(update={'username': effective_username, 'ip': ip_or_range, 'notes': entry.notes.strip()}))
                 existing_by_pair[cf_pair] = new_entry
-                added_pairs.add((username, ip_or_range))
+                added_pairs.add((effective_username, ip_or_range))
                 anchor_user = anchor_usernames_by_ip.get(ip_or_range, '') if anchor_usernames_by_ip is not None else ''
-                db_model.entries.insert(find_userip_insert_index(db_model.entries, username, ip_or_range, anchor_username=anchor_user), new_entry)
+                db_model.entries.insert(find_userip_insert_index(db_model.entries, effective_username, ip_or_range, anchor_username=anchor_user), new_entry)
                 modified = True
-            elif (entry.is_looky and not existing_entry.is_looky) or (entry.notes.strip() and not existing_entry.notes):
+            elif (entry.is_looky and (not existing_entry.is_looky or existing_entry.username != effective_username)) or (entry.notes.strip() and not existing_entry.notes):
                 existing_index = db_model.entries.index(existing_entry)
                 upgraded_looky = existing_entry.is_looky or entry.is_looky
-                new_src = 'Looky' if upgraded_looky else existing_entry.source
-                upd = {'is_looky': upgraded_looky, 'source': new_src, 'notes': existing_entry.notes or entry.notes.strip(), 'updated_at': now_iso}
+                new_username = effective_username if entry.is_looky else existing_entry.username
+                upd = {
+                    'username': new_username, 'is_looky': upgraded_looky, 'source': 'Looky' if upgraded_looky else existing_entry.source,
+                    'notes': existing_entry.notes or entry.notes.strip(), 'updated_at': now_iso,
+                }
                 updated_entry, _ = enrich_userip_entry_from_logs(existing_entry.model_copy(update=upd))
                 db_model.entries[existing_index] = updated_entry
                 existing_by_pair[cf_pair] = updated_entry
-                added_pairs.add((existing_entry.username, ip_or_range))
+                added_pairs.add((new_username, ip_or_range))
                 modified = True
 
         if modified:

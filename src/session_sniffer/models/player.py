@@ -24,7 +24,7 @@ from session_sniffer.models.player_traffic import (
 from session_sniffer.networking.third_party_servers import is_third_party_server_ip
 from session_sniffer.player.registry import PlayersRegistry
 from session_sniffer.settings import Settings
-from session_sniffer.utils import dedup_preserve_order
+from session_sniffer.utils import build_canonical_username_map, dedup_usernames_preserve_order
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -243,41 +243,67 @@ class Player:
 
         PlayersRegistry.move_player_to_disconnected(self)
 
+    def get_authoritative_username_casing_map(
+        self,
+        *,
+        looky_usernames: Sequence[str] | None = None,
+        include_looky: bool = False,
+    ) -> dict[str, str]:
+        """Return `{casefold: canonical_username}` ordered by source of truth (Mod Menu > PS3 > Looky)."""
+        if looky_usernames is None:
+            if include_looky and self.looky_system.is_initialized:
+                with self.looky_system.lock:
+                    resolved_looky: Sequence[str] = tuple(self.looky_system.usernames)
+            else:
+                resolved_looky = ()
+        else:
+            resolved_looky = looky_usernames
+        return build_canonical_username_map(
+            self.mod_menus.usernames if self.mod_menus is not None else (),
+            (self.ps3_username,) if self.ps3_username is not None and self.ps3_username else (),
+            resolved_looky,
+        )
+
     def get_live_non_userip_usernames(self, *, include_looky: bool) -> list[str]:
-        """Return deduplicated live-resolved usernames (mod menu, PS3, and optional Looky) excluding UserIP."""
+        """Return case-insensitively deduplicated live-resolved usernames (mod menu, PS3, and optional Looky) excluding UserIP."""
         if include_looky and self.looky_system.is_initialized:
             with self.looky_system.lock:
                 looky_names: Sequence[str] = tuple(self.looky_system.usernames)
         else:
             looky_names = ()
-        return dedup_preserve_order(
+        return dedup_usernames_preserve_order(
             self.mod_menus.usernames if self.mod_menus is not None else (),
             (self.ps3_username,) if self.ps3_username is not None and self.ps3_username else (),
             looky_names,
         )
 
     def get_persisted_usernames(self, *, include_looky: bool = False) -> list[str]:
-        """Return deduplicated usernames suitable for persistent logs, excluding session-local relay mod menu usernames."""
+        """Return case-insensitively deduplicated usernames suitable for persistent logs, excluding session-local relay mod menu usernames."""
         if not self.has_relay_mod_menus:
             if self.usernames:
                 return list(self.usernames)
             if include_looky and self.looky_system.is_initialized:
                 with self.looky_system.lock:
-                    return list(self.looky_system.usernames)
+                    return dedup_usernames_preserve_order(self.looky_system.usernames)
             return []
         if include_looky and self.looky_system.is_initialized:
             with self.looky_system.lock:
                 looky_names: Sequence[str] = tuple(self.looky_system.usernames)
         else:
             looky_names = ()
-        return dedup_preserve_order(
+        canonical_by_cf = build_canonical_username_map(
+            (self.ps3_username,) if self.ps3_username is not None and self.ps3_username else (),
+            looky_names,
+        )
+        return dedup_usernames_preserve_order(
             (self.ps3_username,) if self.ps3_username is not None and self.ps3_username else (),
             self.userip.usernames if self.userip is not None else (),
             looky_names,
+            canonical_by_cf=canonical_by_cf,
         )
 
     def rebuild_usernames(self, *, looky_usernames: Sequence[str] = ()) -> None:
-        """Rebuild deduplicated `usernames` from mod menu, PS3, UserIP, and Looky sources (mod menu first as the source of truth)."""
+        """Rebuild case-insensitively deduplicated `usernames` using source-of-truth casing (Mod Menu > PS3 > Looky > UserIP)."""
         ps3_username = self.ps3_username
         has_usernames = bool(
             ps3_username
@@ -289,11 +315,13 @@ class Player:
             if self.usernames:
                 self.usernames = []
             return
-        self.usernames = dedup_preserve_order(
+        canonical_by_cf = self.get_authoritative_username_casing_map(looky_usernames=looky_usernames)
+        self.usernames = dedup_usernames_preserve_order(
             self.mod_menus.usernames if self.mod_menus is not None else (),
             (ps3_username,) if ps3_username is not None and ps3_username else (),
             self.userip.usernames if self.userip is not None else (),
             looky_usernames,
+            canonical_by_cf=canonical_by_cf,
         )
 
     def snapshot(self, *, session_id: int | None = None) -> Self:

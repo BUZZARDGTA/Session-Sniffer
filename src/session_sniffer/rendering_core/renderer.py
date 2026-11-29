@@ -40,7 +40,7 @@ from session_sniffer.player.session_host import (
     SessionHost,
 )
 from session_sniffer.player.userip import UserIPDatabases
-from session_sniffer.player.userip_loader import update_userip_databases
+from session_sniffer.player.userip_loader import sync_userip_username_casing, update_userip_databases
 from session_sniffer.rdr2.suspend_manager import RDR2SuspendManager
 from session_sniffer.rendering_core.country_flags import get_country_flag
 from session_sniffer.rendering_core.events import rendering_wake_event
@@ -445,6 +445,7 @@ def rendering_core(
     connected_column_mapping: dict[str, int] = {}
     _userip_not_found: set[str] = set()
     last_seen_userip_build_version: int = UserIPDatabases.build_version
+    last_seen_modmenu_version: int = -1
     _last_userip_auto_feed: bool = Settings.userip_auto_feed_from_usernames and Settings.is_gta5_feature_set() and CaptureState.is_local_capture()
     _last_looky_active: bool = Settings.looky_enabled and Settings.is_gta5_feature_set() and CaptureState.is_local_capture()
     _last_relay_tracking_active: bool = False
@@ -523,6 +524,16 @@ def rendering_core(
             if last_modmenu_refresh_time is None or relay_newly_activated or time.monotonic() - last_modmenu_refresh_time >= _poll_interval:
                 ModMenuLogsParser.refresh(include_relays=relay_tracking_active)
                 last_modmenu_refresh_time = time.monotonic()
+            modmenu_version_changed = ModMenuLogsParser.version != last_seen_modmenu_version
+            if modmenu_version_changed:
+                last_seen_modmenu_version = ModMenuLogsParser.version
+            if (modmenu_version_changed or _userip_db_rebuilt) and sync_userip_username_casing(
+                ModMenuLogsParser.get_canonical_usernames_by_cf(),
+                rebuild_immediately=True,
+            ):
+                last_seen_userip_build_version = UserIPDatabases.build_version
+                _userip_db_rebuilt = True
+                _userip_not_found.clear()
             all_modmenu_usernames = ModMenuLogsParser.get_all_ip_to_usernames_map()
             if relay_tracking_active:
                 gta5_creation_time = CaptureState.gta5_creation_time
@@ -558,6 +569,7 @@ def rendering_core(
             del session_connected[i]
 
         current_session_id = SessionTracker.get_current_session_id()
+        player_authoritative_casing: dict[str, str] = {}
         for player in chain(session_connected, session_disconnected):
             _promote_active_past_session_player(player, current_session_id)
 
@@ -570,11 +582,12 @@ def rendering_core(
 
             if _current_looky_active:
                 can_fetch_looky = bool(Settings.looky_api_key) and LookyState.api_access and is_looky_eligible(player)
+                modmenu_cfs: set[str] = {name.casefold() for name in player.mod_menus.usernames} if player.mod_menus is not None else set()
                 looky_complete = (
                     (looky_initialized or not can_fetch_looky)
                     and (not looky_needs_refresh or not can_fetch_looky)
                     and (not looky_initialized or not looky_usernames or looky_userip_checked)
-                    and (not looky_initialized or all(name in player.usernames for name in looky_usernames))
+                    and (not looky_initialized or all(name in player.usernames or name.casefold() in modmenu_cfs for name in looky_usernames))
                 )
             else:
                 looky_complete = not _looky_active_changed
@@ -665,6 +678,12 @@ def rendering_core(
 
             player.rebuild_usernames(looky_usernames=looky_usernames if include_looky else ())
 
+            if modmenu_changed or looky_newly_checked or not ps3_complete or _userip_db_rebuilt or _looky_active_changed:
+                for cf, canonical_name in player.get_authoritative_username_casing_map(
+                    looky_usernames=looky_usernames if include_looky else (),
+                ).items():
+                    player_authoritative_casing.setdefault(cf, canonical_name)
+
             if newly_detected_relay:
                 submit_global_detections_check(player)
 
@@ -679,6 +698,10 @@ def rendering_core(
             _populate_player_geoip_and_flag(player)
 
             SessionTracker.update_session_player_snapshot(player, metadata_only=True)
+
+        if player_authoritative_casing and sync_userip_username_casing(player_authoritative_casing, rebuild_immediately=True):
+            last_seen_userip_build_version = UserIPDatabases.build_version
+            _userip_not_found.clear()
 
         for snapshot_player in SessionTracker.get_all_snapshot_players():
             _populate_player_geoip_and_flag(snapshot_player)

@@ -67,9 +67,10 @@ from session_sniffer.player.looky_rids import resolve_player_rockstar_ids
 from session_sniffer.player.registry import PlayersRegistry
 from session_sniffer.player.userip import UserIP, UserIPDatabases
 from session_sniffer.player.userip_groups import get_excluded_looky_usernames_cf, record_looky_db_correlation
+from session_sniffer.player.userip_loader import sync_userip_username_casing
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings.settings import Settings
-from session_sniffer.utils import dedup_preserve_order
+from session_sniffer.utils import build_canonical_username_map, dedup_usernames_preserve_order
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -107,10 +108,11 @@ class StandaloneIPLookup:
         return is_third_party_server_ip(self.ip)
 
     def rebuild_usernames(self, *, looky_usernames: Sequence[str] = ()) -> None:
-        """Rebuild deduplicated `usernames` from UserIP and Looky sources."""
-        self.usernames = dedup_preserve_order(
+        """Rebuild case-insensitively deduplicated `usernames` from UserIP and Looky sources."""
+        self.usernames = dedup_usernames_preserve_order(
             self.userip.usernames if self.userip is not None else (),
             looky_usernames,
+            canonical_by_cf=build_canonical_username_map(looky_usernames),
         )
 
 
@@ -124,7 +126,7 @@ def _resolve_standalone_lookup(lookup: StandaloneIPLookup) -> None:
         resolved_userip = UserIPDatabases.resolve_userip(lookup.ip)
         if resolved_userip is not None:
             lookup.userip = resolved_userip
-            lookup.usernames = dedup_preserve_order(lookup.usernames, resolved_userip.usernames)
+            lookup.usernames = dedup_usernames_preserve_order(lookup.usernames, resolved_userip.usernames)
 
     # 2. Reverse DNS
     if not lookup.reverse_dns.is_initialized:
@@ -191,7 +193,9 @@ def _resolve_standalone_lookup(lookup: StandaloneIPLookup) -> None:
             lookup.looky_system.apply_results(looky_players, excluded_cfs=get_excluded_looky_usernames_cf(lookup.ip))
             with lookup.looky_system.lock:
                 looky_names = list(lookup.looky_system.usernames)
-            if record_looky_db_correlation(looky_names, UserIPDatabases.get_known_username_dbs_cf()):
+            casing_updated = sync_userip_username_casing(build_canonical_username_map(looky_names))
+            correlated = record_looky_db_correlation(looky_names, UserIPDatabases.get_known_username_dbs_cf())
+            if correlated or casing_updated:
                 refresh_userip_and_wake_renderer()
                 lookup.userip = UserIPDatabases.resolve_userip(lookup.ip)
             lookup.rebuild_usernames(looky_usernames=looky_names)

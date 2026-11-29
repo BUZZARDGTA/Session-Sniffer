@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Literal
 
 from PySide6.QtGui import QIcon, QImage, QPixmap
 
+from session_sniffer.utils import dedup_usernames_preserve_order
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from collections.abc import Set as AbstractSet
@@ -238,7 +240,7 @@ def _filter_looky_results(
         filtered_results.append(entry)
 
     entry_names = [entry.name.strip() if entry.name else '' for entry in filtered_results]
-    new_usernames = [name for name in entry_names if name]
+    new_usernames = dedup_usernames_preserve_order(entry_names)
     return filtered_results, removed_names, entry_names, new_usernames
 
 
@@ -277,7 +279,7 @@ class PlayerLooky:
         unique_results: list[LookyPlayer] = []
         seen_pairs: set[tuple[str, int]] = set()
         for entry in results:
-            pair = (entry.name, entry.rockstarid)
+            pair = (entry.name.strip().casefold(), entry.rockstarid)
             if pair not in seen_pairs:
                 seen_pairs.add(pair)
                 unique_results.append(entry)

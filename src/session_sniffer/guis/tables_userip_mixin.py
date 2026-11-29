@@ -36,7 +36,7 @@ from session_sniffer.player.userip_loader import (
 )
 from session_sniffer.rendering_core.types import CaptureState, SessionFilterState
 from session_sniffer.settings import Settings
-from session_sniffer.utils import dedup_preserve_order
+from session_sniffer.utils import build_canonical_username_map, dedup_usernames_preserve_order
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -65,7 +65,7 @@ def collect_persisted_usernames_for_ip(db_path: Path, ip_address: str) -> list[s
     if not db_path.is_file():
         return []
     db_model = load_userip_database_model(db_path)
-    return dedup_preserve_order(entry.username.strip() for entry in db_model.entries if entry.username.strip() and entry_ip_covers_ip(entry.ip.strip(), ip_address))
+    return dedup_usernames_preserve_order(entry.username.strip() for entry in db_model.entries if entry.username.strip() and entry_ip_covers_ip(entry.ip.strip(), ip_address))
 
 
 def _show_modal_info_on_top(parent: QWidget, title: str, text: str) -> None:
@@ -96,7 +96,13 @@ def resolve_usernames_for_player(player: Player, *, include_relay_mod_menus: boo
         userip_cfs: set[str] = {u.casefold() for u in player.userip.usernames} if player.userip is not None else set()
         live_names = [u for u in persisted if u.casefold() not in userip_cfs]
         base_usernames = persisted
-    player_names = dedup_preserve_order(live_names[:1] if bool(player.ps3_username) else (), player.userip.usernames if player.userip else (), live_names, base_usernames)
+    player_names = dedup_usernames_preserve_order(
+        live_names[:1] if bool(player.ps3_username) else (),
+        player.userip.usernames if player.userip else (),
+        live_names,
+        base_usernames,
+        canonical_by_cf=build_canonical_username_map(live_names),
+    )
     names: list[str] = [name.strip() for name in player_names if name.strip()]
     return UserIPDatabases.expand_with_known_alts(names) if Settings.userip_sync_known_alts else names
 
@@ -110,7 +116,7 @@ def resolve_usernames_for_ips(selected_ips: list[str]) -> list[str]:
         player = (SessionTracker.get_session_snapshot_player(selected_session, ip_address) if is_past_session else None) or PlayersRegistry.get_player_by_ip(ip_address)
         if player is not None:
             all_usernames.extend(resolve_usernames_for_player(player))
-    return dedup_preserve_order(all_usernames)
+    return dedup_usernames_preserve_order(all_usernames)
 
 
 def _prompt_usernames_to_add(
@@ -132,7 +138,7 @@ def _prompt_usernames_to_add(
     for usernames with a non-empty note, or None if cancelled/empty.
     """
     candidates = (
-        [name.strip() for name in dedup_preserve_order(candidate_usernames) if name.strip()] if candidate_usernames is not None else resolve_usernames_for_ips(selected_ips)
+        dedup_usernames_preserve_order(candidate_usernames) if candidate_usernames is not None else resolve_usernames_for_ips(selected_ips)
     )
     if Settings.userip_sync_known_alts:
         candidates = UserIPDatabases.expand_with_known_alts(candidates)
@@ -519,7 +525,8 @@ def userip_add_username(parent: QWidget, ip_address: str, player: Player) -> Non
     initial_note = ', '.join(userip.notes) if userip.notes else ''
     existing_count = len(initial_usernames)
     existing = ', '.join(initial_usernames) if initial_usernames else tr('None')
-    candidates = [name for name in resolve_usernames_for_player(player) if name not in initial_usernames]
+    initial_usernames_cf = {name.casefold() for name in initial_usernames}
+    candidates = [name for name in resolve_usernames_for_player(player) if name.casefold() not in initial_usernames_cf]
 
     def _add_username_prompt(count: int) -> str:
         header_line = tr_plural(

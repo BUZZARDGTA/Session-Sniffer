@@ -14,7 +14,7 @@ from session_sniffer.rendering_core.modmenu_logs_parser import ModMenuLogsParser
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings import Settings
 from session_sniffer.text_utils import format_elapsed_time
-from session_sniffer.utils import dedup_preserve_order
+from session_sniffer.utils import build_canonical_username_map, dedup_usernames_preserve_order
 
 if TYPE_CHECKING:
     from session_sniffer.models.player import Player
@@ -124,7 +124,11 @@ def _build_host_diagnostics_snapshot(
 
         country = player.iplookup.resolve_country_code()
         candidate_usernames = (
-            dedup_preserve_order(player.usernames, [result.modmenu_host_username])
+            dedup_usernames_preserve_order(
+                player.usernames,
+                [result.modmenu_host_username],
+                canonical_by_cf=build_canonical_username_map([result.modmenu_host_username]),
+            )
             if result.modmenu_host_username is not None and player.ip == result.modmenu_host_ip
             else list(player.usernames)
         )
@@ -279,7 +283,11 @@ def _build_host_diagnostics_snapshot(
     detected_host = result.detected_host
     host_ip = detected_host.ip if detected_host is not None else None
     host_usernames = (
-        dedup_preserve_order(detected_host.usernames, [result.modmenu_host_username] if result.modmenu_host_username is not None else ())
+        dedup_usernames_preserve_order(
+            detected_host.usernames,
+            [result.modmenu_host_username] if result.modmenu_host_username is not None else (),
+            canonical_by_cf=build_canonical_username_map([result.modmenu_host_username]) if result.modmenu_host_username is not None else None,
+        )
         if detected_host is not None
         else []
     )
@@ -448,9 +456,10 @@ class SessionHost:
                 if valid_country and snap.detected_host_country_code in {'...', 'N/A', ''}:
                     snap.detected_host_country_code = valid_country
                 if player.usernames:
-                    snap.detected_host_usernames = dedup_preserve_order(
+                    snap.detected_host_usernames = dedup_usernames_preserve_order(
                         player.usernames,
                         [snap.modmenu_host_username] if snap.modmenu_host_username is not None else (),
+                        canonical_by_cf=build_canonical_username_map([snap.modmenu_host_username]) if snap.modmenu_host_username is not None else None,
                     )
                 for candidate in snap.candidates:
                     if candidate.ip == player.ip:

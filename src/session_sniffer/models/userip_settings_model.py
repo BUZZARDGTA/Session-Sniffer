@@ -467,12 +467,14 @@ class UserIPEntryModel(BaseModel):
         )
         merged_is_looky = self.is_looky or other.is_looky
         merged_source: EntrySource = 'Looky' if merged_is_looky else self.source
+        merged_username = other.username if other.is_looky and not self.is_looky else self.username
         first_seen_at = pick_earliest_iso(self.first_seen_at, other.first_seen_at)
         last_seen_at = pick_latest_iso(self.last_seen_at, other.last_seen_at)
         earliest_seen = pick_earliest_iso(first_seen_at, last_seen_at)
         added_at = pick_earliest_iso(pick_earliest_iso(self.added_at, other.added_at), earliest_seen) or self.added_at
         return self.model_copy(
             update={
+                'username': merged_username,
                 'is_looky': merged_is_looky,
                 'source': merged_source,
                 'notes': self.notes or other.notes,
