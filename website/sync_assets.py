@@ -340,6 +340,7 @@ SYNCED_ICONS: Final[tuple[str, ...]] = (
     'circle-stop',
     'cloud-download',
     'code',
+    'columns-3',
     'copy',
     'crown',
     'database',

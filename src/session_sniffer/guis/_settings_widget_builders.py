@@ -863,7 +863,7 @@ _SETTINGS_TAB_MENU_SPECS: tuple[tuple[str, str, str], ...] = (
     ('keyboard.svg', 'Shortcuts', 'Configure global hotkeys and main window keyboard shortcuts'),
     ('network.svg', 'Capture', 'Configure packet capture engine, filters, ISP/server blocking, and network lookups'),
     ('activity.svg', 'Session', 'Configure session tracking, disconnect timeouts, notifications, and player lists'),
-    ('eye.svg', 'Columns', 'Show, hide, and customize columns in the Connected and Disconnected session tables'),
+    ('columns-3.svg', 'Columns', 'Show, hide, and customize columns in the Connected and Disconnected session tables'),
     ('discord.svg', 'Discord', 'Configure Discord Rich Presence and session webhook integration'),
     ('monitor-smartphone.svg', 'Web Server', 'Configure the embedded LAN Web Dashboard, port, and mobile QR access'),
 )
