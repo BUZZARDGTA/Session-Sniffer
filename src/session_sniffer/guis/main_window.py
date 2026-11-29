@@ -232,11 +232,8 @@ class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, 
         self._disconnected.table_view.viewport().update()
 
     def __init__(
-        self,
-        screen_size: tuple[int, int],
-        capture_holder: CaptureHolder,
-        on_change_interface: Callable[[], None],
-        on_open_hotspot: Callable[[], None],
+        self, screen_size: tuple[int, int], capture_holder: CaptureHolder,
+        on_change_interface: Callable[[], None], on_open_hotspot: Callable[[], None], on_start_capture: Callable[[], None],
     ) -> None:
         """Initialize the main application window.
 
@@ -245,12 +242,14 @@ class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, 
             capture_holder: Mutable reference to the active packet capture instance.
             on_change_interface: Callback invoked when the user requests an interface switch.
             on_open_hotspot: Callback invoked when the user requests the hotspot manager.
+            on_start_capture: Callback invoked when the user starts capture while stopped.
         """
         super().__init__()
 
         self.capture = capture_holder
         self._on_change_interface = on_change_interface
         self._on_open_hotspot = on_open_hotspot
+        self._on_start_capture = on_start_capture
         self._player_resolver_window = PlayerResolverWindow(self._select_connected_ips, self._deselect_connected_ips)
         self._detections_manager_window = None
         self._logs_manager_window = None
@@ -849,10 +848,10 @@ class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, 
     @override
     def _toggle_capture(self) -> None:
         """Toggle the packet capture on/off."""
-        stopping = self.capture.is_running()
-        title = tr('Stopping Capture\u2026') if stopping else tr('Starting Capture\u2026')
-        run_blocking_with_loading(self, title, tr('Updating packet capture engine\u2026'), self.capture.stop if stopping else self.capture.start)
-
+        if not self.capture.is_running():
+            self._on_start_capture()
+            return
+        run_blocking_with_loading(self, tr('Stopping Capture\u2026'), tr('Updating packet capture engine\u2026'), self.capture.stop)
         self._sync_capture_toggle_action()
         self._update_header_capture_status()
         self._update_status_bar()

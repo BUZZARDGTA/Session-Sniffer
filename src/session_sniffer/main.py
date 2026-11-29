@@ -35,9 +35,14 @@ from session_sniffer.background.tasks import (
 )
 from session_sniffer.capture.arp_spoofing import ArpSpoofingController
 from session_sniffer.capture.filters import build_capture_filters
-from session_sniffer.capture.interface_setup import get_filtered_capture_interfaces, populate_network_interfaces_info
+from session_sniffer.capture.interface_setup import (
+    get_filtered_capture_interfaces,
+    populate_network_interfaces_info,
+    prepare_capture_start,
+    sync_recovered_adapter_identity,
+    try_recover_lost_adapter,
+)
 from session_sniffer.capture.packet_capture import CaptureConfig, CaptureHolder, Packet, PacketCapture
-from session_sniffer.capture.pcap import can_open_pcap_device
 from session_sniffer.capture.process_monitor import ensure_process_monitor_running
 from session_sniffer.capture.utils.check_capture_filters import check_broadcast_multicast_support
 from session_sniffer.capture.utils.npcap_checker import ensure_npcap_installed, is_npcap_adapter_bound, reset_npcap_binding_repair_attempts
@@ -64,7 +69,7 @@ from session_sniffer.guis.interface_selection import select_interface
 from session_sniffer.guis.interface_selection_dialog import InterfaceSelectionDialog
 from session_sniffer.guis.live_language import install_system_language_watcher
 from session_sniffer.guis.live_theme import install_system_theme_watcher
-from session_sniffer.guis.loading_overlay import run_with_active_loading
+from session_sniffer.guis.loading_overlay import loading_overlay_scope, run_with_active_loading
 from session_sniffer.guis.main_window import MainWindow
 from session_sniffer.guis.relay_conflict import prompt_to_disable_gta5_relay_if_filtered
 from session_sniffer.guis.splash_screen import SplashScreen
@@ -102,8 +107,6 @@ from session_sniffer.webserver import WebServer, start_webserver_from_settings
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-    from session_sniffer.networking.adapter_types import AdapterData
 
 setup_logging(console_level=logging.INFO)
 if '--smoke-test' not in sys.argv[1:]:
@@ -546,6 +549,7 @@ def main() -> None:
         new_interface = select_interface(new_available_interfaces, screen_size, force_dialog=True, initial_tab=initial_tab)
         if new_interface is None:
             window.set_change_interface_button_enabled(enabled=True)
+            window.on_interface_switched(capture_toggle_enabled=not _adapter_lost_event.is_set())
             return
 
         reset_npcap_binding_repair_attempts()
@@ -570,6 +574,7 @@ def main() -> None:
                     ArpSpoofingController.start(new_interface)
             else:
                 ArpSpoofingController.stop()
+            window.set_change_interface_button_enabled(enabled=True)
             window.on_interface_switched()
             return
 
@@ -657,13 +662,6 @@ def main() -> None:
             window.set_interface_switching_mode(switching=False)
             _is_switching_interface = False
 
-    window = MainWindow(
-        screen_size,
-        capture_holder,
-        on_change_interface=_switch_interface,
-        on_open_hotspot=lambda: _switch_interface(initial_tab=1),
-    )
-
     # Re-entry guard: adapter-lost and ARP-failed pollers can fire concurrently; skips the second invocation.
     _is_handling_capture_lost = False
 
@@ -686,20 +684,20 @@ def main() -> None:
         finally:
             _is_handling_capture_lost = False
 
-    def _restart_capture_with_ip(new_ip: str, ipv4_addresses: list[str] | None = None) -> None:
+    def _restart_capture_with_ip(
+        new_ip: str, ipv4_addresses: list[str] | None = None, *, broadcast_support: bool | None = None, multicast_support: bool | None = None,
+    ) -> None:
         """Silently restart packet capture with a specified IP address on the current interface."""
         nonlocal _adapter_lost_attempts
         # Stop ARP spoofing first: the old ARP thread must not observe the new capture starting.
         ArpSpoofingController.stop()
-
-        was_running = capture_holder.is_running()
-        if was_running:
+        if capture_holder.is_running():
             capture_holder.stop()
 
+        effective_broadcast = capture_holder.config.broadcast_support if broadcast_support is None else broadcast_support
+        effective_multicast = capture_holder.config.multicast_support if multicast_support is None else multicast_support
         new_capture_filter, new_display_filter_fn = build_capture_filters(
-            capture_ip_address=new_ip,
-            broadcast_support=capture_holder.config.broadcast_support,
-            multicast_support=capture_holder.config.multicast_support,
+            capture_ip_address=new_ip, broadcast_support=effective_broadcast, multicast_support=effective_multicast,
         )
 
         Settings.capture_ip_address = new_ip
@@ -707,9 +705,7 @@ def main() -> None:
 
         resolved_ips = list(ipv4_addresses) if ipv4_addresses is not None and ipv4_addresses else [new_ip]
         new_selected_interface = SelectedInterfaceRow(
-            interface=capture_holder.config.interface.interface,
-            ip_address=new_ip,
-            is_neighbour=capture_holder.config.interface.is_neighbour,
+            interface=capture_holder.config.interface.interface, ip_address=new_ip, is_neighbour=capture_holder.config.interface.is_neighbour,
         )
         new_selected_interface.interface.ip_addresses = resolved_ips
         registered_interface = AllInterfaces.get_interface_by_name(new_selected_interface.name)
@@ -717,19 +713,13 @@ def main() -> None:
             registered_interface.ip_addresses = list(resolved_ips)
 
         CaptureState.apply_interface_names(
-            is_neighbour=new_selected_interface.is_neighbour,
-            name=new_selected_interface.name,
-            ip=new_selected_interface.ip_address,
-            interface_type=new_selected_interface.interface.interface_type,
+            is_neighbour=new_selected_interface.is_neighbour, name=new_selected_interface.name,
+            ip=new_selected_interface.ip_address, interface_type=new_selected_interface.interface.interface_type,
         )
         reset_resolver_cache()
 
         new_capture = _create_capture(
-            new_selected_interface,
-            bcast=capture_holder.config.broadcast_support,
-            mcast=capture_holder.config.multicast_support,
-            cap_filter=new_capture_filter,
-            disp_filter=new_display_filter_fn,
+            new_selected_interface, bcast=effective_broadcast, mcast=effective_multicast, cap_filter=new_capture_filter, disp_filter=new_display_filter_fn,
         )
 
         _adapter_lost_attempts = 0
@@ -742,40 +732,55 @@ def main() -> None:
             ArpSpoofingController.start(new_selected_interface)
         window.on_interface_switched()
 
-    def _sync_recovered_adapter_identity(current_selected: SelectedInterfaceRow, matching_adapter: AdapterData) -> None:
-        """Sync friendly name and MAC address when an active capture adapter reconnects or changes IP."""
-        if fname := matching_adapter.identity.friendly_name:
-            AllInterfaces.rename_interface(current_selected.name, fname)
-            current_selected.interface.identity.name = Settings.capture_interface_name = fname
-        if bool(mac := matching_adapter.identity.mac_address):
-            current_selected.interface.identity.mac_address = Settings.capture_mac_address = mac
+    def _start_capture() -> None:
+        """Validate the current adapter (repairing Npcap binding if needed) and start packet capture."""
+        nonlocal _is_switching_interface, _adapter_lost_attempts
+        if _is_switching_interface or _is_handling_capture_lost or capture_holder.is_running():
+            return
 
-    def _try_recover_lost_adapter(current_selected: SelectedInterfaceRow, adapter_guid: str, attempt: int) -> tuple[str, list[str]] | None:
-        """Check whether the lost adapter is back online and ready for live capture, returning `(target_ip, ipv4_addresses)` if ready."""
-        matching_adapter = next((adapter for adapter in get_adapters_info() if adapter.identity.adapter_guid == adapter_guid), None)
-        if matching_adapter is None:
-            logger.debug(
-                'Capture adapter "%s" (GUID: %s) temporarily absent — waiting to recover (attempt %d/%d).',
-                current_selected.name, adapter_guid, attempt, _MAX_ADAPTER_LOST_RECOVERY_ATTEMPTS,
-            )
-            return None
-        if not matching_adapter.ipv4_addresses:
-            logger.debug(
-                'Capture adapter "%s" present but waiting for IPv4 assignment (attempt %d/%d).',
-                matching_adapter.identity.friendly_name, attempt, _MAX_ADAPTER_LOST_RECOVERY_ATTEMPTS,
-            )
-            return None
-        pcap_device_name = current_selected.device_name or current_selected.name
-        if matching_adapter.status.operational_status != 1 or not can_open_pcap_device(pcap_device_name):
-            logger.debug(
-                'Capture adapter "%s" present in OS but pcap handle not yet ready (attempt %d/%d).',
-                matching_adapter.identity.friendly_name, attempt, _MAX_ADAPTER_LOST_RECOVERY_ATTEMPTS,
-            )
-            return None
+        _adapter_lost_attempts = 0
+        _adapter_lost_event.clear()
+        _arp_failed_event.clear()
+        current_selected = capture_holder.config.interface
+        _is_switching_interface = True
+        try:
+            with loading_overlay_scope(window, tr('Starting Capture\u2026'), tr('Updating packet capture engine\u2026')):
+                capture_config = capture_holder.config
+                preparation = run_with_active_loading(
+                    prepare_capture_start, current_selected, broadcast_support=capture_config.broadcast_support, multicast_support=capture_config.multicast_support,
+                )
+                if gui_closed__event.is_set():
+                    return
+                if preparation.status == 'ready':
+                    matching_adapter = preparation.matching_adapter
+                    probed_broadcast, probed_multicast = preparation.probed_filters if preparation.probed_filters is not None else (None, None)
+                    target_ip = current_selected.ip_address
+                    if not current_selected.is_neighbour and matching_adapter is not None:
+                        sync_recovered_adapter_identity(current_selected, matching_adapter)
+                        if target_ip not in matching_adapter.ipv4_addresses:
+                            target_ip = matching_adapter.ipv4_addresses[0]
+                    resolved_ipv4_addresses = list(matching_adapter.ipv4_addresses) if matching_adapter is not None else list(current_selected.interface.ip_addresses)
+                    if target_ip != current_selected.ip_address or preparation.probed_filters is not None:
+                        _restart_capture_with_ip(target_ip, resolved_ipv4_addresses, broadcast_support=probed_broadcast, multicast_support=probed_multicast)
+                    else:
+                        current_selected.interface.ip_addresses = resolved_ipv4_addresses
+                        run_with_active_loading(capture_holder.start)
+                        if Settings.capture_arp_spoofing and not ArpSpoofingController.is_running():
+                            run_with_active_loading(ArpSpoofingController.start, current_selected)
+                        window.on_interface_switched()
+                    return
+        finally:
+            _is_switching_interface = False
 
-        _sync_recovered_adapter_identity(current_selected, matching_adapter)
-        target_ip = current_selected.ip_address if current_selected.ip_address in matching_adapter.ipv4_addresses else matching_adapter.ipv4_addresses[0]
-        return target_ip, matching_adapter.ipv4_addresses
+        warning_message = format_capture_interrupted_message()
+        if preparation.status == 'npcap_unbound':
+            warning_message = format_npcap_adapter_binding_disabled_message(current_selected.name)
+        _handle_capture_lost(stop_capture=False, warning_message=warning_message)
+
+    window = MainWindow(
+        screen_size, capture_holder, on_change_interface=_switch_interface,
+        on_open_hotspot=lambda: _switch_interface(initial_tab=1), on_start_capture=_start_capture,
+    )
 
     def _on_adapter_lost_poll(*, count_attempt: bool = True) -> None:
         """Poll for unexpected capture exits, attempt automatic silent recovery, or re-show the interface selection dialog."""
@@ -807,17 +812,17 @@ def main() -> None:
         current_selected = capture_holder.config.interface
         adapter_guid = current_selected.interface.identity.adapter_guid
 
-        if not current_selected.is_neighbour and adapter_guid is not None:
-            if sys.platform == 'win32' and not is_npcap_adapter_bound(adapter_guid):
-                _adapter_lost_attempts = 0
-                _adapter_lost_event.clear()
-                _handle_capture_lost(stop_capture=False, warning_message=format_npcap_adapter_binding_disabled_message(current_selected.name))
-                return
+        if sys.platform == 'win32' and adapter_guid is not None and not is_npcap_adapter_bound(adapter_guid):
+            _adapter_lost_attempts = 0
+            _adapter_lost_event.clear()
+            _handle_capture_lost(stop_capture=False, warning_message=format_npcap_adapter_binding_disabled_message(current_selected.name))
+            return
 
+        if not current_selected.is_neighbour and adapter_guid is not None:
             if count_attempt or not _adapter_lost_attempts:
                 _adapter_lost_attempts += 1
             if _adapter_lost_attempts <= _MAX_ADAPTER_LOST_RECOVERY_ATTEMPTS:
-                recovered = _try_recover_lost_adapter(current_selected, adapter_guid, _adapter_lost_attempts)
+                recovered = try_recover_lost_adapter(current_selected, adapter_guid, _adapter_lost_attempts, _MAX_ADAPTER_LOST_RECOVERY_ATTEMPTS)
                 if recovered is None:
                     return
 
@@ -864,7 +869,7 @@ def main() -> None:
             window.on_interface_switched(capture_toggle_enabled=False)
             _adapter_lost_event.set()
         elif current_selected.ip_address not in matching_adapter.ipv4_addresses:
-            _sync_recovered_adapter_identity(current_selected, matching_adapter)
+            sync_recovered_adapter_identity(current_selected, matching_adapter)
             new_ip_address = matching_adapter.ipv4_addresses[0]
             logger.info(
                 'Capture interface "%s" IP changed from %s to %s — updating capture filter and restarting capture.',

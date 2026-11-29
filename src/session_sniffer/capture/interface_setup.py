@@ -2,8 +2,13 @@
 
 import logging
 import sys
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Literal
 
 from session_sniffer.capture.arp import is_valid_unicast_mac
+from session_sniffer.capture.pcap import can_open_pcap_device
+from session_sniffer.capture.utils.check_capture_filters import check_broadcast_multicast_support
+from session_sniffer.capture.utils.npcap_checker import ensure_npcap_adapter_bound, is_npcap_adapter_bound, reset_npcap_binding_repair_attempts
 from session_sniffer.networking.adapters_info import get_adapters_info
 from session_sniffer.networking.bridge_ics import get_adapter_classification
 from session_sniffer.networking.interface import (
@@ -16,9 +21,14 @@ from session_sniffer.networking.interface import (
     InterfaceIdentity,
     InterfaceTraffic,
     NeighbourEntry,
+    SelectedInterfaceRow,
 )
 from session_sniffer.networking.manuf_lookup import MacLookup
 from session_sniffer.networking.utils import is_mac_address, is_valid_private_ipv4
+from session_sniffer.settings import Settings
+
+if TYPE_CHECKING:
+    from session_sniffer.networking.adapter_types import AdapterData
 
 logger = logging.getLogger(__name__)
 
@@ -141,3 +151,89 @@ def refresh_available_interfaces() -> list[Interface]:
         available.append(interface)
 
     return available
+
+
+@dataclass(frozen=True, kw_only=True, slots=True)
+class CaptureStartPreparation:
+    """Result of pre-flight adapter validation and Npcap binding repair before starting capture."""
+
+    status: Literal['ready', 'npcap_unbound', 'adapter_unavailable']
+    matching_adapter: AdapterData | None = None
+    probed_filters: tuple[bool, bool] | None = None
+
+
+def sync_recovered_adapter_identity(current_selected: SelectedInterfaceRow, matching_adapter: AdapterData) -> None:
+    """Sync friendly name and MAC address when an active capture adapter reconnects or changes IP."""
+    if friendly_name := matching_adapter.identity.friendly_name:
+        AllInterfaces.rename_interface(current_selected.name, friendly_name)
+        current_selected.interface.identity.name = Settings.capture_interface_name = friendly_name
+    if bool(mac_address := matching_adapter.identity.mac_address):
+        current_selected.interface.identity.mac_address = Settings.capture_mac_address = mac_address
+
+
+def try_recover_lost_adapter(
+    current_selected: SelectedInterfaceRow,
+    adapter_guid: str,
+    attempt: int,
+    max_attempts: int,
+) -> tuple[str, list[str]] | None:
+    """Check whether the lost adapter is back online and ready for live capture, returning `(target_ip, ipv4_addresses)` if ready."""
+    matching_adapter = next((adapter for adapter in get_adapters_info() if adapter.identity.adapter_guid == adapter_guid), None)
+    if matching_adapter is None:
+        logger.debug(
+            'Capture adapter "%s" (GUID: %s) temporarily absent — waiting to recover (attempt %d/%d).',
+            current_selected.name, adapter_guid, attempt, max_attempts,
+        )
+        return None
+    if not matching_adapter.ipv4_addresses:
+        logger.debug(
+            'Capture adapter "%s" present but waiting for IPv4 assignment (attempt %d/%d).',
+            matching_adapter.identity.friendly_name, attempt, max_attempts,
+        )
+        return None
+    pcap_device_name = current_selected.device_name or current_selected.name
+    if matching_adapter.status.operational_status != 1 or not can_open_pcap_device(pcap_device_name):
+        logger.debug(
+            'Capture adapter "%s" present in OS but pcap handle not yet ready (attempt %d/%d).',
+            matching_adapter.identity.friendly_name, attempt, max_attempts,
+        )
+        return None
+
+    sync_recovered_adapter_identity(current_selected, matching_adapter)
+    target_ip = current_selected.ip_address if current_selected.ip_address in matching_adapter.ipv4_addresses else matching_adapter.ipv4_addresses[0]
+    return target_ip, matching_adapter.ipv4_addresses
+
+
+def prepare_capture_start(
+    selected_interface: SelectedInterfaceRow,
+    *,
+    broadcast_support: bool,
+    multicast_support: bool,
+) -> CaptureStartPreparation:
+    """Validate the target capture adapter and attempt Npcap binding repair before starting capture."""
+    reset_npcap_binding_repair_attempts()
+    adapter_guid = selected_interface.interface.identity.adapter_guid
+    pcap_device_name = selected_interface.device_name or selected_interface.name
+    matching_adapter: AdapterData | None = None
+    was_unbound: bool = False
+
+    if adapter_guid is not None:
+        matching_adapter = next((adapter for adapter in get_adapters_info() if adapter.identity.adapter_guid == adapter_guid), None)
+        if matching_adapter is None or matching_adapter.status.operational_status != 1 or not matching_adapter.ipv4_addresses:
+            return CaptureStartPreparation(status='adapter_unavailable')
+        if sys.platform == 'win32' and selected_interface.device_name is not None and selected_interface.device_name:
+            was_unbound = not is_npcap_adapter_bound(adapter_guid)
+            ensure_npcap_adapter_bound(selected_interface.device_name)
+            if not is_npcap_adapter_bound(adapter_guid):
+                return CaptureStartPreparation(status='npcap_unbound')
+
+    if not can_open_pcap_device(pcap_device_name):
+        return CaptureStartPreparation(status='adapter_unavailable')
+
+    probed_filters: tuple[bool, bool] | None = None
+    if was_unbound or (not broadcast_support and not multicast_support):
+        probed = check_broadcast_multicast_support(pcap_device_name)
+        if probed != (broadcast_support, multicast_support):
+            probed_filters = probed
+
+    return CaptureStartPreparation(status='ready', matching_adapter=matching_adapter, probed_filters=probed_filters)
