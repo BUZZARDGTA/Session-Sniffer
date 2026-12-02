@@ -22,7 +22,7 @@
     <meta name="twitter:image" content="https://sessionsniffer.com/assets/history/2026-gui-v1-5-pyside6.png">
 
     <link rel="icon" type="image/svg+xml" href="assets/app_icon.svg">
-    <link rel="stylesheet" href="assets/themes.generated.css?v=070eae21">
+    <link rel="stylesheet" href="assets/themes.generated.css?v=57914a05">
     <script src="theme-init.js?v=43008c51"></script>
     <link rel="stylesheet" href="styles.css?v=32a582f8">
     <link rel="stylesheet" href="preview.css?v=253b795f">
@@ -338,30 +338,10 @@
                                     <span id="ss-game-status-text">GTA V Enhanced</span>
                                 </div>
                                 <div class="ss-menu-sep" role="separator"></div>
-                                <div class="ss-menu-subwrap">
-                                    <button type="button" class="ss-menu-item ss-menu-item--has-sub">
-                                        <span class="ss-menu-item-left">
-                                            <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-search"></use></svg>
-                                            <span data-i18n-app="Player Resolver">Player Resolver</span>
-                                        </span>
-                                        <svg class="icon icon-xs ss-menu-arrow" aria-hidden="true"><use href="#icon-chevron-right"></use></svg>
-                                    </button>
-                                    <div class="ss-menu-submenu">
-                                        <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Open Player Resolver">
-                                            <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-search"></use></svg>
-                                            <span data-i18n-app="Open Player Resolver">Open Player Resolver</span>
-                                        </button>
-                                        <div class="ss-menu-sep" role="separator"></div>
-                                        <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Player High Rate Monitor">
-                                            <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-gauge"></use></svg>
-                                            <span data-i18n-app="Player High Rate Monitor">Player High Rate Monitor</span>
-                                        </button>
-                                        <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Player Identifier">
-                                            <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-user-round-search"></use></svg>
-                                            <span data-i18n-app="Player Identifier">Player Identifier</span>
-                                        </button>
-                                    </div>
-                                </div>
+                                <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Player Resolver">
+                                    <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-search"></use></svg>
+                                    <span data-i18n-app="Player Resolver">Player Resolver</span>
+                                </button>
                                 <div class="ss-menu-subwrap" id="ss-menu-looky-wrap">
                                     <button type="button" class="ss-menu-item ss-menu-item--has-sub">
                                         <span class="ss-menu-item-left">
@@ -449,82 +429,14 @@
                                     <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-database"></use></svg>
                                     <span data-i18n-app="UserIP Manager">UserIP Manager</span>
                                 </button>
-                                <div class="ss-menu-subwrap">
-                                    <button type="button" class="ss-menu-item ss-menu-item--has-sub">
-                                        <span class="ss-menu-item-left">
-                                            <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-shield"></use></svg>
-                                            <span data-i18n-app="Detections Manager">Detections Manager</span>
-                                        </span>
-                                        <svg class="icon icon-xs ss-menu-arrow" aria-hidden="true"><use href="#icon-chevron-right"></use></svg>
-                                    </button>
-                                    <div class="ss-menu-submenu">
-                                        <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Open Detections Manager">
-                                            <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-shield"></use></svg>
-                                            <span data-i18n-app="Open Detections Manager">Open Detections Manager</span>
-                                        </button>
-                                        <div class="ss-menu-sep" role="separator"></div>
-                                        <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Player Events">
-                                            <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-user-round"></use></svg>
-                                            <span data-i18n-app="Player Events">Player Events</span>
-                                        </button>
-                                        <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Network-Based">
-                                            <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-ethernet-port"></use></svg>
-                                            <span data-i18n-app="Network-Based">Network-Based</span>
-                                        </button>
-                                        <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Geography-Based">
-                                            <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-globe"></use></svg>
-                                            <span data-i18n-app="Geography-Based">Geography-Based</span>
-                                        </button>
-                                        <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Combo Rules">
-                                            <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-link"></use></svg>
-                                            <span data-i18n-app="Combo Rules">Combo Rules</span>
-                                        </button>
-                                        <button type="button" class="ss-menu-item" id="ss-detections-relays-item" data-menu-action="app-feature" data-feature-app="GTA5 Relays">
-                                            <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-route"></use></svg>
-                                            <span data-i18n-app="GTA5 Relays">GTA5 Relays</span>
-                                        </button>
-                                    </div>
-                                </div>
-                                <div class="ss-menu-subwrap">
-                                    <button type="button" class="ss-menu-item ss-menu-item--has-sub">
-                                        <span class="ss-menu-item-left">
-                                            <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-file-text"></use></svg>
-                                            <span data-i18n-app="Logs Manager">Logs Manager</span>
-                                        </span>
-                                        <svg class="icon icon-xs ss-menu-arrow" aria-hidden="true"><use href="#icon-chevron-right"></use></svg>
-                                    </button>
-                                    <div class="ss-menu-submenu">
-                                        <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Open Logs Manager">
-                                            <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-file-text"></use></svg>
-                                            <span data-i18n-app="Open Logs Manager">Open Logs Manager</span>
-                                        </button>
-                                        <div class="ss-menu-sep" role="separator"></div>
-                                        <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="UserIP Logging">
-                                            <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-database"></use></svg>
-                                            <span data-i18n-app="UserIP Logging">UserIP Logging</span>
-                                        </button>
-                                        <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Detection Logging">
-                                            <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-bell"></use></svg>
-                                            <span data-i18n-app="Detection Logging">Detection Logging</span>
-                                        </button>
-                                        <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Protection Logging">
-                                            <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-shield"></use></svg>
-                                            <span data-i18n-app="Protection Logging">Protection Logging</span>
-                                        </button>
-                                        <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Sessions Logging">
-                                            <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-folder"></use></svg>
-                                            <span data-i18n-app="Sessions Logging">Sessions Logging</span>
-                                        </button>
-                                        <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Debug Log">
-                                            <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-bug"></use></svg>
-                                            <span data-i18n-app="Debug Log">Debug Log</span>
-                                        </button>
-                                        <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Crash Log">
-                                            <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-triangle-alert"></use></svg>
-                                            <span data-i18n-app="Crash Log">Crash Log</span>
-                                        </button>
-                                    </div>
-                                </div>
+                                <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Detections Manager">
+                                    <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-shield"></use></svg>
+                                    <span data-i18n-app="Detections Manager">Detections Manager</span>
+                                </button>
+                                <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Logs Manager">
+                                    <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-file-text"></use></svg>
+                                    <span data-i18n-app="Logs Manager">Logs Manager</span>
+                                </button>
                                 <div class="ss-menu-sep" role="separator"></div>
                                 <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Most Seen Players">
                                     <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-trophy"></use></svg>
@@ -675,43 +587,6 @@
                                 <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Open Settings">
                                     <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-settings"></use></svg>
                                     <span data-i18n-app="Open Settings">Open Settings</span>
-                                </button>
-                                <div class="ss-menu-sep" role="separator"></div>
-                                <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="General">
-                                    <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-sliders-horizontal"></use></svg>
-                                    <span data-i18n-app="General">General</span>
-                                </button>
-                                <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Themes">
-                                    <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-palette"></use></svg>
-                                    <span data-i18n-app="Themes">Themes</span>
-                                </button>
-                                <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Shortcuts">
-                                    <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-keyboard"></use></svg>
-                                    <span data-i18n-app="Shortcuts">Shortcuts</span>
-                                </button>
-                                <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Capture">
-                                    <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-network"></use></svg>
-                                    <span data-i18n-app="Capture">Capture</span>
-                                </button>
-                                <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Session">
-                                    <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-activity"></use></svg>
-                                    <span data-i18n-app="Session">Session</span>
-                                </button>
-                                <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Columns">
-                                    <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-columns-3"></use></svg>
-                                    <span data-i18n-app="Columns">Columns</span>
-                                </button>
-                                <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Discord">
-                                    <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-discord"></use></svg>
-                                    <span data-i18n-app="Discord">Discord</span>
-                                </button>
-                                <button type="button" class="ss-menu-item" data-menu-action="app-feature" data-feature-app="Web Server">
-                                    <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-monitor-smartphone"></use></svg>
-                                    <span data-i18n-app="Web Server">Web Server</span>
-                                </button>
-                                <button type="button" class="ss-menu-item" id="ss-settings-game-item" data-menu-action="app-feature" data-feature-app="GTA V">
-                                    <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-gamepad-2"></use></svg>
-                                    <span id="ss-settings-game-label" data-i18n-app="GTA V">GTA V</span>
                                 </button>
                             </div>
                         </div>
@@ -1195,9 +1070,9 @@
         <p class="ss-tooltip-body" id="ss-tooltip-body"></p>
     </div>
 
-    <script src="assets/app-data.generated.js?v=070eae21" defer></script>
+    <script src="assets/app-data.generated.js?v=57914a05" defer></script>
     <script src="core.js?v=8e71352b" defer></script>
-    <script src="preview.js?v=ea7ee247" defer></script>
+    <script src="preview.js?v=7f015ec0" defer></script>
 </body>
 
 </html>
