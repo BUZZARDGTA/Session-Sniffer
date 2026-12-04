@@ -1,4 +1,4 @@
-"""Serve `website/` locally over HTTP/1.1 with Cloudflare Pages Pretty URLs and custom `404.html`."""
+"""Serve `website/` locally over HTTP/1.1 with Cloudflare Pages `_redirects`, Pretty URLs, and custom `404.html`."""
 
 from __future__ import annotations
 
@@ -18,24 +18,55 @@ if TYPE_CHECKING:
 
 REPO_ROOT: Final = Path(__file__).resolve().parent.parent
 WEBSITE_DIR: Final = REPO_ROOT / 'website'
+REDIRECTS_FILE: Final = WEBSITE_DIR / '_redirects'
 DEFAULT_HOST: Final = '127.0.0.1'
 DEFAULT_PORT: Final = 8080
+MIN_REDIRECT_FIELDS: Final = 2
+STATUS_CODE_FIELD_INDEX: Final = 2
+SUPPORTED_REDIRECT_CODES: Final[frozenset[int]] = frozenset({301, 302, 303, 307, 308})
+
+
+def _load_static_redirects(redirects_path: Path) -> dict[str, tuple[str, HTTPStatus]]:
+    """Parse exact-path redirect rules from a Cloudflare Pages `_redirects` file."""
+    redirects: dict[str, tuple[str, HTTPStatus]] = {}
+    if not redirects_path.is_file():
+        return redirects
+
+    for raw_line in redirects_path.read_text(encoding='utf-8').splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith('#'):
+            continue
+        parts = stripped.split()
+        if len(parts) < MIN_REDIRECT_FIELDS:
+            continue
+        source, destination = parts[0], parts[1]
+        status_code = HTTPStatus.FOUND
+        if len(parts) > STATUS_CODE_FIELD_INDEX and parts[STATUS_CODE_FIELD_INDEX].isdigit():
+            parsed_code = int(parts[STATUS_CODE_FIELD_INDEX])
+            if parsed_code in SUPPORTED_REDIRECT_CODES:
+                status_code = HTTPStatus(parsed_code)
+        redirects.setdefault(source, (destination, status_code))
+
+    return redirects
+
+
+STATIC_REDIRECTS: Final[dict[str, tuple[str, HTTPStatus]]] = _load_static_redirects(REDIRECTS_FILE)
 
 
 class _CloudflarePagesHandler(SimpleHTTPRequestHandler):
-    """HTTP/1.1 static request handler mirroring Cloudflare Pages Pretty URLs and `404.html`."""
+    """HTTP/1.1 static request handler mirroring Cloudflare Pages `_redirects`, Pretty URLs, and `404.html`."""
 
     protocol_version = 'HTTP/1.1'
 
-    def _send_redirect(self, target: str) -> None:
-        """Send a 308 Permanent Redirect to *target* with zero-length body."""
-        self.send_response(HTTPStatus.PERMANENT_REDIRECT)
+    def _send_redirect(self, target: str, status: HTTPStatus = HTTPStatus.PERMANENT_REDIRECT) -> None:
+        """Send an HTTP redirect to *target* with zero-length body."""
+        self.send_response(status)
         self.send_header('Location', target)
         self.send_header('Content-Length', '0')
         self.end_headers()
 
-    def _resolve_redirect(self) -> str | None:
-        """Return a 308 redirect target when the request path should canonicalize to a Pretty URL."""
+    def _resolve_redirect(self) -> tuple[str, HTTPStatus] | None:
+        """Return a redirect target and status when `_redirects` or Pretty URL rules match."""
         parsed = urlsplit(self.path)
         raw_path = parsed.path or '/'
         normalized = posixpath.normpath(raw_path)
@@ -44,20 +75,31 @@ class _CloudflarePagesHandler(SimpleHTTPRequestHandler):
         if not normalized.startswith('/'):
             normalized = '/' + normalized
 
+        # Apply explicit rules from `website/_redirects` first (matching Cloudflare Pages).
+        static_rule = STATIC_REDIRECTS.get(normalized)
+        if static_rule is not None:
+            destination, status = static_rule
+            if parsed.query and '?' not in destination:
+                destination_parts = urlsplit(destination)
+                destination = urlunsplit(
+                    (destination_parts.scheme, destination_parts.netloc, destination_parts.path, parsed.query, destination_parts.fragment),
+                )
+            return destination, status
+
         # Redirect `/index.html` -> `/` and `/<page>.html` -> `/<page>`.
         if normalized == '/index.html':
-            return urlunsplit(('', '', '/', parsed.query, ''))
+            return urlunsplit(('', '', '/', parsed.query, '')), HTTPStatus.PERMANENT_REDIRECT
         if normalized.endswith('.html') and normalized != '/404.html':
             candidate = WEBSITE_DIR / normalized.lstrip('/')
             if candidate.is_file():
                 clean_path = normalized.removesuffix('.html')
-                return urlunsplit(('', '', clean_path, parsed.query, ''))
+                return urlunsplit(('', '', clean_path, parsed.query, '')), HTTPStatus.PERMANENT_REDIRECT
 
         # Redirect trailing slash on extensionless HTML page (`/demo/` -> `/demo`).
         if normalized != '/' and normalized.endswith('/'):
             stem = normalized.strip('/')
             if (WEBSITE_DIR / f'{stem}.html').is_file():
-                return urlunsplit(('', '', f'/{stem}', parsed.query, ''))
+                return urlunsplit(('', '', f'/{stem}', parsed.query, '')), HTTPStatus.PERMANENT_REDIRECT
 
         return None
 
@@ -74,10 +116,11 @@ class _CloudflarePagesHandler(SimpleHTTPRequestHandler):
 
     @override
     def send_head(self) -> BytesIO | BinaryIO | None:
-        """Apply Pretty URL redirects before delegating static file serving."""
-        redirect_target = self._resolve_redirect()
-        if redirect_target is not None:
-            self._send_redirect(redirect_target)
+        """Apply `_redirects` and Pretty URL redirects before delegating static file serving."""
+        redirect_rule = self._resolve_redirect()
+        if redirect_rule is not None:
+            redirect_target, status = redirect_rule
+            self._send_redirect(redirect_target, status)
             return None
         return super().send_head()
 

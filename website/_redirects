@@ -1,0 +1,4 @@
+# Permanent redirects for the retired Supported Games standalone page (moved to /#games on the homepage).
+/games /#games 301
+/games/ /#games 301
+/games.html /#games 301
