@@ -458,15 +458,10 @@ def reset_all_saved_layouts() -> bool:
 
 
 class PersistentRateGraphWindowMixin(RateGraphWindowMixin):
-    """`RateGraphWindowMixin` subclass persisting geometry/size, Always on Top, and Max History when `LAYOUT_KEY` is set."""
+    """`RateGraphWindowMixin` subclass persisting geometry/size and Always on Top when `LAYOUT_KEY` is set."""
 
     LAYOUT_KEY: ClassVar[str | None] = None
     PERSIST_SIZE_ONLY: ClassVar[bool] = False
-
-    @override
-    def _on_max_history_changed(self, new_max_history: int) -> None:
-        """Handle max history changes (implemented by concrete graph subclasses)."""
-        raise NotImplementedError
 
     def _restore_extra_rate_graph_state(self, win_state: WindowLayoutState) -> None:
         """Restore subclass-specific state from *win_state* (override as needed)."""
@@ -475,7 +470,7 @@ class PersistentRateGraphWindowMixin(RateGraphWindowMixin):
         """Capture subclass-specific state into *win_state* (override as needed)."""
 
     def _restore_rate_graph_layout(self) -> None:
-        """Restore saved geometry (or size), Always on Top, Max History, and subclass state."""
+        """Restore saved geometry (or size), Always on Top, and subclass state."""
         if self.LAYOUT_KEY is None:
             return
         win_state = (
@@ -487,10 +482,6 @@ class PersistentRateGraphWindowMixin(RateGraphWindowMixin):
             return
         if win_state.always_on_top is not None and self._aot_checkbox is not None:
             self._aot_checkbox.setChecked(win_state.always_on_top)
-        if win_state.max_history is not None and self._history_combo is not None:
-            history_index = self._history_combo.findData(win_state.max_history)
-            if history_index >= 0:
-                self._history_combo.setCurrentIndex(history_index)
         self._restore_extra_rate_graph_state(win_state)
 
     @override
@@ -501,7 +492,7 @@ class PersistentRateGraphWindowMixin(RateGraphWindowMixin):
 
     @override
     def closeEvent(self, event: QCloseEvent) -> None:
-        """Persist geometry/size, Always on Top, Max History, and subclass state on close."""
+        """Persist geometry/size, Always on Top, and subclass state on close."""
         if self.LAYOUT_KEY is not None and should_save_window_layout(self):
             gui_state = GUIState.load()
             if self.PERSIST_SIZE_ONLY:
@@ -511,8 +502,6 @@ class PersistentRateGraphWindowMixin(RateGraphWindowMixin):
             else:
                 win_state = save_window_layout_with_always_on_top(self, self.LAYOUT_KEY, gui_state=gui_state)
             if win_state is not None:
-                if self._history_combo is not None and isinstance(raw_history := self._history_combo.currentData(), int):
-                    win_state.max_history = raw_history
                 self._save_extra_rate_graph_state(win_state)
                 gui_state.save()
         super().closeEvent(event)

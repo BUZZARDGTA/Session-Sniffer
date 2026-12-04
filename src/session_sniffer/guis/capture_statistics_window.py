@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QCheckBox, QFormLayout, QGroupBox, QHBoxLayout, QL
 from session_sniffer.capture.arp_spoofing import ArpSpoofingController
 from session_sniffer.capture.process import get_process_creation_time
 from session_sniffer.guis.live_language import register_language_refresh, set_i18n_colon_label
-from session_sniffer.guis.player_rate_graph import DEFAULT_MAX_HISTORY, HISTORY_OPTIONS, VISIBLE_WINDOW
+from session_sniffer.guis.player_rate_graph import DEFAULT_MAX_HISTORY, VISIBLE_WINDOW
 from session_sniffer.guis.rate_graph_widget import RateGraphWidget
 from session_sniffer.guis.stylesheets import (
     GRAPH_BPS_POPOUT_BUTTON_STYLESHEET,
@@ -54,7 +54,6 @@ class CaptureStatisticsWindow(PersistentRateGraphWindowMixin):
         """Initialize the capture statistics window."""
         super().__init__()
 
-        self._max_history = DEFAULT_MAX_HISTORY
         self._has_refreshed = False
         self._group_titles: list[tuple[QGroupBox, str]] = []
         self._popout_buttons: list[tuple[QPushButton, str]] = []
@@ -266,11 +265,11 @@ class CaptureStatisticsWindow(PersistentRateGraphWindowMixin):
         body_layout.addLayout(left_column)
         body_layout.addLayout(right_column, 1)
         layout.addLayout(body_layout)
-        self.add_rate_graph_controls(layout, HISTORY_OPTIONS, default_history=DEFAULT_MAX_HISTORY)
+        self.add_rate_graph_controls(layout)
 
-        self._latency_buffer: deque[float] = deque(maxlen=self._max_history)
-        self._pps_buffer: deque[float] = deque(maxlen=self._max_history)
-        self._bps_buffer: deque[float] = deque(maxlen=self._max_history)
+        self._latency_buffer: deque[float] = deque(maxlen=DEFAULT_MAX_HISTORY)
+        self._pps_buffer: deque[float] = deque(maxlen=DEFAULT_MAX_HISTORY)
+        self._bps_buffer: deque[float] = deque(maxlen=DEFAULT_MAX_HISTORY)
         for _ in range(VISIBLE_WINDOW):
             self._latency_buffer.append(0.0)
             self._pps_buffer.append(0.0)
@@ -322,17 +321,6 @@ class CaptureStatisticsWindow(PersistentRateGraphWindowMixin):
         layout.addLayout(popout_row)
         layout.addWidget(widget)
         return group
-
-    @override
-    def _on_max_history_changed(self, new_max_history: int) -> None:
-        """Re-allocate the sliding buffer when Max History is changed."""
-        self._max_history = new_max_history
-        self._latency_buffer = deque(self._latency_buffer, maxlen=self._max_history)
-        self._pps_buffer = deque(self._pps_buffer, maxlen=self._max_history)
-        self._bps_buffer = deque(self._bps_buffer, maxlen=self._max_history)
-        self._latency_running_sum = sum(self._latency_buffer)
-        self._pps_running_sum = int(sum(self._pps_buffer))
-        self._bps_running_sum = sum(self._bps_buffer)
 
     # Public API —————————————————————————————————————————————————————————————
 
@@ -388,7 +376,7 @@ class CaptureStatisticsWindow(PersistentRateGraphWindowMixin):
 
         kbps = CaptureStats.global_bps_rate / _BYTES_TO_KBS
 
-        if len(self._latency_buffer) == self._max_history:
+        if len(self._latency_buffer) == DEFAULT_MAX_HISTORY:
             self._latency_running_sum -= self._latency_buffer[0]
             self._pps_running_sum -= int(self._pps_buffer[0])
             self._bps_running_sum -= self._bps_buffer[0]
@@ -517,7 +505,7 @@ class CaptureStatisticsWindow(PersistentRateGraphWindowMixin):
         if not samples:
             return
 
-        trimmed = samples[-self._max_history :]
+        trimmed = samples[-DEFAULT_MAX_HISTORY:]
         padding_length = max(0, VISIBLE_WINDOW - len(trimmed))
 
         self._latency_buffer.clear()

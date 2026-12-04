@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QBoxLayout,
     QCheckBox,
-    QComboBox,
     QDialog,
     QFileIconProvider,
     QFrame,
@@ -36,7 +35,7 @@ from PySide6.QtWidgets import (
 from shiboken6 import isValid
 
 from session_sniffer.guis.delegates import ElidedTextTooltipDelegate
-from session_sniffer.guis.live_language import register_language_refresh, set_i18n_colon_label
+from session_sniffer.guis.live_language import register_language_refresh
 from session_sniffer.guis.stylesheets import SVG_ICON_CONTEXT_MENU_STYLESHEET
 from session_sniffer.guis.theming import ICONS_DIR_PATH, get_theme_generation, get_themed_icon, resolve_canonical_tint_pair, themed_qss, themed_text_qcolor
 from session_sniffer.guis.theming._icons import (
@@ -382,14 +381,8 @@ class ToggleAlwaysOnTopMixin(QWidget):
         layout.setSpacing(spacing)
         return layout
 
-    def add_always_on_top_checkbox(
-        self,
-        layout: QBoxLayout,
-        *,
-        always_on_top: bool,
-        alignment: Qt.AlignmentFlag | None = None,
-    ) -> None:
-        """Create and add the standard 'Always on Top' checkbox to *layout*."""
+    def create_always_on_top_checkbox(self, *, always_on_top: bool) -> QCheckBox:
+        """Create and wire the standard 'Always on Top' checkbox."""
         checkbox = QCheckBox()
         self._aot_checkbox = checkbox
         checkbox.setChecked(always_on_top)
@@ -402,7 +395,17 @@ class ToggleAlwaysOnTopMixin(QWidget):
 
         _apply_translations()
         register_language_refresh(checkbox, _apply_translations)
+        return checkbox
 
+    def add_always_on_top_checkbox(
+        self,
+        layout: QBoxLayout,
+        *,
+        always_on_top: bool,
+        alignment: Qt.AlignmentFlag | None = None,
+    ) -> None:
+        """Create and add the standard 'Always on Top' checkbox to *layout*."""
+        checkbox = self.create_always_on_top_checkbox(always_on_top=always_on_top)
         if alignment is not None:
             layout.addWidget(checkbox, alignment=alignment)
         else:
@@ -419,55 +422,16 @@ class ToggleAlwaysOnTopMixin(QWidget):
 class RateGraphWindowMixin(ToggleAlwaysOnTopMixin):
     """Mixin for graph windows providing a unified bottom control bar."""
 
-    _history_combo: QComboBox | None = None
-
     def add_rate_graph_controls(
-        self, layout: QBoxLayout, history_options: dict[str, int], *, default_history: int = 3600, margins: tuple[int, int, int, int] = (8, 6, 8, 8),
+        self, layout: QBoxLayout, *, margins: tuple[int, int, int, int] = (8, 6, 8, 8),
     ) -> None:
-        """Add the bottom controls bar (Always on Top, optional window controls, Max History)."""
+        """Add the bottom controls bar (Always on Top)."""
         controls_layout = QHBoxLayout()
         controls_layout.setContentsMargins(*margins)
         controls_layout.setSpacing(scale_by_ui(8))
         self.add_always_on_top_checkbox(controls_layout, always_on_top=True)
-        for extra_widget in self._create_extra_rate_graph_controls():
-            controls_layout.addSpacing(scale_by_ui(4))
-            controls_layout.addWidget(extra_widget)
-
         controls_layout.addStretch()
-
-        max_history_label = QLabel()
-        set_i18n_colon_label(max_history_label, 'Max History')
-        controls_layout.addWidget(max_history_label)
-        history_combo = QComboBox()
-        self._history_combo = history_combo
-        history_combo.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        for text, seconds in history_options.items():
-            history_combo.addItem(tr(text), seconds)
-        if (default_index := history_combo.findData(default_history)) >= 0:
-            history_combo.setCurrentIndex(default_index)
-
-        def on_history_changed(index: int) -> None:
-            self._on_max_history_changed(int(history_combo.itemData(index)))
-
-        history_combo.currentIndexChanged.connect(on_history_changed)
-        controls_layout.addWidget(history_combo)
-
-        def _refresh_history_combo() -> None:
-            for i, canonical_text in enumerate(history_options):
-                if i < history_combo.count():
-                    history_combo.setItemText(i, tr(canonical_text))
-
-        register_language_refresh(history_combo, _refresh_history_combo)
-
         layout.addLayout(controls_layout)
-
-    def _create_extra_rate_graph_controls(self) -> list[QWidget]:
-        """Override to return extra widgets placed after the 'Always on Top' checkbox."""
-        return []
-
-    def _on_max_history_changed(self, new_max_history: int) -> None:
-        """Handle max history changes. Must be overridden by subclasses if add_rate_graph_controls is used."""
-        raise NotImplementedError
 
 
 def apply_always_on_top(window: QWidget, *, checked: bool) -> None:

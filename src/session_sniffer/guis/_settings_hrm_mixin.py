@@ -122,29 +122,28 @@ class SettingsDialogHighRateMonitorMixin(QDialog):
 
     def _update_spike_alerts_state(self) -> None:
         """Enable or disable dependent Spike Alert controls and refresh their contextual tooltips."""
-        scope_widget = self._widgets.get('high_rate_monitor_spike_sound_scope')
+        enabled_widget = self._widgets.get('high_rate_monitor_spike_sound_enabled')
         mode_widget = self._widgets.get('high_rate_monitor_spike_sound_mode')
         volume_widget = self._widgets.get('high_rate_monitor_spike_sound_volume')
         visual_widget = self._widgets.get('high_rate_monitor_spike_visual_alert')
 
-        scope = combo_canonical_value(scope_widget) if isinstance(scope_widget, QComboBox) else 'Open Graphs'
+        sound_active = not isinstance(enabled_widget, QCheckBox) or enabled_widget.isChecked()
         mode = combo_canonical_value(mode_widget) if isinstance(mode_widget, QComboBox) else 'Repeating'
         dialog_volume = volume_widget.value() if isinstance(volume_widget, QSpinBox) else 100
         visual_enabled = not isinstance(visual_widget, QCheckBox) or visual_widget.isChecked()
 
-        sound_active = scope != 'Disabled'
         repeats_active = sound_active and mode in ('Repeating', 'Repeating + End', 'Adaptive Geiger')
         trigger_active = sound_active or visual_enabled
 
-        scope_disabled_note = tr('Disabled when Spike Sound Scope is set to Disabled.')
+        sound_disabled_note = tr('Disabled when Spike Sound Alerts is disabled.')
         repeat_disabled_note = tr('Only applies when Spike Sound Behavior repeats while spiking (Repeating, Repeating + End, or Adaptive Geiger).')
-        trigger_disabled_note = tr('Disabled when both Spike Sound Scope and Spike Visual Highlight are disabled.')
+        trigger_disabled_note = tr('Disabled when both Spike Sound Alerts and Spike Visual Highlight are disabled.')
 
         dependent_rules: tuple[tuple[str, bool, str], ...] = (
-            ('high_rate_monitor_spike_sound_mode', sound_active, scope_disabled_note),
-            ('high_rate_monitor_spike_sound_preset', sound_active, scope_disabled_note),
-            ('high_rate_monitor_spike_sound_volume', sound_active, scope_disabled_note),
-            ('high_rate_monitor_spike_repeat_interval', repeats_active, scope_disabled_note if not sound_active else repeat_disabled_note),
+            ('high_rate_monitor_spike_sound_mode', sound_active, sound_disabled_note),
+            ('high_rate_monitor_spike_sound_preset', sound_active, sound_disabled_note),
+            ('high_rate_monitor_spike_sound_volume', sound_active, sound_disabled_note),
+            ('high_rate_monitor_spike_repeat_interval', repeats_active, sound_disabled_note if not sound_active else repeat_disabled_note),
             ('high_rate_monitor_spike_trigger_metric', trigger_active, trigger_disabled_note),
         )
         for setting_key, is_enabled, disabled_note in dependent_rules:
@@ -175,7 +174,7 @@ class SettingsDialogHighRateMonitorMixin(QDialog):
                 self._spike_sound_preview_button,
                 sound_active=sound_active,
                 volume=dialog_volume,
-                scope_disabled_note=scope_disabled_note,
+                sound_disabled_note=sound_disabled_note,
             )
 
     def _update_high_rate_monitor_mode_state(self) -> None:

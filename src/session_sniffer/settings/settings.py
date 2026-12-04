@@ -136,7 +136,7 @@ class Settings:
     high_rate_monitor_icon: bool = SETTING_DEFAULTS['high_rate_monitor_icon']
     high_rate_monitor_run_in_background: bool = SETTING_DEFAULTS['high_rate_monitor_run_in_background']
     high_rate_monitor_auto_select: bool = SETTING_DEFAULTS['high_rate_monitor_auto_select']
-    high_rate_monitor_spike_sound_scope: str = SETTING_DEFAULTS['high_rate_monitor_spike_sound_scope']
+    high_rate_monitor_spike_sound_enabled: bool = SETTING_DEFAULTS['high_rate_monitor_spike_sound_enabled']
     high_rate_monitor_spike_sound_mode: str = SETTING_DEFAULTS['high_rate_monitor_spike_sound_mode']
     high_rate_monitor_spike_repeat_interval: int = SETTING_DEFAULTS['high_rate_monitor_spike_repeat_interval']
     high_rate_monitor_spike_sound_preset: str = SETTING_DEFAULTS['high_rate_monitor_spike_sound_preset']
@@ -286,7 +286,7 @@ class Settings:
         'HIGH_RATE_MONITOR_ICON',
         'HIGH_RATE_MONITOR_RUN_IN_BACKGROUND',
         'HIGH_RATE_MONITOR_AUTO_SELECT',
-        'HIGH_RATE_MONITOR_SPIKE_SOUND_SCOPE',
+        'HIGH_RATE_MONITOR_SPIKE_SOUND_ENABLED',
         'HIGH_RATE_MONITOR_SPIKE_SOUND_MODE',
         'HIGH_RATE_MONITOR_SPIKE_REPEAT_INTERVAL',
         'HIGH_RATE_MONITOR_SPIKE_SOUND_PRESET',

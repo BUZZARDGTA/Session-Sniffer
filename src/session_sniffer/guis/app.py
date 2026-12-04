@@ -89,6 +89,13 @@ _FOCUS_POLICY_CHECK_EVENT_TYPES = (
     QEvent.Type.Wheel,
 )
 
+_ALLOW_WHEEL_SCROLL_PROPERTY = '_ss_allow_wheel_scroll'
+
+
+def enable_wheel_scroll(widget: QWidget) -> None:
+    """Opt *widget* out of the global wheel-scroll blocker so mouse-wheel scrolling adjusts its value."""
+    widget.setProperty(_ALLOW_WHEEL_SCROLL_PROPERTY, 1)
+
 
 class _DisableScrollValueChangeFilter(QObject):
     """Filter out mouse wheel events on input widgets so scrolling does not change values or focus."""
@@ -106,6 +113,9 @@ class _DisableScrollValueChangeFilter(QObject):
             if is_target and target is not None:
                 if target.focusPolicy() == Qt.FocusPolicy.WheelFocus:
                     target.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+                # Allow explicitly opted-in controls (such as live volume sliders) to handle mouse-wheel scrolling.
+                if target.property(_ALLOW_WHEEL_SCROLL_PROPERTY):
+                    return super().eventFilter(watched, event)
                 # If a combo box popup view is open and active, let the user scroll through the popup list
                 if isinstance(target, QComboBox) and target.view().isVisible():
                     return super().eventFilter(watched, event)

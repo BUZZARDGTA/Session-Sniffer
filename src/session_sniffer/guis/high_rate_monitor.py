@@ -17,7 +17,6 @@ from shiboken6 import isValid
 
 from session_sniffer.background.voice_notifications import play_spike_sound
 from session_sniffer.guis._high_rate_monitor_core import (
-    GEIGER_GLOBAL_APPROACH_PROXIMITY,
     GEIGER_OPEN_GRAPH_MIN_PROXIMITY,
     KBS_TO_BYTES,
     RELEASE_HYSTERESIS_RATIO,
@@ -95,7 +94,7 @@ class HighRateMonitorWidget(QWidget):
         self._current_smart_pps_threshold: int = SMART_MIN_PPS_FLOOR
         self._current_smart_bps_threshold: int = SMART_MIN_BPS_KB_FLOOR * KBS_TO_BYTES
         self._auto_select: bool = Settings.high_rate_monitor_auto_select
-        self._spike_sound_scope: str = Settings.high_rate_monitor_spike_sound_scope
+        self._spike_sound_enabled: bool = Settings.high_rate_monitor_spike_sound_enabled
         self._spike_sound_mode: str = Settings.high_rate_monitor_spike_sound_mode
         self._spike_repeat_interval: int = Settings.high_rate_monitor_spike_repeat_interval
         self._spike_sound_preset: str = Settings.high_rate_monitor_spike_sound_preset
@@ -147,9 +146,9 @@ class HighRateMonitorWidget(QWidget):
         spike_controls_layout.setSpacing(scale_by_ui(6))
 
         self._spike_sound_bar = SpikeSoundQuickBar(
-            SpikeSoundQuickBarState(self._spike_sound_scope, self._spike_sound_mode, self._spike_sound_volume),
+            SpikeSoundQuickBarState(self._spike_sound_enabled, self._spike_sound_mode, self._spike_sound_volume),
             SpikeSoundQuickBarCallbacks(
-                on_scope_changed=self._set_spike_sound_scope,
+                on_enabled_changed=lambda enabled: self._set_spike_sound_enabled(enabled=enabled),
                 on_mode_changed=self._set_spike_sound_mode,
                 on_volume_changed=self._set_spike_sound_volume,
             ),
@@ -248,7 +247,7 @@ class HighRateMonitorWidget(QWidget):
 
     def _sync_spike_sound_bar(self) -> None:
         self._spike_sound_bar.sync_state(
-            SpikeSoundQuickBarState(self._spike_sound_scope, self._spike_sound_mode, self._spike_sound_volume),
+            SpikeSoundQuickBarState(self._spike_sound_enabled, self._spike_sound_mode, self._spike_sound_volume),
         )
 
     def _refresh_status_label(self) -> None:
@@ -399,14 +398,14 @@ class HighRateMonitorWidget(QWidget):
             return False, 0.0
         active_pps_threshold, active_bps_threshold = self._thresholds_for_ip(ip)
         is_spiking, _, _, _ = self._evaluate_ip_spike(ip, data)
-        pps_prox, pps_approaching = compute_series_proximity(
+        pps_prox, _ = compute_series_proximity(
             history=data.pps_history,
             current=data.pps,
             threshold=active_pps_threshold,
             min_idle_floor=4.0,
             min_approach_delta=2.0,
         )
-        bps_prox, bps_approaching = compute_series_proximity(
+        bps_prox, _ = compute_series_proximity(
             history=data.bps_history,
             current=data.bps,
             threshold=active_bps_threshold,
@@ -416,23 +415,16 @@ class HighRateMonitorWidget(QWidget):
 
         if self._spike_trigger_metric == 'BPS Only':
             score = bps_prox
-            approaching = bps_approaching
         elif self._spike_trigger_metric == 'PPS Only':
             score = pps_prox
-            approaching = pps_approaching
         else:
             score = max(pps_prox, bps_prox)
-            approaching = pps_approaching or bps_approaching
 
         if is_spiking:
             return True, max(1.0, score)
-        if ip in self._graph_windows:
-            min_pps_engage = max(6, round(active_pps_threshold * 0.25))
-            engaged = score >= GEIGER_OPEN_GRAPH_MIN_PROXIMITY and (data.pps >= min_pps_engage or self._spike_trigger_metric == 'BPS Only')
-            return (True, score) if engaged else (False, 0.0)
-        if score >= GEIGER_GLOBAL_APPROACH_PROXIMITY and approaching:
-            return True, score
-        return False, 0.0
+        min_pps_engage = max(6, round(active_pps_threshold * 0.25))
+        engaged = score >= GEIGER_OPEN_GRAPH_MIN_PROXIMITY and (data.pps >= min_pps_engage or self._spike_trigger_metric == 'BPS Only')
+        return (True, score) if engaged else (False, 0.0)
 
     def _evaluate_ip_spike(self, ip: str, data: PlayerRateData | None) -> tuple[bool, bool, bool, float]:
         """Return `(is_alert_spiking, pps_visual_spiking, bps_visual_spiking, intensity_ratio)` for a tracked IP."""
@@ -501,17 +493,13 @@ class HighRateMonitorWidget(QWidget):
 
     def _process_spike_sound_alerts(self) -> None:
         """Evaluate rising/falling spike edges and manage repeating/Adaptive Geiger audio cadence."""
-        if self._spike_sound_scope == 'Disabled':
+        if not self._spike_sound_enabled:
             self._spiking_ips.clear()
             if self._pulse_timer.isActive():
                 self._pulse_timer.stop()
             return
 
-        eligible_ips = (
-            set(self._graph_windows.keys())
-            if self._spike_sound_scope == 'Open Graphs'
-            else (set(self._tracked.keys()) | set(self._graph_windows.keys()))
-        )
+        eligible_ips = set(self._graph_windows.keys())
 
         current_spiking_ips: set[str] = set()
         max_ratio = 0.0
@@ -526,7 +514,7 @@ class HighRateMonitorWidget(QWidget):
                 current_spiking_ips.add(ip)
                 max_ratio = max(max_ratio, ratio)
 
-        # Exclude IPs whose graph window was merely closed while still connected in 'Open Graphs' scope.
+        # Exclude IPs whose graph window was merely closed while still connected.
         genuinely_ended_ips = {
             ip for ip in (self._spiking_ips - current_spiking_ips) if ip in eligible_ips or ip not in self._tracked
         }
@@ -548,7 +536,7 @@ class HighRateMonitorWidget(QWidget):
             self._pulse_timer.stop()
 
     def _on_pulse_timer_tick(self) -> None:
-        if not self._spiking_ips or self._spike_sound_scope == 'Disabled':
+        if not self._spiking_ips or not self._spike_sound_enabled:
             self._pulse_timer.stop()
             return
         if self._spike_sound_mode == 'Adaptive Geiger':
@@ -638,9 +626,8 @@ class HighRateMonitorWidget(QWidget):
             monitor_mode=self.mode,
             manual_pps_threshold=self.pps_threshold,
             manual_bps_threshold_kb=self.bps_threshold // KBS_TO_BYTES,
-            sound_scope=self._spike_sound_scope,
+            sound_enabled=self._spike_sound_enabled,
             sound_mode=self._spike_sound_mode,
-            repeat_interval=self._spike_repeat_interval,
             sound_volume=self._spike_sound_volume,
             visual_alert=self._spike_visual_alert,
         )
@@ -668,7 +655,7 @@ class HighRateMonitorWidget(QWidget):
         self.bps_threshold = Settings.high_rate_monitor_bps_threshold * KBS_TO_BYTES
         self.required_duration = Settings.high_rate_monitor_duration_threshold
 
-        self._spike_sound_scope = Settings.high_rate_monitor_spike_sound_scope
+        self._spike_sound_enabled = Settings.high_rate_monitor_spike_sound_enabled
         self._spike_sound_mode = Settings.high_rate_monitor_spike_sound_mode
         self._spike_repeat_interval = Settings.high_rate_monitor_spike_repeat_interval
         self._spike_sound_preset = Settings.high_rate_monitor_spike_sound_preset
@@ -716,9 +703,8 @@ class HighRateMonitorWidget(QWidget):
             spike_config=SpikeAlertGraphConfig(
                 state=self._build_graph_state(),
                 on_thresholds_changed=self._on_graph_thresholds_changed,
-                on_scope_changed=self._set_spike_sound_scope,
+                on_enabled_changed=lambda enabled: self._set_spike_sound_enabled(enabled=enabled),
                 on_mode_changed=self._set_spike_sound_mode,
-                on_repeat_interval_changed=self._set_spike_repeat_interval,
                 on_volume_changed=self._set_spike_sound_volume,
             ),
         )
@@ -728,7 +714,7 @@ class HighRateMonitorWidget(QWidget):
         if data is not None:
             graph.load_history(pps_history=list(data.pps_history), bps_history=list(data.bps_history))
             graph.update_spike_visuals(self._build_visual_update(ip, data), advance_streak=False)
-            if self._spike_sound_scope == 'Open Graphs':
+            if self._spike_sound_enabled:
                 if self._spike_sound_mode in ('Once on Spike', 'Start & End'):
                     engaged, _, _, _ = self._evaluate_ip_spike(ip, data)
                     if engaged:
@@ -752,7 +738,7 @@ class HighRateMonitorWidget(QWidget):
         if not self._graph_windows and not Settings.high_rate_monitor_run_in_background and not self.window().isVisible():
             self.stop_monitoring()
             return
-        if self._spike_sound_scope != 'Disabled':
+        if self._spike_sound_enabled:
             self._process_spike_sound_alerts()
 
     def _open_all_graphs(self) -> None:
@@ -781,15 +767,6 @@ class HighRateMonitorWidget(QWidget):
         )
         self._process_spike_sound_alerts()
 
-    def _set_spike_repeat_interval(self, repeat_interval: int) -> None:
-        self._spike_repeat_interval = repeat_interval
-        if Settings.high_rate_monitor_spike_repeat_interval != repeat_interval:
-            Settings.high_rate_monitor_spike_repeat_interval = repeat_interval
-            Settings.rewrite_settings_file()
-        self._sync_open_graphs_state()
-        if self._pulse_timer.isActive():
-            self._on_pulse_timer_tick()
-
     def _persist_spike_sound_volume(self) -> None:
         self._volume_save_timer.stop()
         if not self._volume_persist_dirty:
@@ -810,14 +787,14 @@ class HighRateMonitorWidget(QWidget):
         elif self._volume_persist_dirty:
             self._volume_save_timer.start(_VOLUME_PERSIST_DEBOUNCE_MS)
 
-    def _set_spike_sound_scope(self, scope: str) -> None:
-        self._spike_sound_scope = scope
+    def _set_spike_sound_enabled(self, *, enabled: bool) -> None:
+        self._spike_sound_enabled = enabled
         self._sync_spike_sound_bar()
-        if Settings.high_rate_monitor_spike_sound_scope != scope:
-            Settings.high_rate_monitor_spike_sound_scope = scope
+        if Settings.high_rate_monitor_spike_sound_enabled != enabled:
+            Settings.high_rate_monitor_spike_sound_enabled = enabled
             Settings.rewrite_settings_file()
         self._sync_open_graphs_state()
-        if scope == 'Disabled':
+        if not enabled:
             self._spiking_ips.clear()
             self._pulse_timer.stop()
         else:
@@ -830,7 +807,7 @@ class HighRateMonitorWidget(QWidget):
             Settings.high_rate_monitor_spike_sound_mode = mode
             Settings.rewrite_settings_file()
         self._sync_open_graphs_state()
-        if self._spike_sound_scope != 'Disabled':
+        if self._spike_sound_enabled:
             self._process_spike_sound_alerts()
 
     def _on_auto_open_graph_toggled(self) -> None:

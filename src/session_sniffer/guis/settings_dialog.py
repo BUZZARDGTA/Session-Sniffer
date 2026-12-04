@@ -261,16 +261,16 @@ class SettingsDialog(
         hrm_mode_widget = self._widgets.get('high_rate_monitor_mode')
         if isinstance(hrm_mode_widget, QComboBox):
             hrm_mode_widget.currentIndexChanged.connect(lambda _index=0, hw=hrm_mode_widget: self._on_high_rate_monitor_mode_changed(combo_canonical_value(hw)))
-        for spike_combo_key in ('high_rate_monitor_spike_sound_scope', 'high_rate_monitor_spike_sound_mode'):
-            spike_combo = self._widgets.get(spike_combo_key)
-            if isinstance(spike_combo, QComboBox):
-                spike_combo.currentIndexChanged.connect(lambda _index=0: self._update_spike_alerts_state())
+        spike_mode_widget = self._widgets.get('high_rate_monitor_spike_sound_mode')
+        if isinstance(spike_mode_widget, QComboBox):
+            spike_mode_widget.currentIndexChanged.connect(lambda _index=0: self._update_spike_alerts_state())
         spike_volume_widget = self._widgets.get('high_rate_monitor_spike_sound_volume')
         if isinstance(spike_volume_widget, QSpinBox):
             spike_volume_widget.valueChanged.connect(lambda _value=0: self._update_spike_alerts_state())
-        spike_visual_widget = self._widgets.get('high_rate_monitor_spike_visual_alert')
-        if isinstance(spike_visual_widget, QCheckBox):
-            spike_visual_widget.toggled.connect(lambda _checked=False: self._update_spike_alerts_state())
+        for spike_toggle_key in ('high_rate_monitor_spike_sound_enabled', 'high_rate_monitor_spike_visual_alert'):
+            spike_toggle = self._widgets.get(spike_toggle_key)
+            if isinstance(spike_toggle, QCheckBox):
+                spike_toggle.toggled.connect(lambda _checked=False: self._update_spike_alerts_state())
         self._update_high_rate_monitor_mode_state()
         self._webserver_section.connect_signals()
 

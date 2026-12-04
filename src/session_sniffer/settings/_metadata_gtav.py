@@ -3,7 +3,6 @@
 from session_sniffer.constants.standalone import (
     SPIKE_SOUND_MODES,
     SPIKE_SOUND_PRESETS,
-    SPIKE_SOUND_SCOPES,
     SPIKE_TRIGGER_METRICS,
 )
 from session_sniffer.settings.meta import SettingMeta, SettingType
@@ -78,15 +77,9 @@ GTAV_SESSION_SETTING_METADATA: dict[str, SettingMeta] = {
         category='GTA V', group='Player High Rate Monitor', display_label='Player High Rate Monitor Duration', setting_type=SettingType.INTEGER,
         tooltip='Number of consecutive seconds player traffic must exceed both PPS and BPS thresholds.', min_value=1, max_value=10, step=1, suffix=' seconds',
     ),
-    'high_rate_monitor_spike_sound_scope': SettingMeta(
-        category='GTA V', group='Player High Rate Monitor', subgroup='Spike Alerts', display_label='Spike Sound Scope', setting_type=SettingType.ENUM,
-        tooltip=(
-            'Controls where spike alert sounds are active.\n\n'
-            'Disabled: Mute all traffic spike sounds.\n'
-            'Open Graphs: Play spike sounds only for players with an open Rate Graph window.\n'
-            'Global: Play spike sounds for any monitored connected player in the session, even without an open Rate Graph window.'
-        ),
-        allowed_values=SPIKE_SOUND_SCOPES,
+    'high_rate_monitor_spike_sound_enabled': SettingMeta(
+        category='GTA V', group='Player High Rate Monitor', subgroup='Spike Alerts', display_label='Spike Sound Alerts', setting_type=SettingType.BOOLEAN,
+        tooltip='Play spike alert sounds for players with an open Player Rate Graph window when their traffic exceeds the threshold.',
     ),
     'high_rate_monitor_spike_sound_mode': SettingMeta(
         category='GTA V', group='Player High Rate Monitor', subgroup='Spike Alerts', display_label='Spike Sound Behavior', setting_type=SettingType.ENUM,

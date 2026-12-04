@@ -50,11 +50,6 @@ USERIP_BACKUP_FREQUENCIES: tuple[str, ...] = (
 )
 
 # Player High Rate Monitor spike alert option tuples.
-SPIKE_SOUND_SCOPES: tuple[str, ...] = (
-    'Disabled',
-    'Open Graphs',
-    'Global',
-)
 SPIKE_SOUND_MODES: tuple[str, ...] = (
     'Once on Spike',
     'Repeating',

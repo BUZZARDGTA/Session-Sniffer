@@ -110,7 +110,7 @@ class SettingDefaults(TypedDict):
     high_rate_monitor_icon: bool
     high_rate_monitor_run_in_background: bool
     high_rate_monitor_auto_select: bool
-    high_rate_monitor_spike_sound_scope: str
+    high_rate_monitor_spike_sound_enabled: bool
     high_rate_monitor_spike_sound_mode: str
     high_rate_monitor_spike_repeat_interval: int
     high_rate_monitor_spike_sound_preset: str
@@ -309,7 +309,7 @@ SETTING_DEFAULTS: SettingDefaults = {
     'high_rate_monitor_icon': True,
     'high_rate_monitor_run_in_background': True,
     'high_rate_monitor_auto_select': True,
-    'high_rate_monitor_spike_sound_scope': 'Open Graphs',
+    'high_rate_monitor_spike_sound_enabled': True,
     'high_rate_monitor_spike_sound_mode': 'Repeating',
     'high_rate_monitor_spike_repeat_interval': 2,
     'high_rate_monitor_spike_sound_preset': 'Ding',

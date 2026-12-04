@@ -6,8 +6,9 @@ from typing import TYPE_CHECKING, ClassVar, override
 
 from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QLabel, QSizePolicy, QSpinBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QSpinBox, QVBoxLayout, QWidget
 
+from session_sniffer.guis._rate_graph_dock import attach_controls_dock, attach_responsive_controls_dock
 from session_sniffer.guis._spike_sound_controls import (
     SPIKE_VOLUME_MAX,
     SPIKE_VOLUME_MIN,
@@ -24,8 +25,7 @@ from session_sniffer.guis.rate_graph_widget import (
     SpikeOverlayState,
     ThresholdDragConfig,
 )
-from session_sniffer.guis.theming import themed_qss
-from session_sniffer.guis.utils import RateGraphWindowMixin, format_player_display, scale_by_ui
+from session_sniffer.guis.utils import format_player_display, scale_by_ui
 from session_sniffer.guis.window_layout import PersistentRateGraphWindowMixin
 from session_sniffer.i18n import tr
 from session_sniffer.models.player_traffic import PlayerBandwidth
@@ -35,77 +35,6 @@ if TYPE_CHECKING:
 
 VISIBLE_WINDOW = 60
 DEFAULT_MAX_HISTORY = 3600
-
-HISTORY_OPTIONS = {
-    '1 Minute': 60,
-    '5 Minutes': 300,
-    '15 Minutes': 900,
-    '30 Minutes': 1800,
-    '1 Hour': 3600,
-}
-
-_RATE_GRAPH_CONTROLS_DOCK_QSS = (
-    'QFrame#rateGraphControlsDock {'
-    ' background-color: @surface[#1e1e1e];'
-    ' border-top: 1px solid @border[#3e3e42];'
-    '}\n'
-    'QFrame#rateGraphControlsDock QWidget#rateGraphControlsRow,'
-    ' QFrame#rateGraphControlsDock QWidget#rateGraphSoundRow,'
-    ' QFrame#rateGraphControlsDock QLabel,'
-    ' QFrame#rateGraphControlsDock QCheckBox {'
-    ' background-color: transparent;'
-    '}\n'
-    'QFrame#rateGraphControlsDock QFrame#rateGraphRowDivider {'
-    ' background-color: @border[#3e3e42];'
-    ' max-height: 1px;'
-    ' min-height: 1px;'
-    ' border: none;'
-    '}\n'
-    'QFrame#rateGraphControlsDock QFrame#rateGraphGroupDivider {'
-    ' background-color: @border[#3e3e42];'
-    ' max-width: 1px;'
-    ' min-width: 1px;'
-    ' border: none;'
-    '}'
-)
-
-
-def _create_vdivider() -> QFrame:
-    """Create a subtle vertical divider line for rate graph control rows."""
-    divider = QFrame()
-    divider.setObjectName('rateGraphGroupDivider')
-    divider.setFrameShape(QFrame.Shape.VLine)
-    divider.setFixedHeight(scale_by_ui(18))
-    return divider
-
-
-def _attach_controls_dock(
-    window: RateGraphWindowMixin,
-    layout: QVBoxLayout,
-    *,
-    pre_footer_widget: QWidget | None = None,
-) -> None:
-    """Attach the bottom theme-aware control dock to *layout* without stealing vertical space from graphs."""
-    dock = QFrame()
-    dock.setObjectName('rateGraphControlsDock')
-    dock.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-    dock.setStyleSheet(themed_qss(_RATE_GRAPH_CONTROLS_DOCK_QSS))
-    dock_layout = QVBoxLayout(dock)
-    pad_x = scale_by_ui(12)
-    pad_y = scale_by_ui(8)
-    dock_layout.setContentsMargins(pad_x, pad_y, pad_x, pad_y)
-    dock_layout.setSpacing(scale_by_ui(7))
-
-    if pre_footer_widget is not None:
-        pre_footer_widget.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-        dock_layout.addWidget(pre_footer_widget)
-        row_divider = QFrame()
-        row_divider.setObjectName('rateGraphRowDivider')
-        row_divider.setFrameShape(QFrame.Shape.HLine)
-        dock_layout.addWidget(row_divider)
-
-    window.add_rate_graph_controls(dock_layout, HISTORY_OPTIONS, default_history=DEFAULT_MAX_HISTORY, margins=(0, 0, 0, 0))
-    layout.addWidget(dock, 0)
 
 
 class SingleRateGraphBase(PersistentRateGraphWindowMixin):
@@ -124,7 +53,6 @@ class SingleRateGraphBase(PersistentRateGraphWindowMixin):
         """Initialize the shared single-series graph window."""
         super().__init__()
 
-        self._max_history = DEFAULT_MAX_HISTORY
         self._buffer_running_sum = 0.0
 
         self._apply_translations()
@@ -144,7 +72,7 @@ class SingleRateGraphBase(PersistentRateGraphWindowMixin):
         self._widget.set_y_range(0, self.Y_FLOOR)
         layout.addWidget(self._widget, 1)
 
-        _attach_controls_dock(self, layout)
+        attach_controls_dock(self, layout)
         self._setup_single_history_buffers()
         self._restore_rate_graph_layout()
 
@@ -152,16 +80,9 @@ class SingleRateGraphBase(PersistentRateGraphWindowMixin):
         """Apply translated text to the window title."""
         self.setWindowTitle(tr(self.WINDOW_TITLE))
 
-    @override
-    def _on_max_history_changed(self, new_max_history: int) -> None:
-        """Re-allocate the sliding buffer when Max History is changed."""
-        self._max_history = new_max_history
-        self._buffer = deque(self._buffer, maxlen=self._max_history)
-        self._buffer_running_sum = sum(self._buffer)
-
     def _setup_single_history_buffers(self) -> None:
         """Initialise pre-allocated sliding-window buffers."""
-        self._buffer: deque[float] = deque(maxlen=self._max_history)
+        self._buffer: deque[float] = deque(maxlen=DEFAULT_MAX_HISTORY)
         self._buffer_running_sum = 0.0
         self._graph_idle: bool = False
         for _ in range(VISIBLE_WINDOW):
@@ -175,7 +96,7 @@ class SingleRateGraphBase(PersistentRateGraphWindowMixin):
         """Append a new sample and refresh the graph."""
         value = self._transform_sample(sample)
 
-        if len(self._buffer) == self._max_history:
+        if len(self._buffer) == DEFAULT_MAX_HISTORY:
             self._buffer_running_sum -= self._buffer[0]
 
         self._buffer.append(value)
@@ -210,7 +131,6 @@ class DualRateGraphBase(PersistentRateGraphWindowMixin):
     PPS_Y_FLOOR: float = 10.0
     BPS_Y_FLOOR: float = 1.0
     DEFAULT_SIZE: ClassVar[tuple[int, int]] = (700, 500)
-    _max_history: int
     _dual_graph_idle: bool
     _BYTES_TO_KBS: int = 1024
     _pps_widget: RateGraphWidget
@@ -240,9 +160,9 @@ class DualRateGraphBase(PersistentRateGraphWindowMixin):
     def _configure_bps_widget(self) -> None:
         """Override to add BPS-specific configuration (threshold lines, etc.)."""
 
-    def _create_pre_footer_controls(self) -> QWidget | None:
-        """Override to return an optional controls row placed inside the bottom dock above the footer row."""
-        return None
+    def _attach_bottom_controls(self, layout: QVBoxLayout) -> None:
+        """Attach the bottom control dock to *layout* (override to customize the dock layout)."""
+        attach_controls_dock(self, layout)
 
     def _pps_y_ceiling(self, visible_max: float) -> float:
         """Return the upper Y-axis bound for the PPS graph."""
@@ -254,28 +174,18 @@ class DualRateGraphBase(PersistentRateGraphWindowMixin):
 
     def _finish_graph_init(self) -> None:
         """Initialize the common window layout, widgets, and history buffers."""
-        self._max_history = DEFAULT_MAX_HISTORY
         default_width, default_height = self.DEFAULT_SIZE
         self.resize(scale_by_ui(default_width), scale_by_ui(default_height))
         layout = self.setup_window_layout(always_on_top=True, margins=(0, 0, 0, 0), spacing=0)
         self._setup_dual_graph_widgets(layout)
-        _attach_controls_dock(self, layout, pre_footer_widget=self._create_pre_footer_controls())
+        self._attach_bottom_controls(layout)
         self._setup_history_buffers()
         self._restore_rate_graph_layout()
 
-    @override
-    def _on_max_history_changed(self, new_max_history: int) -> None:
-        """Re-allocate the sliding buffer when Max History is changed."""
-        self._max_history = new_max_history
-        self._pps_buffer = deque(self._pps_buffer, maxlen=self._max_history)
-        self._bps_buffer = deque(self._bps_buffer, maxlen=self._max_history)
-        self._pps_running_sum = int(sum(self._pps_buffer))
-        self._bps_running_sum = sum(self._bps_buffer)
-
     def _setup_history_buffers(self) -> None:
         """Initialise pre-allocated sliding-window buffers."""
-        self._pps_buffer: deque[float] = deque(maxlen=self._max_history)
-        self._bps_buffer: deque[float] = deque(maxlen=self._max_history)
+        self._pps_buffer: deque[float] = deque(maxlen=DEFAULT_MAX_HISTORY)
+        self._bps_buffer: deque[float] = deque(maxlen=DEFAULT_MAX_HISTORY)
 
         for _ in range(VISIBLE_WINDOW):
             self._pps_buffer.append(0.0)
@@ -289,7 +199,7 @@ class DualRateGraphBase(PersistentRateGraphWindowMixin):
         """Append new PPS and BPS samples and refresh both graphs."""
         kbps = bps / self._BYTES_TO_KBS
 
-        if len(self._pps_buffer) == self._max_history:
+        if len(self._pps_buffer) == DEFAULT_MAX_HISTORY:
             self._pps_running_sum -= int(self._pps_buffer[0])
             self._bps_running_sum -= self._bps_buffer[0]
 
@@ -333,8 +243,6 @@ _PPS_THRESHOLD_MIN = 20
 _PPS_THRESHOLD_MAX = 50
 _BPS_THRESHOLD_KB_MIN = 3
 _BPS_THRESHOLD_KB_MAX = 500
-_REPEAT_INTERVAL_MIN = 1
-_REPEAT_INTERVAL_MAX = 30
 _STREAK_SMOOTHING_WINDOW = 3
 _STREAK_HOLD_RATIO = 0.90
 
@@ -367,9 +275,8 @@ class SpikeAlertGraphState:
     monitor_mode: str = 'Smart'
     manual_pps_threshold: int = 30
     manual_bps_threshold_kb: int = 5
-    sound_scope: str = 'Open Graphs'
+    sound_enabled: bool = True
     sound_mode: str = 'Repeating'
-    repeat_interval: int = 2
     sound_volume: int = 100
     visual_alert: bool = True
 
@@ -380,9 +287,8 @@ class SpikeAlertGraphConfig:
 
     state: SpikeAlertGraphState = SpikeAlertGraphState()
     on_thresholds_changed: Callable[[str], None] | None = None
-    on_scope_changed: Callable[[str], None] | None = None
+    on_enabled_changed: Callable[[bool], None] | None = None
     on_mode_changed: Callable[[str], None] | None = None
-    on_repeat_interval_changed: Callable[[int], None] | None = None
     on_volume_changed: SpikeVolumeChangedCallback | None = None
 
 
@@ -405,7 +311,7 @@ class PlayerRateGraphWindow(DualRateGraphBase):
 
     LAYOUT_KEY = 'player_rate_graph'
     PERSIST_SIZE_ONLY = True
-    DEFAULT_SIZE = (860, 535)
+    DEFAULT_SIZE = (940, 535)
     PPS_Y_FLOOR = 100.0
     BPS_Y_FLOOR = 50.0
 
@@ -431,7 +337,6 @@ class PlayerRateGraphWindow(DualRateGraphBase):
         self._has_local_threshold_override = False
         self._manual_pps_threshold = state.manual_pps_threshold
         self._manual_bps_threshold_kb = state.manual_bps_threshold_kb
-        self._repeat_interval = state.repeat_interval
         self._pps_spiking = False
         self._bps_spiking = False
         self._pps_spike_streak = 0
@@ -439,22 +344,17 @@ class PlayerRateGraphWindow(DualRateGraphBase):
         self._bps_spike_streak = 0
         self._bps_spike_peak = 0
         self._last_visual_update = PlayerSpikeVisualUpdate()
-        self._spike_sound_scope = state.sound_scope
+        self._spike_sound_enabled = state.sound_enabled
         self._spike_sound_mode = state.sound_mode
         self._spike_sound_volume = min(SPIKE_VOLUME_MAX, max(SPIKE_VOLUME_MIN, state.sound_volume))
         self._visual_alert_enabled = state.visual_alert
         self._on_thresholds_changed = cfg.on_thresholds_changed
-        self._on_spike_sound_scope_changed = cfg.on_scope_changed
+        self._on_spike_sound_enabled_changed = cfg.on_enabled_changed
         self._on_spike_sound_mode_changed = cfg.on_mode_changed
-        self._on_repeat_interval_changed = cfg.on_repeat_interval_changed
         self._on_spike_sound_volume_changed = cfg.on_volume_changed
         self._monitor_mode_combo: QComboBox | None = None
-        self._pps_label: QLabel | None = None
         self._pps_spinbox: QSpinBox | None = None
-        self._bps_label: QLabel | None = None
         self._bps_spinbox: QSpinBox | None = None
-        self._interval_label: QLabel | None = None
-        self._interval_spinbox: QSpinBox | None = None
         self._spike_sound_bar: SpikeSoundQuickBar | None = None
 
         self._update_window_title()
@@ -492,8 +392,7 @@ class PlayerRateGraphWindow(DualRateGraphBase):
         base = max(visible_max * 1.2, bps_kb * 1.15, self.BPS_Y_FLOOR)
         return max(base, self._bps_widget.y_max) if self._bps_widget.is_dragging_threshold else base
 
-    @override
-    def _create_pre_footer_controls(self) -> QWidget:
+    def _create_thresholds_bar(self) -> QWidget:
         controls_bar = QWidget()
         controls_bar.setObjectName('rateGraphControlsRow')
         row = QHBoxLayout(controls_bar)
@@ -514,18 +413,8 @@ class PlayerRateGraphWindow(DualRateGraphBase):
         row.addWidget(monitor_mode_combo)
         self._monitor_mode_combo = monitor_mode_combo
 
-        row.addSpacing(scale_by_ui(2))
-        row.addWidget(_create_vdivider())
-        row.addSpacing(scale_by_ui(2))
-
-        pps_label = QLabel()
-        set_i18n_colon_label(pps_label, 'PPS')
-        row.addWidget(pps_label)
-        self._pps_label = pps_label
-
         pps_spin = QSpinBox()
         pps_spin.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
-        pps_spin.setMinimumWidth(scale_by_ui(86))
         pps_spin.setRange(
             _PPS_THRESHOLD_MIN,
             _PPS_THRESHOLD_MAX if self._monitor_mode == 'Manual' else max(_PPS_THRESHOLD_MAX, self._pps_threshold_value),
@@ -540,16 +429,8 @@ class PlayerRateGraphWindow(DualRateGraphBase):
         row.addWidget(pps_spin)
         self._pps_spinbox = pps_spin
 
-        row.addSpacing(scale_by_ui(6))
-
-        bps_label = QLabel()
-        set_i18n_colon_label(bps_label, 'BPS')
-        row.addWidget(bps_label)
-        self._bps_label = bps_label
-
         bps_spin = QSpinBox()
         bps_spin.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
-        bps_spin.setMinimumWidth(scale_by_ui(90))
         bps_spin.setRange(_BPS_THRESHOLD_KB_MIN, _BPS_THRESHOLD_KB_MAX)
         bps_spin.setValue(
             self._manual_bps_threshold_kb
@@ -561,30 +442,17 @@ class PlayerRateGraphWindow(DualRateGraphBase):
         row.addWidget(bps_spin)
         self._bps_spinbox = bps_spin
 
-        row.addStretch()
-
-        interval_label = QLabel()
-        set_i18n_colon_label(interval_label, 'Interval')
-        row.addWidget(interval_label)
-        self._interval_label = interval_label
-
-        interval_spin = QSpinBox()
-        interval_spin.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
-        interval_spin.setMinimumWidth(scale_by_ui(104))
-        interval_spin.setRange(_REPEAT_INTERVAL_MIN, _REPEAT_INTERVAL_MAX)
-        interval_spin.setValue(min(_REPEAT_INTERVAL_MAX, max(_REPEAT_INTERVAL_MIN, self._repeat_interval)))
-        interval_spin.lineEdit().setTextMargins(scale_by_ui(5), 0, 0, 0)
-        interval_spin.valueChanged.connect(self._handle_interval_spinbox_changed)
-        row.addWidget(interval_spin)
-        self._interval_spinbox = interval_spin
-
         def _refresh_threshold_bar_language() -> None:
             for i, canonical_mode in enumerate(_MONITOR_MODES):
                 if i < monitor_mode_combo.count():
                     monitor_mode_combo.setItemText(i, tr(canonical_mode))
-            pps_spin.setSuffix(f" {tr('PPS')}")
-            bps_spin.setSuffix(f" {tr('KB/s')}")
-            interval_spin.setSuffix(f" {tr('seconds')}")
+            pps_unit = tr('PPS')
+            bps_unit = tr('KB/s')
+            pps_spin.setSuffix(f' {pps_unit}')
+            bps_spin.setSuffix(f' {bps_unit}')
+            spin_pad = scale_by_ui(46)
+            pps_spin.setFixedWidth(pps_spin.fontMetrics().horizontalAdvance(f'999 {pps_unit}') + spin_pad)
+            bps_spin.setFixedWidth(bps_spin.fontMetrics().horizontalAdvance(f'{_BPS_THRESHOLD_KB_MAX} {bps_unit}') + spin_pad)
             mode_desc = tr(
                 'Detection mode for flagging high packet-rate players.\n\n'
                 'Smart: Dynamically calculates thresholds from the session median and interquartile range (IQR) '
@@ -602,54 +470,41 @@ class PlayerRateGraphWindow(DualRateGraphBase):
         return controls_bar
 
     @override
-    def _create_extra_rate_graph_controls(self) -> list[QWidget]:
-        initial_bar_state = SpikeSoundQuickBarState(self._spike_sound_scope, self._spike_sound_mode, self._spike_sound_volume)
+    def _attach_bottom_controls(self, layout: QVBoxLayout) -> None:
+        aot_checkbox = self.create_always_on_top_checkbox(always_on_top=True)
+        thresholds_bar = self._create_thresholds_bar()
+        initial_bar_state = SpikeSoundQuickBarState(self._spike_sound_enabled, self._spike_sound_mode, self._spike_sound_volume)
         bar_callbacks = SpikeSoundQuickBarCallbacks(
-            on_scope_changed=self._handle_scope_changed,
+            on_enabled_changed=lambda enabled: self._handle_enabled_changed(enabled=enabled),
             on_mode_changed=self._handle_mode_changed,
             on_volume_changed=self._handle_volume_changed,
         )
         self._spike_sound_bar = SpikeSoundQuickBar(initial_bar_state, bar_callbacks)
         self._spike_sound_bar.setObjectName('rateGraphSoundRow')
-        return [_create_vdivider(), self._spike_sound_bar]
+        attach_responsive_controls_dock(
+            layout,
+            aot_widget=aot_checkbox,
+            thresholds_widget=thresholds_bar,
+            sound_widget=self._spike_sound_bar,
+        )
 
     def _refresh_dependent_control_states(self) -> None:
-        sound_active = self._spike_sound_scope != 'Disabled'
-        repeats_active = sound_active and self._spike_sound_mode in ('Repeating', 'Repeating + End', 'Adaptive Geiger')
         is_manual = self._monitor_mode == 'Manual'
-        scope_disabled_note = tr('Disabled when Spike Sound Scope is set to Disabled.')
-        repeat_disabled_note = tr('Only applies when Spike Sound Behavior repeats while spiking (Repeating, Repeating + End, or Adaptive Geiger).')
         smart_disabled_note = tr('Disabled in Smart mode (packet rate thresholds are calculated dynamically from session traffic).')
         drag_tip = tr('Tip: Drag the dashed threshold line directly on the graph to adjust it on the fly.')
         local_note = tr('Changes here apply only to this graph window and do not modify global settings.')
 
-        if self._pps_label is not None and self._pps_spinbox is not None:
-            self._pps_label.setEnabled(is_manual)
+        if self._pps_spinbox is not None:
             self._pps_spinbox.setEnabled(is_manual)
             pps_base_tip = f"{tr('Minimum Packets Per Second required to flag a player as high-rate traffic.')}\n\n{drag_tip}\n{local_note}"
             pps_tip = pps_base_tip if is_manual else f'{pps_base_tip}\n\n{smart_disabled_note}'
-            self._pps_label.setToolTip(pps_tip)
             self._pps_spinbox.setToolTip(pps_tip)
 
-        if self._bps_label is not None and self._bps_spinbox is not None:
-            self._bps_label.setEnabled(is_manual)
+        if self._bps_spinbox is not None:
             self._bps_spinbox.setEnabled(is_manual)
             bps_base_tip = f"{tr('Minimum bandwidth in kilobytes per second (KB/s) required to flag a player as high-rate traffic.')}\n\n{drag_tip}\n{local_note}"
             bps_tip = bps_base_tip if is_manual else f'{bps_base_tip}\n\n{smart_disabled_note}'
-            self._bps_label.setToolTip(bps_tip)
             self._bps_spinbox.setToolTip(bps_tip)
-
-        if self._interval_label is not None and self._interval_spinbox is not None:
-            self._interval_label.setEnabled(repeats_active)
-            self._interval_spinbox.setEnabled(repeats_active)
-            interval_base_tip = tr(
-                'Base interval in seconds between repeated spike sounds while a spike remains active '
-                '(used as the baseline cadence in Adaptive Geiger mode).',
-            )
-            disabled_reason = scope_disabled_note if not sound_active else repeat_disabled_note
-            interval_tip = interval_base_tip if repeats_active else f'{interval_base_tip}\n\n{disabled_reason}'
-            self._interval_label.setToolTip(interval_tip)
-            self._interval_spinbox.setToolTip(interval_tip)
 
     def _handle_monitor_mode_combo_changed(self, index: int) -> None:
         if self._monitor_mode_combo is None:
@@ -686,11 +541,6 @@ class PlayerRateGraphWindow(DualRateGraphBase):
         self.set_bps_threshold(value * self._BYTES_TO_KBS)
         if self._on_thresholds_changed is not None:
             self._on_thresholds_changed(self.ip)
-
-    def _handle_interval_spinbox_changed(self, value: int) -> None:
-        self._repeat_interval = value
-        if self._on_repeat_interval_changed is not None:
-            self._on_repeat_interval_changed(value)
 
     def _switch_to_manual_on_drag(self) -> None:
         self._has_local_threshold_override = True
@@ -747,15 +597,13 @@ class PlayerRateGraphWindow(DualRateGraphBase):
         if hasattr(self, '_bps_buffer'):
             self._render_buffers()
 
-    def _handle_scope_changed(self, scope: str) -> None:
-        self._spike_sound_scope = scope
-        self._refresh_dependent_control_states()
-        if self._on_spike_sound_scope_changed is not None:
-            self._on_spike_sound_scope_changed(scope)
+    def _handle_enabled_changed(self, *, enabled: bool) -> None:
+        self._spike_sound_enabled = enabled
+        if self._on_spike_sound_enabled_changed is not None:
+            self._on_spike_sound_enabled_changed(enabled)
 
     def _handle_mode_changed(self, mode: str) -> None:
         self._spike_sound_mode = mode
-        self._refresh_dependent_control_states()
         if self._on_spike_sound_mode_changed is not None:
             self._on_spike_sound_mode_changed(mode)
 
@@ -792,18 +640,14 @@ class PlayerRateGraphWindow(DualRateGraphBase):
                         if state.monitor_mode == 'Manual'
                         else min(_BPS_THRESHOLD_KB_MAX, max(_BPS_THRESHOLD_KB_MIN, round(self._bps_threshold_value / self._BYTES_TO_KBS))),
                     )
-        self._repeat_interval = state.repeat_interval
-        self._spike_sound_scope = state.sound_scope
+        self._spike_sound_enabled = state.sound_enabled
         self._spike_sound_mode = state.sound_mode
         self._spike_sound_volume = min(SPIKE_VOLUME_MAX, max(SPIKE_VOLUME_MIN, state.sound_volume))
         visual_changed = self._visual_alert_enabled != state.visual_alert
         self._visual_alert_enabled = state.visual_alert
-        if self._interval_spinbox is not None:
-            with QSignalBlocker(self._interval_spinbox):
-                self._interval_spinbox.setValue(min(_REPEAT_INTERVAL_MAX, max(_REPEAT_INTERVAL_MIN, state.repeat_interval)))
         if self._spike_sound_bar is not None:
             self._spike_sound_bar.sync_state(
-                SpikeSoundQuickBarState(self._spike_sound_scope, self._spike_sound_mode, self._spike_sound_volume),
+                SpikeSoundQuickBarState(self._spike_sound_enabled, self._spike_sound_mode, self._spike_sound_volume),
             )
         self._refresh_dependent_control_states()
         if visual_changed:
@@ -933,8 +777,8 @@ class PlayerRateGraphWindow(DualRateGraphBase):
 
     def load_history(self, *, pps_history: list[int], bps_history: list[int]) -> None:
         """Backfill both graphs with previously recorded rate samples."""
-        pps_trimmed = pps_history[-self._max_history :]
-        bps_trimmed = bps_history[-self._max_history :]
+        pps_trimmed = pps_history[-DEFAULT_MAX_HISTORY:]
+        bps_trimmed = bps_history[-DEFAULT_MAX_HISTORY:]
         pad_len = max(0, VISIBLE_WINDOW - len(pps_trimmed))
 
         self._pps_buffer.clear()
