@@ -741,7 +741,7 @@ def check_global_detections(player: Player) -> None:
                 voice=GUIDetectionSettings.continent_voice_notifications,
                 log=GUIDetectionSettings.continent_logging,
                 msgbox=GUIDetectionSettings.continent_message_box,
-                tts_filename='country_detected',
+                tts_filename='continent_detected',
                 suspend_enabled=GUIDetectionSettings.continent_suspend_enabled,
                 suspend_duration=GUIDetectionSettings.continent_suspend_duration,
                 suspension_name='ContinentDetection',
