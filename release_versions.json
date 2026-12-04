@@ -14,17 +14,17 @@
         "is_prerelease": true
     },
     "latest_stable": {
-        "version": "1.5.1+20261123.1844",
-        "release_url": "https://github.com/BUZZARDGTA/Session-Sniffer/releases/tag/v1.5.1%2B20261123.1844",
-        "download_url": "https://github.com/BUZZARDGTA/Session-Sniffer/releases/download/v1.5.1%2B20261123.1844/Session_Sniffer.exe",
-        "sha256": "a808da6897e9797cb5fa0dc4b27f8ca889fead2effbedea1a78cb2d8ff402150",
-        "file_size": 46489763,
-        "linux_download_url": "https://github.com/BUZZARDGTA/Session-Sniffer/releases/download/v1.5.1%2B20261123.1844/Session_Sniffer",
-        "linux_sha256": "77dd9fbf67b74d1439b1cbbef0714e0aa7cfe06be9f4adf85daafe49c72f508d",
-        "linux_file_size": 93743408,
-        "darwin_download_url": "https://github.com/BUZZARDGTA/Session-Sniffer/releases/download/v1.5.1%2B20261123.1844/Session_Sniffer_macOS",
-        "darwin_sha256": "e1083158668dcbf0595eeeb848936b2ebd1739f387711b85aff23f4a6b2475fe",
-        "darwin_file_size": 45418144,
+        "version": "1.5.2+20261204.1835",
+        "release_url": "https://github.com/BUZZARDGTA/Session-Sniffer/releases/tag/v1.5.2%2B20261204.1835",
+        "download_url": "https://github.com/BUZZARDGTA/Session-Sniffer/releases/download/v1.5.2%2B20261204.1835/Session_Sniffer.exe",
+        "sha256": "fb6d9230a0199b58d7721922962f5b81384acf1ca06edde1f768c7f3258d1718",
+        "file_size": 46628404,
+        "linux_download_url": "https://github.com/BUZZARDGTA/Session-Sniffer/releases/download/v1.5.2%2B20261204.1835/Session_Sniffer",
+        "linux_sha256": "8527b4ac461c72d955d68344a701be7e0145e393968fc208d491f0cffc2627e6",
+        "linux_file_size": 93974864,
+        "darwin_download_url": "https://github.com/BUZZARDGTA/Session-Sniffer/releases/download/v1.5.2%2B20261204.1835/Session_Sniffer_macOS",
+        "darwin_sha256": "24a3e48a238c0d0d3068d47a882c8952358294423ea9b7eea8ef8df663c24bb6",
+        "darwin_file_size": 45555136,
         "is_prerelease": false
     }
 }
