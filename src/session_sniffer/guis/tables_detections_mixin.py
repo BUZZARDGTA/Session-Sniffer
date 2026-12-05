@@ -132,21 +132,22 @@ def build_detections_menu(
 
     # --- ISP ---
     if isp is not None:
-        isp_in_list = _is_isp_in_detection_list(isp)
+        isp_value = isp
+        isp_in_list = _is_isp_in_detection_list(isp_value)
         if isp_in_list:
             add_action(
                 menu,
-                tr('Remove ISP ({isp})', isp=isp),
-                tooltip=tr('Remove ISP "{isp}" from the ISP detection list.', isp=isp),
-                handler=lambda _isp=isp: _toggle_isp_detection(_isp, add=False),
+                tr('Remove ISP ({isp})', isp=isp_value),
+                tooltip=tr('Remove ISP "{isp}" from the ISP detection list.', isp=isp_value),
+                handler=lambda: _toggle_isp_detection(isp_value, add=False),
                 icon=QIcon(str(ICONS_DIR_PATH / 'remove.svg')),
             )
         else:
             add_action(
                 menu,
-                tr('Add ISP ({isp})', isp=isp),
-                tooltip=tr('Add ISP "{isp}" to the ISP detection list.', isp=isp),
-                handler=lambda _isp=isp: _toggle_isp_detection(_isp, add=True),
+                tr('Add ISP ({isp})', isp=isp_value),
+                tooltip=tr('Add ISP "{isp}" to the ISP detection list.', isp=isp_value),
+                handler=lambda: _toggle_isp_detection(isp_value, add=True),
                 icon=QIcon(str(ICONS_DIR_PATH / 'plus.svg')),
             )
 
@@ -208,8 +209,8 @@ def build_detections_menu_multi(
         has_items = True
     if new_countries:
 
-        def _add_countries(country_names: list[str] = new_countries) -> None:
-            for country_name in country_names:
+        def _add_countries() -> None:
+            for country_name in new_countries:
                 if not _is_country_in_detection_list(country_name):
                     GUIDetectionSettings.country_detection_list.append(country_name)
             _persist_and_refresh_detections()
@@ -223,9 +224,9 @@ def build_detections_menu_multi(
         )
     if existing_countries:
 
-        def _remove_countries(country_names: list[str] = existing_countries) -> None:
+        def _remove_countries() -> None:
             GUIDetectionSettings.country_detection_list[:] = [
-                entry for entry in GUIDetectionSettings.country_detection_list if not any(matches_country(c, entry) for c in country_names)
+                entry for entry in GUIDetectionSettings.country_detection_list if not any(matches_country(c, entry) for c in existing_countries)
             ]
             _persist_and_refresh_detections()
 
@@ -246,8 +247,8 @@ def build_detections_menu_multi(
         has_items = True
     if new_isps:
 
-        def _add_isps(isp_list: list[str] = new_isps) -> None:
-            for isp in isp_list:
+        def _add_isps() -> None:
+            for isp in new_isps:
                 if not _is_isp_in_detection_list(isp):
                     GUIDetectionSettings.isp_detection_list.append(isp)
             _persist_and_refresh_detections()
@@ -261,8 +262,8 @@ def build_detections_menu_multi(
         )
     if existing_isps:
 
-        def _remove_isps(isp_list: list[str] = existing_isps) -> None:
-            remove_cfs = {isp.casefold() for isp in isp_list}
+        def _remove_isps() -> None:
+            remove_cfs = {isp.casefold() for isp in existing_isps}
             GUIDetectionSettings.isp_detection_list[:] = [
                 entry for entry in GUIDetectionSettings.isp_detection_list if entry.casefold() not in remove_cfs
             ]
@@ -283,8 +284,8 @@ def build_detections_menu_multi(
         menu.addSeparator()
     if new_asns:
 
-        def _add_asns(asn_list: list[str] = new_asns) -> None:
-            for asn in asn_list:
+        def _add_asns() -> None:
+            for asn in new_asns:
                 if not _is_asn_in_detection_list(asn):
                     GUIDetectionSettings.asn_detection_list.append(asn)
             _persist_and_refresh_detections()
@@ -298,11 +299,11 @@ def build_detections_menu_multi(
         )
     if existing_asns:
 
-        def _remove_asns(asn_list: list[str] = existing_asns) -> None:
+        def _remove_asns() -> None:
             GUIDetectionSettings.asn_detection_list[:] = [
                 entry
                 for entry in GUIDetectionSettings.asn_detection_list
-                if not any(matches_asn_entry(entry, asn) for asn in asn_list)
+                if not any(matches_asn_entry(entry, asn) for asn in existing_asns)
             ]
             _persist_and_refresh_detections()
 
