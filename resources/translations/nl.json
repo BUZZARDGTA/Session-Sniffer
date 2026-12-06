@@ -1040,7 +1040,9 @@
     "Failed to rename \"{name}\".": "Hernoemen van \"{name}\" mislukt.",
     "Failed to rename the current executable before updating.\n\n{error}": "Hernoemen van het huidige uitvoerbare bestand vóór het bijwerken mislukt.\n\n{error}",
     "Failed to resolve target host:\n{error_message}": "Omzetten van doelhost mislukt:\n{error_message}",
+    "Failed to save \"{name}\": {error}": "Kan \"{name}\" niet opslaan: {error}",
     "Failed to save custom themes:\n\n{error}": "Opslaan van aangepaste thema's mislukt:\n\n{error}",
+    "Failed to save database \"{name}\":\n{error}": "Kan database \"{name}\" niet opslaan:\n{error}",
     "Failed to start mobile hotspot": "Starten van mobiele hotspot mislukt",
     "Failed to stop mobile hotspot": "Stoppen van mobiele hotspot mislukt",
     "Failed to suspend the {game_name} process.\n\nTry running Session Sniffer as administrator.": "Onderbreken van het proces {game_name} mislukt.\n\nProbeer Session Sniffer als administrator uit te voeren.",
@@ -1587,6 +1589,7 @@
     "NEW VERSION": "NIEUWE VERSIE",
     "NOT RUNNING": "NIET ACTIEF",
     "Name": "Naam",
+    "Name is too long. Please choose a shorter name.": "De naam is te lang. Kies een kortere naam.",
     "Neighbour": "Buurapparaat",
     "Network": "Netwerk",
     "Network Access": "Netwerktoegang",
@@ -3485,6 +3488,10 @@
     "Failed to move {count} item:\n{error}": {
       "one": "Kan {count} item niet verplaatsen:\n{error}",
       "other": "Kan {count} items niet verplaatsen:\n{error}"
+    },
+    "Failed to save {count} database:\n{error}": {
+      "one": "Kan {count} database niet opslaan:\n{error}",
+      "other": "Kan {count} databases niet opslaan:\n{error}"
     },
     "Filtered Game & Relay Server ({count})": {
       "one": "Gefilterde game- & relayserver ({count})",

@@ -1040,7 +1040,9 @@
     "Failed to rename \"{name}\".": "«{name}» атауын өзгерту сәтсіз аяқталды.",
     "Failed to rename the current executable before updating.\n\n{error}": "Жаңарту алдында ағымдағы орындалатын файлдың атауын өзгерту сәтсіз аяқталды.\n\n{error}",
     "Failed to resolve target host:\n{error_message}": "Нысаналы хостты анықтау сәтсіз аяқталды:\n{error_message}",
+    "Failed to save \"{name}\": {error}": "«{name}» сақтау сәтсіз аяқталды: {error}",
     "Failed to save custom themes:\n\n{error}": "Пайдаланушы тақырыптарын сақтау сәтсіз аяқталды:\n\n{error}",
+    "Failed to save database \"{name}\":\n{error}": "«{name}» дерекқорын сақтау сәтсіз аяқталды:\n{error}",
     "Failed to start mobile hotspot": "Мобильді хотспотты іске қосу сәтсіз аяқталды",
     "Failed to stop mobile hotspot": "Мобильді хотспотты тоқтату сәтсіз аяқталды",
     "Failed to suspend the {game_name} process.\n\nTry running Session Sniffer as administrator.": "{game_name} процесін уақытша тоқтату сәтсіз аяқталды.\n\nSession Sniffer бағдарламасын әкімші ретінде іске қосып көріңіз.",
@@ -1587,6 +1589,7 @@
     "NEW VERSION": "ЖАҢА НҰСҚА",
     "NOT RUNNING": "ІСКЕ ҚОСЫЛМАҒАН",
     "Name": "Атауы",
+    "Name is too long. Please choose a shorter name.": "Атау тым ұзын. Қысқарақ атау таңдаңыз.",
     "Neighbour": "Көрші",
     "Network": "Желі",
     "Network Access": "Желілік қатынас",
@@ -3485,6 +3488,10 @@
     "Failed to move {count} item:\n{error}": {
       "one": "{count} элементті жылжыту сәтсіз аяқталды:\n{error}",
       "other": "{count} элементті жылжыту сәтсіз аяқталды:\n{error}"
+    },
+    "Failed to save {count} database:\n{error}": {
+      "one": "{count} дерекқорды сақтау сәтсіз аяқталды:\n{error}",
+      "other": "{count} дерекқорды сақтау сәтсіз аяқталды:\n{error}"
     },
     "Filtered Game & Relay Server ({count})": {
       "one": "Сүзілген ойын және реле сервері ({count})",

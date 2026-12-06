@@ -634,6 +634,7 @@ class UserIPDatabasesManager(
         self._dirty = False
         self._sync_dirty_state()
 
+    @override
     def _sync_dirty_state(self) -> None:
         """Recompute the aggregate dirty flag from the tracked sources."""
         self._dirty = (self._entries_dirty or self._settings_dirty) and self._current_path is not None and not self._global_search_active

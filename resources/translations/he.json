@@ -1040,7 +1040,9 @@
     "Failed to rename \"{name}\".": "שינוי השם של \"{name}\" נכשל.",
     "Failed to rename the current executable before updating.\n\n{error}": "שינוי השם של קובץ ההפעלה הנוכחי לפני העדכון נכשל.\n\n{error}",
     "Failed to resolve target host:\n{error_message}": "פענוח מארח היעד נכשל:\n{error_message}",
+    "Failed to save \"{name}\": {error}": "שמירת \"{name}\" נכשלה: {error}",
     "Failed to save custom themes:\n\n{error}": "שמירת ערכות הנושא המותאמות אישית נכשלה:\n\n{error}",
+    "Failed to save database \"{name}\":\n{error}": "שמירת מסד הנתונים \"{name}\" נכשלה:\n{error}",
     "Failed to start mobile hotspot": "הפעלת הנקודה החמה הניידת נכשלה",
     "Failed to stop mobile hotspot": "עצירת הנקודה החמה הניידת נכשלה",
     "Failed to suspend the {game_name} process.\n\nTry running Session Sniffer as administrator.": "השהיית התהליך {game_name} נכשלה.\n\nנסה להפעיל את Session Sniffer כמנהל מערכת.",
@@ -1587,6 +1589,7 @@
     "NEW VERSION": "גרסה חדשה!",
     "NOT RUNNING": "אינו פועל",
     "Name": "שם",
+    "Name is too long. Please choose a shorter name.": "השם ארוך מדי. יש לבחור שם קצר יותר.",
     "Neighbour": "שכן",
     "Network": "רשת",
     "Network Access": "גישה לרשת",
@@ -3637,6 +3640,12 @@
       "two": "העברת {count} פריטים נכשלה:\n{error}",
       "many": "העברת {count} פריטים נכשלה:\n{error}",
       "other": "העברת {count} פריטים נכשלה:\n{error}"
+    },
+    "Failed to save {count} database:\n{error}": {
+      "one": "שמירת מסד נתונים אחד ({count}) נכשלה:\n{error}",
+      "two": "שמירת {count} מסדי נתונים נכשלה:\n{error}",
+      "many": "שמירת {count} מסדי נתונים נכשלה:\n{error}",
+      "other": "שמירת {count} מסדי נתונים נכשלה:\n{error}"
     },
     "Filtered Game & Relay Server ({count})": {
       "one": "שרת משחק וממסר מסונן ({count})",

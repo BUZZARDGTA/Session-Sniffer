@@ -1040,7 +1040,9 @@
     "Failed to rename \"{name}\".": "\"{name}\"-ის გადარქმევა ვერ მოხერხდა.",
     "Failed to rename the current executable before updating.\n\n{error}": "განახლებამდე მიმდინარე გამშვები ფაილის გადარქმევა ვერ მოხერხდა.\n\n{error}",
     "Failed to resolve target host:\n{error_message}": "სამიზნე ჰოსტის ამოხსნა ვერ მოხერხდა:\n{error_message}",
+    "Failed to save \"{name}\": {error}": "\"{name}\"-ის შენახვა ვერ მოხერხდა: {error}",
     "Failed to save custom themes:\n\n{error}": "მორგებული თემების შენახვა ვერ მოხერხდა:\n\n{error}",
+    "Failed to save database \"{name}\":\n{error}": "მონაცემთა ბაზის \"{name}\" შენახვა ვერ მოხერხდა:\n{error}",
     "Failed to start mobile hotspot": "მობილური ჰოტსპოტის გაშვება ვერ მოხერხდა",
     "Failed to stop mobile hotspot": "მობილური ჰოტსპოტის გაჩერება ვერ მოხერხდა",
     "Failed to suspend the {game_name} process.\n\nTry running Session Sniffer as administrator.": "{game_name} პროცესის შეჩერება ვერ მოხერხდა.\n\nსცადეთ Session Sniffer-ის ადმინისტრატორის უფლებებით გაშვება.",
@@ -1587,6 +1589,7 @@
     "NEW VERSION": "ახალი ვერსია",
     "NOT RUNNING": "არ მუშაობს",
     "Name": "სახელი",
+    "Name is too long. Please choose a shorter name.": "სახელი ძალიან გრძელია. გთხოვთ, აირჩიოთ უფრო მოკლე სახელი.",
     "Neighbour": "მეზობელი",
     "Network": "ქსელი",
     "Network Access": "ქსელური წვდომა",
@@ -3485,6 +3488,10 @@
     "Failed to move {count} item:\n{error}": {
       "one": "{count} ელემენტის გადატანა ვერ მოხერხდა:\n{error}",
       "other": "{count} ელემენტის გადატანა ვერ მოხერხდა:\n{error}"
+    },
+    "Failed to save {count} database:\n{error}": {
+      "one": "{count} მონაცემთა ბაზის შენახვა ვერ მოხერხდა:\n{error}",
+      "other": "{count} მონაცემთა ბაზის შენახვა ვერ მოხერხდა:\n{error}"
     },
     "Filtered Game & Relay Server ({count})": {
       "one": "გაფილტრული თამაშის და რელე სერვერი ({count})",

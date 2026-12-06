@@ -1040,7 +1040,9 @@
     "Failed to rename \"{name}\".": "Неуспешно преименуване на „{name}“.",
     "Failed to rename the current executable before updating.\n\n{error}": "Неуспешно преименуване на текущия изпълним файл преди обновяването.\n\n{error}",
     "Failed to resolve target host:\n{error_message}": "Неуспешно преобразуване на целевия хост:\n{error_message}",
+    "Failed to save \"{name}\": {error}": "Неуспешно запазване на „{name}“: {error}",
     "Failed to save custom themes:\n\n{error}": "Неуспешно запазване на персонализираните теми:\n\n{error}",
+    "Failed to save database \"{name}\":\n{error}": "Неуспешно запазване на базата данни „{name}“:\n{error}",
     "Failed to start mobile hotspot": "Неуспешно стартиране на мобилната точка за достъп",
     "Failed to stop mobile hotspot": "Неуспешно спиране на мобилната точка за достъп",
     "Failed to suspend the {game_name} process.\n\nTry running Session Sniffer as administrator.": "Неуспешно временно спиране на процеса {game_name}.\n\nОпитайте да стартирате Session Sniffer като администратор.",
@@ -1587,6 +1589,7 @@
     "NEW VERSION": "НОВА ВЕРСИЯ",
     "NOT RUNNING": "НЕ РАБОТИ",
     "Name": "Име",
+    "Name is too long. Please choose a shorter name.": "Името е твърде дълго. Моля, изберете по-кратко име.",
     "Neighbour": "Съседно устройство",
     "Network": "Мрежа",
     "Network Access": "Мрежов достъп",
@@ -3485,6 +3488,10 @@
     "Failed to move {count} item:\n{error}": {
       "one": "Неуспешно преместване на {count} елемент:\n{error}",
       "other": "Неуспешно преместване на {count} елемента:\n{error}"
+    },
+    "Failed to save {count} database:\n{error}": {
+      "one": "Неуспешно запазване на {count} база данни:\n{error}",
+      "other": "Неуспешно запазване на {count} бази данни:\n{error}"
     },
     "Filtered Game & Relay Server ({count})": {
       "one": "Филтриран сървър на играта и реле ({count})",

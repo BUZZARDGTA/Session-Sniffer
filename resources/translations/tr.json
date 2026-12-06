@@ -1040,7 +1040,9 @@
     "Failed to rename \"{name}\".": "\"{name}\" yeniden adlandırılamadı.",
     "Failed to rename the current executable before updating.\n\n{error}": "Güncelleme öncesinde geçerli yürütülebilir dosya yeniden adlandırılamadı.\n\n{error}",
     "Failed to resolve target host:\n{error_message}": "Hedef ana bilgisayar çözümlenemedi:\n{error_message}",
+    "Failed to save \"{name}\": {error}": "\"{name}\" kaydedilemedi: {error}",
     "Failed to save custom themes:\n\n{error}": "Özel temalar kaydedilemedi:\n\n{error}",
+    "Failed to save database \"{name}\":\n{error}": "\"{name}\" veritabanı kaydedilemedi:\n{error}",
     "Failed to start mobile hotspot": "Mobil etkin nokta başlatılamadı",
     "Failed to stop mobile hotspot": "Mobil etkin nokta durdurulamadı",
     "Failed to suspend the {game_name} process.\n\nTry running Session Sniffer as administrator.": "{game_name} işlemi askıya alınamadı.\n\nSession Sniffer'ı yönetici olarak çalıştırmayı deneyin.",
@@ -1587,6 +1589,7 @@
     "NEW VERSION": "YENİ SÜRÜM",
     "NOT RUNNING": "ÇALIŞMIYOR",
     "Name": "Ad",
+    "Name is too long. Please choose a shorter name.": "Ad çok uzun. Lütfen daha kısa bir ad seçin.",
     "Neighbour": "Komşu",
     "Network": "Ağ",
     "Network Access": "Ağ Erişimi",
@@ -3485,6 +3488,10 @@
     "Failed to move {count} item:\n{error}": {
       "one": "{count} öğe taşınamadı:\n{error}",
       "other": "{count} öğe taşınamadı:\n{error}"
+    },
+    "Failed to save {count} database:\n{error}": {
+      "one": "{count} veritabanı kaydedilemedi:\n{error}",
+      "other": "{count} veritabanı kaydedilemedi:\n{error}"
     },
     "Filtered Game & Relay Server ({count})": {
       "one": "Filtrelenen Oyun ve Aktarım Sunucusu ({count})",

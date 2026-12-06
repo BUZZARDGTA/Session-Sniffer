@@ -1040,7 +1040,9 @@
     "Failed to rename \"{name}\".": "فشل إعادة تسمية \"{name}\".",
     "Failed to rename the current executable before updating.\n\n{error}": "فشل إعادة تسمية الملف التنفيذي الحالي قبل التحديث.\n\n{error}",
     "Failed to resolve target host:\n{error_message}": "فشل تحليل المضيف الهدف:\n{error_message}",
+    "Failed to save \"{name}\": {error}": "فشل حفظ \"{name}\": {error}",
     "Failed to save custom themes:\n\n{error}": "فشل حفظ السمات المخصّصة:\n\n{error}",
+    "Failed to save database \"{name}\":\n{error}": "فشل حفظ قاعدة البيانات \"{name}\":\n{error}",
     "Failed to start mobile hotspot": "فشل بدء نقطة الاتصال المحمولة",
     "Failed to stop mobile hotspot": "فشل إيقاف نقطة الاتصال المحمولة",
     "Failed to suspend the {game_name} process.\n\nTry running Session Sniffer as administrator.": "فشل تعليق عملية {game_name}.\n\nجرّب تشغيل Session Sniffer كمسؤول.",
@@ -1587,6 +1589,7 @@
     "NEW VERSION": "إصدار جديد",
     "NOT RUNNING": "غير قيد التشغيل",
     "Name": "الاسم",
+    "Name is too long. Please choose a shorter name.": "الاسم طويل جداً. يرجى اختيار اسم أقصر.",
     "Neighbour": "جهاز مجاور",
     "Network": "الشبكة",
     "Network Access": "الوصول عبر الشبكة",
@@ -3789,6 +3792,14 @@
       "few": "فشل نقل {count} عناصر:\n{error}",
       "many": "فشل نقل {count} عنصراً:\n{error}",
       "other": "فشل نقل {count} عنصر:\n{error}"
+    },
+    "Failed to save {count} database:\n{error}": {
+      "zero": "فشل حفظ {count} قاعدة بيانات:\n{error}",
+      "one": "فشل حفظ قاعدة بيانات واحدة ({count}):\n{error}",
+      "two": "فشل حفظ قاعدتَي بيانات ({count}):\n{error}",
+      "few": "فشل حفظ {count} قواعد بيانات:\n{error}",
+      "many": "فشل حفظ {count} قاعدة بيانات:\n{error}",
+      "other": "فشل حفظ {count} قاعدة بيانات:\n{error}"
     },
     "Filtered Game & Relay Server ({count})": {
       "zero": "خوادم اللعبة والمرحّلات المُصفّاة ({count})",

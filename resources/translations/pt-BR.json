@@ -1040,7 +1040,9 @@
     "Failed to rename \"{name}\".": "Falha ao renomear \"{name}\".",
     "Failed to rename the current executable before updating.\n\n{error}": "Falha ao renomear o executável atual antes de atualizar.\n\n{error}",
     "Failed to resolve target host:\n{error_message}": "Falha ao resolver o host de destino:\n{error_message}",
+    "Failed to save \"{name}\": {error}": "Falha ao salvar \"{name}\": {error}",
     "Failed to save custom themes:\n\n{error}": "Falha ao salvar os temas personalizados:\n\n{error}",
+    "Failed to save database \"{name}\":\n{error}": "Falha ao salvar o banco de dados \"{name}\":\n{error}",
     "Failed to start mobile hotspot": "Falha ao iniciar o hotspot móvel",
     "Failed to stop mobile hotspot": "Falha ao parar o hotspot móvel",
     "Failed to suspend the {game_name} process.\n\nTry running Session Sniffer as administrator.": "Falha ao suspender o processo {game_name}.\n\nTente executar o Session Sniffer como administrador.",
@@ -1587,6 +1589,7 @@
     "NEW VERSION": "NOVA VERSÃO",
     "NOT RUNNING": "NÃO ESTÁ EM EXECUÇÃO",
     "Name": "Nome",
+    "Name is too long. Please choose a shorter name.": "O nome é muito longo. Escolha um nome mais curto.",
     "Neighbour": "Vizinho",
     "Network": "Rede",
     "Network Access": "Acesso à rede",
@@ -3485,6 +3488,10 @@
     "Failed to move {count} item:\n{error}": {
       "one": "Falha ao mover {count} item:\n{error}",
       "other": "Falha ao mover {count} itens:\n{error}"
+    },
+    "Failed to save {count} database:\n{error}": {
+      "one": "Falha ao salvar {count} banco de dados:\n{error}",
+      "other": "Falha ao salvar {count} bancos de dados:\n{error}"
     },
     "Filtered Game & Relay Server ({count})": {
       "one": "Servidor de jogo e relay filtrado ({count})",

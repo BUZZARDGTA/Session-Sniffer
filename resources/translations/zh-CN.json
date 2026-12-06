@@ -1040,7 +1040,9 @@
     "Failed to rename \"{name}\".": "重命名“{name}”失败。",
     "Failed to rename the current executable before updating.\n\n{error}": "更新前重命名当前可执行文件失败。\n\n{error}",
     "Failed to resolve target host:\n{error_message}": "解析目标主机失败：\n{error_message}",
+    "Failed to save \"{name}\": {error}": "保存“{name}”失败：{error}",
     "Failed to save custom themes:\n\n{error}": "保存自定义主题失败：\n\n{error}",
+    "Failed to save database \"{name}\":\n{error}": "保存数据库“{name}”失败：\n{error}",
     "Failed to start mobile hotspot": "启动移动热点失败",
     "Failed to stop mobile hotspot": "停止移动热点失败",
     "Failed to suspend the {game_name} process.\n\nTry running Session Sniffer as administrator.": "挂起 {game_name} 进程失败。\n\n请尝试以管理员身份运行 Session Sniffer。",
@@ -1587,6 +1589,7 @@
     "NEW VERSION": "新版本",
     "NOT RUNNING": "未运行",
     "Name": "名称",
+    "Name is too long. Please choose a shorter name.": "名称过长。请选择更短的名称。",
     "Neighbour": "邻居设备",
     "Network": "网络",
     "Network Access": "网络访问",
@@ -3409,6 +3412,9 @@
     },
     "Failed to move {count} item:\n{error}": {
       "other": "移动 {count} 个项目失败：\n{error}"
+    },
+    "Failed to save {count} database:\n{error}": {
+      "other": "保存 {count} 个数据库失败：\n{error}"
     },
     "Filtered Game & Relay Server ({count})": {
       "other": "已过滤的游戏与中继服务器 ({count})"

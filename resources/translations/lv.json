@@ -1040,7 +1040,9 @@
     "Failed to rename \"{name}\".": "Neizdevās pārdēvēt \"{name}\".",
     "Failed to rename the current executable before updating.\n\n{error}": "Neizdevās pārdēvēt pašreizējo izpildfailu pirms atjaunināšanas.\n\n{error}",
     "Failed to resolve target host:\n{error_message}": "Neizdevās atrisināt mērķa resursdatoru:\n{error_message}",
+    "Failed to save \"{name}\": {error}": "Neizdevās saglabāt \"{name}\": {error}",
     "Failed to save custom themes:\n\n{error}": "Neizdevās saglabāt pielāgotās tēmas:\n\n{error}",
+    "Failed to save database \"{name}\":\n{error}": "Neizdevās saglabāt datubāzi \"{name}\":\n{error}",
     "Failed to start mobile hotspot": "Neizdevās palaist mobilo tīklāju",
     "Failed to stop mobile hotspot": "Neizdevās apturēt mobilo tīklāju",
     "Failed to suspend the {game_name} process.\n\nTry running Session Sniffer as administrator.": "Neizdevās apturēt {game_name} procesu.\n\nMēģiniet palaist Session Sniffer kā administrators.",
@@ -1587,6 +1589,7 @@
     "NEW VERSION": "JAUNA VERSIJA",
     "NOT RUNNING": "NEDARBOJAS",
     "Name": "Nosaukums",
+    "Name is too long. Please choose a shorter name.": "Nosaukums ir pārāk garš. Lūdzu, izvēlieties īsāku nosaukumu.",
     "Neighbour": "Kaimiņierīce",
     "Network": "Tīkls",
     "Network Access": "Tīkla piekļuve",
@@ -3561,6 +3564,11 @@
       "zero": "Neizdevās pārvietot {count} vienumu:\n{error}",
       "one": "Neizdevās pārvietot {count} vienumu:\n{error}",
       "other": "Neizdevās pārvietot {count} vienumus:\n{error}"
+    },
+    "Failed to save {count} database:\n{error}": {
+      "zero": "Neizdevās saglabāt {count} datubāžu:\n{error}",
+      "one": "Neizdevās saglabāt {count} datubāzi:\n{error}",
+      "other": "Neizdevās saglabāt {count} datubāzes:\n{error}"
     },
     "Filtered Game & Relay Server ({count})": {
       "zero": "Filtrētie spēles un releja serveri ({count})",

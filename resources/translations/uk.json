@@ -1040,7 +1040,9 @@
     "Failed to rename \"{name}\".": "Не вдалося перейменувати \"{name}\".",
     "Failed to rename the current executable before updating.\n\n{error}": "Не вдалося перейменувати поточний виконуваний файл перед оновленням.\n\n{error}",
     "Failed to resolve target host:\n{error_message}": "Не вдалося визначити цільовий вузол:\n{error_message}",
+    "Failed to save \"{name}\": {error}": "Не вдалося зберегти \"{name}\": {error}",
     "Failed to save custom themes:\n\n{error}": "Не вдалося зберегти власні теми:\n\n{error}",
+    "Failed to save database \"{name}\":\n{error}": "Не вдалося зберегти базу даних \"{name}\":\n{error}",
     "Failed to start mobile hotspot": "Не вдалося запустити мобільний хот-спот",
     "Failed to stop mobile hotspot": "Не вдалося зупинити мобільний хот-спот",
     "Failed to suspend the {game_name} process.\n\nTry running Session Sniffer as administrator.": "Не вдалося призупинити процес {game_name}.\n\nСпробуйте запустити Session Sniffer від імені адміністратора.",
@@ -1587,6 +1589,7 @@
     "NEW VERSION": "НОВА ВЕРСІЯ",
     "NOT RUNNING": "НЕ ЗАПУЩЕНО",
     "Name": "Назва",
+    "Name is too long. Please choose a shorter name.": "Назва занадто довга. Будь ласка, виберіть коротшу назву.",
     "Neighbour": "Сусід",
     "Network": "Мережа",
     "Network Access": "Мережевий доступ",
@@ -3637,6 +3640,12 @@
       "few": "Не вдалося перемістити {count} елементи:\n{error}",
       "many": "Не вдалося перемістити {count} елементів:\n{error}",
       "other": "Не вдалося перемістити {count} елемента:\n{error}"
+    },
+    "Failed to save {count} database:\n{error}": {
+      "one": "Не вдалося зберегти {count} базу даних:\n{error}",
+      "few": "Не вдалося зберегти {count} бази даних:\n{error}",
+      "many": "Не вдалося зберегти {count} баз даних:\n{error}",
+      "other": "Не вдалося зберегти {count} бази даних:\n{error}"
     },
     "Filtered Game & Relay Server ({count})": {
       "one": "Відфільтрований ігровий або ретрансляційний сервер ({count})",

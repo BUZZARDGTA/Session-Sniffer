@@ -1040,7 +1040,9 @@
     "Failed to rename \"{name}\".": "Nie udało się zmienić nazwy „{name}”.",
     "Failed to rename the current executable before updating.\n\n{error}": "Nie udało się zmienić nazwy bieżącego pliku wykonywalnego przed aktualizacją.\n\n{error}",
     "Failed to resolve target host:\n{error_message}": "Nie udało się rozpoznać docelowego hosta:\n{error_message}",
+    "Failed to save \"{name}\": {error}": "Nie udało się zapisać „{name}”: {error}",
     "Failed to save custom themes:\n\n{error}": "Nie udało się zapisać własnych motywów:\n\n{error}",
+    "Failed to save database \"{name}\":\n{error}": "Nie udało się zapisać bazy danych „{name}”:\n{error}",
     "Failed to start mobile hotspot": "Nie udało się uruchomić mobilnego hotspotu",
     "Failed to stop mobile hotspot": "Nie udało się zatrzymać mobilnego hotspotu",
     "Failed to suspend the {game_name} process.\n\nTry running Session Sniffer as administrator.": "Nie udało się wstrzymać procesu {game_name}.\n\nSpróbuj uruchomić Session Sniffer jako administrator.",
@@ -1587,6 +1589,7 @@
     "NEW VERSION": "NOWA WERSJA",
     "NOT RUNNING": "NIE DZIAŁA",
     "Name": "Nazwa",
+    "Name is too long. Please choose a shorter name.": "Nazwa jest za długa. Wybierz krótszą nazwę.",
     "Neighbour": "Sąsiad",
     "Network": "Sieć",
     "Network Access": "Dostęp sieciowy",
@@ -3637,6 +3640,12 @@
       "few": "Nie udało się przenieść {count} elementów:\n{error}",
       "many": "Nie udało się przenieść {count} elementów:\n{error}",
       "other": "Nie udało się przenieść {count} elementu:\n{error}"
+    },
+    "Failed to save {count} database:\n{error}": {
+      "one": "Nie udało się zapisać {count} bazy danych:\n{error}",
+      "few": "Nie udało się zapisać {count} baz danych:\n{error}",
+      "many": "Nie udało się zapisać {count} baz danych:\n{error}",
+      "other": "Nie udało się zapisać {count} bazy danych:\n{error}"
     },
     "Filtered Game & Relay Server ({count})": {
       "one": "Odfiltrowany serwer gry i przekaźnik ({count})",

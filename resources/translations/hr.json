@@ -1040,7 +1040,9 @@
     "Failed to rename \"{name}\".": "Preimenovanje \"{name}\" nije uspjelo.",
     "Failed to rename the current executable before updating.\n\n{error}": "Preimenovanje trenutne izvršne datoteke prije ažuriranja nije uspjelo.\n\n{error}",
     "Failed to resolve target host:\n{error_message}": "Razrješavanje ciljnog hosta nije uspjelo:\n{error_message}",
+    "Failed to save \"{name}\": {error}": "Spremanje \"{name}\" nije uspjelo: {error}",
     "Failed to save custom themes:\n\n{error}": "Spremanje prilagođenih tema nije uspjelo:\n\n{error}",
+    "Failed to save database \"{name}\":\n{error}": "Spremanje baze podataka \"{name}\" nije uspjelo:\n{error}",
     "Failed to start mobile hotspot": "Pokretanje mobilne pristupne točke nije uspjelo",
     "Failed to stop mobile hotspot": "Zaustavljanje mobilne pristupne točke nije uspjelo",
     "Failed to suspend the {game_name} process.\n\nTry running Session Sniffer as administrator.": "Pauziranje procesa {game_name} nije uspjelo.\n\nPokušajte pokrenuti Session Sniffer kao administrator.",
@@ -1587,6 +1589,7 @@
     "NEW VERSION": "NOVA VERZIJA",
     "NOT RUNNING": "NE RADI",
     "Name": "Naziv",
+    "Name is too long. Please choose a shorter name.": "Naziv je predug. Odaberite kraći naziv.",
     "Neighbour": "Susjed",
     "Network": "Mreža",
     "Network Access": "Mrežni pristup",
@@ -3561,6 +3564,11 @@
       "one": "Premještanje {count} stavke nije uspjelo:\n{error}",
       "few": "Premještanje {count} stavke nije uspjelo:\n{error}",
       "other": "Premještanje {count} stavki nije uspjelo:\n{error}"
+    },
+    "Failed to save {count} database:\n{error}": {
+      "one": "Spremanje {count} baze podataka nije uspjelo:\n{error}",
+      "few": "Spremanje {count} baze podataka nije uspjelo:\n{error}",
+      "other": "Spremanje {count} baza podataka nije uspjelo:\n{error}"
     },
     "Filtered Game & Relay Server ({count})": {
       "one": "Filtrirani poslužitelj igre i releja ({count})",

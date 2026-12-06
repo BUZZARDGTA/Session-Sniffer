@@ -11,7 +11,9 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
+from contextlib import suppress
 from datetime import UTC, datetime, tzinfo
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -285,8 +287,8 @@ _ATOMIC_REPLACE_ATTEMPTS = 10
 _ATOMIC_REPLACE_RETRY_DELAY_SECONDS = 0.02
 
 
-def atomic_write_text(file_path: Path, content: str) -> None:
-    """Write UTF-8 text atomically to *file_path* via a sibling temporary file."""
+def _atomic_write_payload(file_path: Path, content: str | bytes) -> None:
+    """Atomically write *content* to *file_path* via a short sibling temporary file."""
     missing_parents: list[Path] = []
     if sys.platform != 'win32':
         parent_dir = file_path.parent
@@ -296,18 +298,56 @@ def atomic_write_text(file_path: Path, content: str) -> None:
     file_path.parent.mkdir(parents=True, exist_ok=True)
     for created_dir in reversed(missing_parents):
         _ensure_path_ownership(created_dir)
-    tmp_path = file_path.with_name(f'{file_path.name}.tmp')
-    tmp_path.write_text(content, encoding='utf-8')
-    for attempt in range(1, _ATOMIC_REPLACE_ATTEMPTS + 1):
-        try:
-            tmp_path.replace(file_path)
-        except PermissionError:
-            if attempt == _ATOMIC_REPLACE_ATTEMPTS:
-                raise
-            time.sleep(_ATOMIC_REPLACE_RETRY_DELAY_SECONDS)
+    temp_path: Path | None = None
+    try:
+        if isinstance(content, str):
+            with tempfile.NamedTemporaryFile(
+                mode='w',
+                encoding='utf-8',
+                dir=file_path.parent,
+                prefix='.',
+                suffix='.tmp',
+                delete=False,
+            ) as text_temp_file:
+                temp_path = Path(text_temp_file.name)
+                text_temp_file.write(content)
         else:
-            _ensure_path_ownership(file_path)
-            return
+            with tempfile.NamedTemporaryFile(
+                mode='wb',
+                dir=file_path.parent,
+                prefix='.',
+                suffix='.tmp',
+                delete=False,
+            ) as binary_temp_file:
+                temp_path = Path(binary_temp_file.name)
+                binary_temp_file.write(content)
+        if sys.platform != 'win32':
+            temp_path.chmod(0o644)
+        for attempt in range(1, _ATOMIC_REPLACE_ATTEMPTS + 1):
+            try:
+                temp_path.replace(file_path)
+            except PermissionError:
+                if attempt == _ATOMIC_REPLACE_ATTEMPTS:
+                    raise
+                time.sleep(_ATOMIC_REPLACE_RETRY_DELAY_SECONDS)
+            else:
+                _ensure_path_ownership(file_path)
+                return
+    except OSError:
+        if temp_path is not None:
+            with suppress(OSError):
+                temp_path.unlink(missing_ok=True)
+        raise
+
+
+def atomic_write_text(file_path: Path, content: str) -> None:
+    """Write UTF-8 text atomically to *file_path* via a sibling temporary file."""
+    _atomic_write_payload(file_path, content)
+
+
+def atomic_write_bytes(file_path: Path, content: bytes) -> None:
+    """Write raw bytes atomically to *file_path* via a sibling temporary file."""
+    _atomic_write_payload(file_path, content)
 
 
 type FileSignature = tuple[int, int, int, int]

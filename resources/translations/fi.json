@@ -1040,7 +1040,9 @@
     "Failed to rename \"{name}\".": "Kohteen \"{name}\" uudelleennimeäminen epäonnistui.",
     "Failed to rename the current executable before updating.\n\n{error}": "Nykyisen suoritustiedoston uudelleennimeäminen ennen päivitystä epäonnistui.\n\n{error}",
     "Failed to resolve target host:\n{error_message}": "Kohdeisännän selvitys epäonnistui:\n{error_message}",
+    "Failed to save \"{name}\": {error}": "Kohteen \"{name}\" tallentaminen epäonnistui: {error}",
     "Failed to save custom themes:\n\n{error}": "Mukautettujen teemojen tallennus epäonnistui:\n\n{error}",
+    "Failed to save database \"{name}\":\n{error}": "Tietokannan \"{name}\" tallentaminen epäonnistui:\n{error}",
     "Failed to start mobile hotspot": "Mobiilitukiaseman käynnistys epäonnistui",
     "Failed to stop mobile hotspot": "Mobiilitukiaseman pysäytys epäonnistui",
     "Failed to suspend the {game_name} process.\n\nTry running Session Sniffer as administrator.": "Prosessin {game_name} keskeytys epäonnistui.\n\nKokeile suorittaa Session Sniffer järjestelmänvalvojana.",
@@ -1587,6 +1589,7 @@
     "NEW VERSION": "UUSI VERSIO",
     "NOT RUNNING": "EI KÄYNNISSÄ",
     "Name": "Nimi",
+    "Name is too long. Please choose a shorter name.": "Nimi on liian pitkä. Valitse lyhyempi nimi.",
     "Neighbour": "Naapuri",
     "Network": "Verkko",
     "Network Access": "Verkkoyhteys",
@@ -3485,6 +3488,10 @@
     "Failed to move {count} item:\n{error}": {
       "one": "{count} kohteen siirtäminen epäonnistui:\n{error}",
       "other": "{count} kohteen siirtäminen epäonnistui:\n{error}"
+    },
+    "Failed to save {count} database:\n{error}": {
+      "one": "{count} tietokannan tallentaminen epäonnistui:\n{error}",
+      "other": "{count} tietokannan tallentaminen epäonnistui:\n{error}"
     },
     "Filtered Game & Relay Server ({count})": {
       "one": "Suodatettu peli- ja välityspalvelin ({count})",

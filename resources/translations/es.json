@@ -1040,7 +1040,9 @@
     "Failed to rename \"{name}\".": "No se pudo cambiar el nombre de \"{name}\".",
     "Failed to rename the current executable before updating.\n\n{error}": "No se pudo renombrar el ejecutable actual antes de actualizar.\n\n{error}",
     "Failed to resolve target host:\n{error_message}": "No se pudo resolver el host objetivo:\n{error_message}",
+    "Failed to save \"{name}\": {error}": "No se pudo guardar \"{name}\": {error}",
     "Failed to save custom themes:\n\n{error}": "No se pudieron guardar los temas personalizados:\n\n{error}",
+    "Failed to save database \"{name}\":\n{error}": "No se pudo guardar la base de datos \"{name}\":\n{error}",
     "Failed to start mobile hotspot": "No se pudo iniciar el punto de acceso móvil",
     "Failed to stop mobile hotspot": "No se pudo detener el punto de acceso móvil",
     "Failed to suspend the {game_name} process.\n\nTry running Session Sniffer as administrator.": "No se pudo suspender el proceso {game_name}.\n\nIntenta ejecutar Session Sniffer como administrador.",
@@ -1587,6 +1589,7 @@
     "NEW VERSION": "NUEVA VERSIÓN",
     "NOT RUNNING": "NO EN EJECUCIÓN",
     "Name": "Nombre",
+    "Name is too long. Please choose a shorter name.": "El nombre es demasiado largo. Elige un nombre más corto.",
     "Neighbour": "Vecino",
     "Network": "Red",
     "Network Access": "Acceso de red",
@@ -3485,6 +3488,10 @@
     "Failed to move {count} item:\n{error}": {
       "one": "No se pudo mover {count} elemento:\n{error}",
       "other": "No se pudieron mover {count} elementos:\n{error}"
+    },
+    "Failed to save {count} database:\n{error}": {
+      "one": "No se pudo guardar {count} base de datos:\n{error}",
+      "other": "No se pudieron guardar {count} bases de datos:\n{error}"
     },
     "Filtered Game & Relay Server ({count})": {
       "one": "Servidor de juego y retransmisión filtrado ({count})",

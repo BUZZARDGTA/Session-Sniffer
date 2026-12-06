@@ -1040,7 +1040,9 @@
     "Failed to rename \"{name}\".": "Kunne ikkje gje \"{name}\" nytt namn.",
     "Failed to rename the current executable before updating.\n\n{error}": "Kunne ikkje gje den gjeldande programfila nytt namn før oppdatering.\n\n{error}",
     "Failed to resolve target host:\n{error_message}": "Kunne ikkje slå opp målvert:\n{error_message}",
+    "Failed to save \"{name}\": {error}": "Kunne ikkje lagra \"{name}\": {error}",
     "Failed to save custom themes:\n\n{error}": "Kunne ikkje lagra eigne tema:\n\n{error}",
+    "Failed to save database \"{name}\":\n{error}": "Kunne ikkje lagra databasen \"{name}\":\n{error}",
     "Failed to start mobile hotspot": "Kunne ikkje starta mobil trådlaus sone",
     "Failed to stop mobile hotspot": "Kunne ikkje stoppa mobil trådlaus sone",
     "Failed to suspend the {game_name} process.\n\nTry running Session Sniffer as administrator.": "Kunne ikkje setja prosessen {game_name} på pause.\n\nPrøv å køyra Session Sniffer som administrator.",
@@ -1587,6 +1589,7 @@
     "NEW VERSION": "NY VERSJON",
     "NOT RUNNING": "KØYRER IKKJE",
     "Name": "Namn",
+    "Name is too long. Please choose a shorter name.": "Namnet er for langt. Vel eit kortare namn.",
     "Neighbour": "Nabo",
     "Network": "Nettverk",
     "Network Access": "Nettverkstilgang",
@@ -3485,6 +3488,10 @@
     "Failed to move {count} item:\n{error}": {
       "one": "Kunne ikkje flytta {count} element:\n{error}",
       "other": "Kunne ikkje flytta {count} element:\n{error}"
+    },
+    "Failed to save {count} database:\n{error}": {
+      "one": "Kunne ikkje lagra {count} database:\n{error}",
+      "other": "Kunne ikkje lagra {count} databasar:\n{error}"
     },
     "Filtered Game & Relay Server ({count})": {
       "one": "Filtrert spel- og relétenar ({count})",

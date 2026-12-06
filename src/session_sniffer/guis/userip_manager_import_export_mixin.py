@@ -45,6 +45,7 @@ from session_sniffer.models.userip_settings_model import (
 )
 from session_sniffer.player import backup_userip_databases
 from session_sniffer.player.userip_loader import find_userip_insert_index, userip_database_write, userip_databases_lock
+from session_sniffer.utils import atomic_write_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -639,16 +640,8 @@ class UserIPImportExportMixin(QDialog):
                             reload_current_view = True
 
                         def _write_member_file(dest_file: Path = dest, raw_bytes: bytes = member_bytes) -> None:
-                            dest_file.parent.mkdir(parents=True, exist_ok=True)
                             with userip_database_write(dest_file, content=raw_bytes):
-                                tmp_dest = dest_file.with_name(f'{dest_file.name}.tmp')
-                                try:
-                                    tmp_dest.write_bytes(raw_bytes)
-                                    tmp_dest.replace(dest_file)
-                                except OSError:
-                                    with suppress(OSError):
-                                        tmp_dest.unlink(missing_ok=True)
-                                    raise
+                                atomic_write_bytes(dest_file, raw_bytes)
 
                         try:
                             run_with_active_loading(_write_member_file)

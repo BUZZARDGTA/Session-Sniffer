@@ -1,5 +1,6 @@
 """Entries operations mixin for the UserIP Databases Manager dialog."""
 
+import logging
 from collections import defaultdict
 from ipaddress import IPv4Address
 from pathlib import Path
@@ -59,6 +60,8 @@ if TYPE_CHECKING:
     from PySide6.QtGui import QStandardItem, QStandardItemModel
 
     from session_sniffer.guis.file_watch import DebouncedFileWatcher
+
+logger = logging.getLogger(__name__)
 
 
 class UserIPEntriesOperationsMixin(QDialog):
@@ -828,16 +831,27 @@ class UserIPEntriesOperationsMixin(QDialog):
                         ),
                     )
 
-                with QSignalBlocker(self._model):
-                    for row in persisted_rows:
-                        mark_row_persisted(self._model, row)
-
                 # --- Build settings from widgets and write new JSON file content ---
                 settings_model = self.read_settings_from_widgets()
                 db_model = UserIPDatabaseFile(settings=settings_model, entries=entries)
-                with userip_databases_lock():
-                    serialized = save_userip_database_model(self._current_path, db_model)
-                    refresh_userip_and_wake_renderer()
+                try:
+                    with userip_databases_lock():
+                        serialized = save_userip_database_model(self._current_path, db_model)
+                        refresh_userip_and_wake_renderer()
+                except OSError as e:
+                    logger.warning('Failed to save UserIP database "%s": %s', self._current_path, e)
+                    self._set_status(tr('Failed to save "{name}": {error}', name=self._current_path.name, error=e))
+                    if show_errors:
+                        QMessageBox.critical(
+                            self,
+                            TITLE,
+                            tr('Failed to save database "{name}":\n{error}', name=self._current_path.name, error=e),
+                        )
+                    return
+
+                with QSignalBlocker(self._model):
+                    for row in persisted_rows:
+                        mark_row_persisted(self._model, row)
                 self._last_seen_build_version = UserIPDatabases.build_version
                 self._proxy.refresh_groups()
                 self._disk_snapshot = serialized

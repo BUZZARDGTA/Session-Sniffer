@@ -1040,7 +1040,9 @@
     "Failed to rename \"{name}\".": "Dh'fhàillig ath-ainmeachadh \"{name}\".",
     "Failed to rename the current executable before updating.\n\n{error}": "Dh'fhàillig ath-ainmeachadh am faidhle gnìomhach làithreach mus deach ùrachadh.\n\n{error}",
     "Failed to resolve target host:\n{error_message}": "Dh'fhàillig fuasgladh an òstair targaid:\n{error_message}",
+    "Failed to save \"{name}\": {error}": "Dh'fhàillig sàbhaladh \"{name}\": {error}",
     "Failed to save custom themes:\n\n{error}": "Dh'fhàillig sàbhaladh chuspairean gnàthaichte:\n\n{error}",
+    "Failed to save database \"{name}\":\n{error}": "Dh'fhàillig sàbhaladh an stòir-dàta \"{name}\":\n{error}",
     "Failed to start mobile hotspot": "Dh'fhàillig tòiseachadh baile-lìn fòn-làimhe",
     "Failed to stop mobile hotspot": "Dh'fhàillig stad baile-lìn fòn-làimhe",
     "Failed to suspend the {game_name} process.\n\nTry running Session Sniffer as administrator.": "Dh'fhàillig cur an crochadh pròiseas {game_name}.\n\nFeuch ri Session Sniffer a ruith mar rianaire.",
@@ -1587,6 +1589,7 @@
     "NEW VERSION": "TIONNDADH ÙR",
     "NOT RUNNING": "GUN RUITH",
     "Name": "Ainm",
+    "Name is too long. Please choose a shorter name.": "Tha an t-ainm ro fhada. Tagh ainm nas giorra.",
     "Neighbour": "Nàbaidh",
     "Network": "Lìonra",
     "Network Access": "Inntrigeadh lìonra",
@@ -3637,6 +3640,12 @@
       "two": "Dh'fhàillig gluasad {count} nì:\n{error}",
       "few": "Dh'fhàillig gluasad {count} nithean:\n{error}",
       "other": "Dh'fhàillig gluasad {count} nì:\n{error}"
+    },
+    "Failed to save {count} database:\n{error}": {
+      "one": "Dh'fhàillig sàbhaladh {count} stòir-dàta:\n{error}",
+      "two": "Dh'fhàillig sàbhaladh {count} stòr-dàta:\n{error}",
+      "few": "Dh'fhàillig sàbhaladh {count} stòran-dàta:\n{error}",
+      "other": "Dh'fhàillig sàbhaladh {count} stòr-dàta:\n{error}"
     },
     "Filtered Game & Relay Server ({count})": {
       "one": "Frithealaiche Geama & Ath-chraolaidh Criathraichte ({count})",

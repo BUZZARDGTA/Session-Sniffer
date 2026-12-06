@@ -327,6 +327,7 @@ class TreeOperationsMixin(QDialog):
     _current_path: Path | None
     _dirty: bool
     _settings_dirty: bool
+    _settings_snapshot: UserIPSettingsModel
     _disk_snapshot: str
     _model: QStandardItemModel
     _open_db_button: QPushButton
@@ -350,8 +351,10 @@ class TreeOperationsMixin(QDialog):
         read_settings_from_widgets: Callable[[], UserIPSettingsModel]
 
         def _clear_dirty_state(self) -> None: ...
+        def _sync_dirty_state(self) -> None: ...
         def _remember_entries_scroll(self) -> None: ...
         def _capture_settings_snapshot(self) -> None: ...
+        def _update_enabled_body_visible(self) -> None: ...
         def _refresh_protection_visibility(self) -> None: ...
         def _refresh_stats(self) -> None: ...
         def _update_entry_counts(self) -> None: ...
@@ -360,21 +363,11 @@ class TreeOperationsMixin(QDialog):
         def _backup_databases_now(self) -> None: ...
         def _import_database_files(self) -> None: ...
         def _open_backups_folder(self) -> None: ...
-
-        def _save_on_close(self) -> bool:
-            raise NotImplementedError
-
-        def _set_status(self, text: str) -> None:
-            del text
-
-        def _load_database(self, path: Path) -> None:
-            del path
-
-        def _update_file_info(self, path: Path | None) -> None:
-            del path
-
-        def _export_database_file(self, path: Path) -> None:
-            del path
+        def _save_on_close(self) -> bool: ...
+        def _set_status(self, _text: str, /) -> None: ...
+        def _load_database(self, _path: Path, /) -> None: ...
+        def _update_file_info(self, _path: Path | None, /) -> None: ...
+        def _export_database_file(self, _path: Path, /) -> None: ...
 
     def _tree_source_index(self, index: QModelIndex | QPersistentModelIndex) -> QModelIndex:
         """Map a tree proxy *index* back to its source `QFileSystemModel` index."""
@@ -682,17 +675,30 @@ class TreeOperationsMixin(QDialog):
         if not path.is_file() or path.suffix.lower() != '.json':
             return
         is_current = path == self._current_path and not self._global_search_active
+        prev_enabled = self._setting_enabled.isChecked() if is_current else not enabled
         if is_current:
             self._setting_enabled.setChecked(enabled)
         if not is_current or self._settings_dirty:
-            with QSignalBlocker(self._fs_watcher), userip_databases_lock():
-                db_model = load_userip_database_model(path)
+            try:
+                with QSignalBlocker(self._fs_watcher), userip_databases_lock():
+                    db_model = load_userip_database_model(path)
+                    if is_current:
+                        db_model.settings = self.read_settings_from_widgets()
+                    else:
+                        db_model.settings.ENABLED = enabled
+                    serialized = save_userip_database_model(path, db_model)
+                    refresh_userip_and_wake_renderer()
+            except OSError as e:
+                logger.warning('Failed to save UserIP database "%s": %s', path, e)
                 if is_current:
-                    db_model.settings = self.read_settings_from_widgets()
-                else:
-                    db_model.settings.ENABLED = enabled
-                serialized = save_userip_database_model(path, db_model)
-                refresh_userip_and_wake_renderer()
+                    with QSignalBlocker(self._setting_enabled):
+                        self._setting_enabled.setChecked(prev_enabled)
+                    self._update_enabled_body_visible()
+                    self._settings_dirty = self.read_settings_from_widgets() != self._settings_snapshot
+                    self._sync_dirty_state()
+                self._set_status(tr('Failed to save "{name}": {error}', name=path.name, error=e))
+                QMessageBox.critical(self, TITLE, tr('Failed to save database "{name}":\n{error}', name=path.name, error=e))
+                return
             self._last_seen_build_version = UserIPDatabases.build_version
             if is_current:
                 self._disk_snapshot = serialized
@@ -853,7 +859,7 @@ class TreeOperationsMixin(QDialog):
         name = name.strip()
         if name.lower().endswith('.json'):
             name = name[:-5]
-        if not name or not validate_tree_item_name(self, name):
+        if not name or not validate_tree_item_name(self, name, suffix='.json'):
             return
         name += '.json'
 
@@ -961,7 +967,7 @@ class TreeOperationsMixin(QDialog):
         if path.is_file():
             if new_name.lower().endswith('.json'):
                 new_name = new_name[:-5]
-            if not new_name or not validate_tree_item_name(self, new_name):
+            if not new_name or not validate_tree_item_name(self, new_name, suffix='.json'):
                 return
             new_name += '.json'
         elif not validate_tree_item_name(self, new_name):

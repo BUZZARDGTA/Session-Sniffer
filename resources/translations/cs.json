@@ -1040,7 +1040,9 @@
     "Failed to rename \"{name}\".": "Nepodařilo se přejmenovat „{name}“.",
     "Failed to rename the current executable before updating.\n\n{error}": "Nepodařilo se přejmenovat stávající spustitelný soubor před aktualizací.\n\n{error}",
     "Failed to resolve target host:\n{error_message}": "Nepodařilo se přeložit cílového hostitele:\n{error_message}",
+    "Failed to save \"{name}\": {error}": "Nepodařilo se uložit „{name}“: {error}",
     "Failed to save custom themes:\n\n{error}": "Nepodařilo se uložit vlastní motivy:\n\n{error}",
+    "Failed to save database \"{name}\":\n{error}": "Nepodařilo se uložit databázi „{name}“:\n{error}",
     "Failed to start mobile hotspot": "Nepodařilo se spustit mobilní hotspot",
     "Failed to stop mobile hotspot": "Nepodařilo se zastavit mobilní hotspot",
     "Failed to suspend the {game_name} process.\n\nTry running Session Sniffer as administrator.": "Nepodařilo se pozastavit proces {game_name}.\n\nZkuste spustit Session Sniffer jako správce.",
@@ -1587,6 +1589,7 @@
     "NEW VERSION": "NOVÁ VERZE",
     "NOT RUNNING": "NEBĚŽÍ",
     "Name": "Název",
+    "Name is too long. Please choose a shorter name.": "Název je příliš dlouhý. Zvolte prosím kratší název.",
     "Neighbour": "Sousední zařízení",
     "Network": "Síť",
     "Network Access": "Síťový přístup",
@@ -3561,6 +3564,11 @@
       "one": "Nepodařilo se přesunout {count} položku:\n{error}",
       "few": "Nepodařilo se přesunout {count} položky:\n{error}",
       "other": "Nepodařilo se přesunout {count} položek:\n{error}"
+    },
+    "Failed to save {count} database:\n{error}": {
+      "one": "Nepodařilo se uložit {count} databázi:\n{error}",
+      "few": "Nepodařilo se uložit {count} databáze:\n{error}",
+      "other": "Nepodařilo se uložit {count} databází:\n{error}"
     },
     "Filtered Game & Relay Server ({count})": {
       "one": "Filtrovaný herní a relay server ({count})",

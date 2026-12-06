@@ -1040,7 +1040,9 @@
     "Failed to rename \"{name}\".": "Не удалось переименовать «{name}».",
     "Failed to rename the current executable before updating.\n\n{error}": "Не удалось переименовать текущий исполняемый файл перед обновлением.\n\n{error}",
     "Failed to resolve target host:\n{error_message}": "Не удалось разрешить целевой узел:\n{error_message}",
+    "Failed to save \"{name}\": {error}": "Не удалось сохранить «{name}»: {error}",
     "Failed to save custom themes:\n\n{error}": "Не удалось сохранить пользовательские темы:\n\n{error}",
+    "Failed to save database \"{name}\":\n{error}": "Не удалось сохранить базу данных «{name}»:\n{error}",
     "Failed to start mobile hotspot": "Не удалось запустить мобильную точку доступа",
     "Failed to stop mobile hotspot": "Не удалось остановить мобильную точку доступа",
     "Failed to suspend the {game_name} process.\n\nTry running Session Sniffer as administrator.": "Не удалось приостановить процесс {game_name}.\n\nПопробуйте запустить Session Sniffer от имени администратора.",
@@ -1587,6 +1589,7 @@
     "NEW VERSION": "НОВАЯ ВЕРСИЯ",
     "NOT RUNNING": "НЕ ЗАПУЩЕНА",
     "Name": "Название",
+    "Name is too long. Please choose a shorter name.": "Имя слишком длинное. Выберите более короткое имя.",
     "Neighbour": "Соседний",
     "Network": "Сеть",
     "Network Access": "Сетевой доступ",
@@ -3637,6 +3640,12 @@
       "few": "Не удалось переместить {count} элемента:\n{error}",
       "many": "Не удалось переместить {count} элементов:\n{error}",
       "other": "Не удалось переместить {count} элемента:\n{error}"
+    },
+    "Failed to save {count} database:\n{error}": {
+      "one": "Не удалось сохранить {count} базу данных:\n{error}",
+      "few": "Не удалось сохранить {count} базы данных:\n{error}",
+      "many": "Не удалось сохранить {count} баз данных:\n{error}",
+      "other": "Не удалось сохранить {count} базы данных:\n{error}"
     },
     "Filtered Game & Relay Server ({count})": {
       "one": "Отфильтрованный игровой/релей-сервер ({count})",

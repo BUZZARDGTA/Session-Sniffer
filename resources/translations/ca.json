@@ -1040,7 +1040,9 @@
     "Failed to rename \"{name}\".": "No s'ha pogut canviar el nom de «{name}».",
     "Failed to rename the current executable before updating.\n\n{error}": "No s'ha pogut canviar el nom de l'executable actual abans d'actualitzar.\n\n{error}",
     "Failed to resolve target host:\n{error_message}": "No s'ha pogut resoldre l'amfitrió de destinació:\n{error_message}",
+    "Failed to save \"{name}\": {error}": "No s'ha pogut desar «{name}»: {error}",
     "Failed to save custom themes:\n\n{error}": "No s'han pogut desar els temes personalitzats:\n\n{error}",
+    "Failed to save database \"{name}\":\n{error}": "No s'ha pogut desar la base de dades «{name}»:\n{error}",
     "Failed to start mobile hotspot": "No s'ha pogut iniciar el punt d'accés mòbil",
     "Failed to stop mobile hotspot": "No s'ha pogut aturar el punt d'accés mòbil",
     "Failed to suspend the {game_name} process.\n\nTry running Session Sniffer as administrator.": "No s'ha pogut suspendre el procés {game_name}.\n\nProveu d'executar Session Sniffer com a administrador.",
@@ -1587,6 +1589,7 @@
     "NEW VERSION": "NOVA VERSIÓ",
     "NOT RUNNING": "NO ESTÀ EN EXECUCIÓ",
     "Name": "Nom",
+    "Name is too long. Please choose a shorter name.": "El nom és massa llarg. Trieu un nom més curt.",
     "Neighbour": "Veí",
     "Network": "Xarxa",
     "Network Access": "Accés de xarxa",
@@ -3485,6 +3488,10 @@
     "Failed to move {count} item:\n{error}": {
       "one": "No s'ha pogut moure {count} element:\n{error}",
       "other": "No s'han pogut moure {count} elements:\n{error}"
+    },
+    "Failed to save {count} database:\n{error}": {
+      "one": "No s'ha pogut desar {count} base de dades:\n{error}",
+      "other": "No s'han pogut desar {count} bases de dades:\n{error}"
     },
     "Filtered Game & Relay Server ({count})": {
       "one": "Servidor de joc i relé filtrat ({count})",

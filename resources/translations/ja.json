@@ -1040,7 +1040,9 @@
     "Failed to rename \"{name}\".": "「{name}」の名前変更に失敗しました。",
     "Failed to rename the current executable before updating.\n\n{error}": "アップデート前に現在の実行ファイルの名前を変更できませんでした。\n\n{error}",
     "Failed to resolve target host:\n{error_message}": "ターゲットホストの解決に失敗しました:\n{error_message}",
+    "Failed to save \"{name}\": {error}": "「{name}」の保存に失敗しました: {error}",
     "Failed to save custom themes:\n\n{error}": "カスタムテーマの保存に失敗しました:\n\n{error}",
+    "Failed to save database \"{name}\":\n{error}": "データベース「{name}」の保存に失敗しました:\n{error}",
     "Failed to start mobile hotspot": "モバイルホットスポットの起動に失敗しました",
     "Failed to stop mobile hotspot": "モバイルホットスポットの停止に失敗しました",
     "Failed to suspend the {game_name} process.\n\nTry running Session Sniffer as administrator.": "{game_name} プロセスの一時停止に失敗しました。\n\nSession Sniffer を管理者として実行してみてください。",
@@ -1587,6 +1589,7 @@
     "NEW VERSION": "新バージョン",
     "NOT RUNNING": "未実行",
     "Name": "名前",
+    "Name is too long. Please choose a shorter name.": "名前が長すぎます。もっと短い名前を指定してください。",
     "Neighbour": "ネイバー",
     "Network": "ネットワーク",
     "Network Access": "ネットワークアクセス",
@@ -3409,6 +3412,9 @@
     },
     "Failed to move {count} item:\n{error}": {
       "other": "{count} 件の項目の移動に失敗しました:\n{error}"
+    },
+    "Failed to save {count} database:\n{error}": {
+      "other": "{count} 件のデータベースの保存に失敗しました:\n{error}"
     },
     "Filtered Game & Relay Server ({count})": {
       "other": "フィルター済みゲーム / リレーサーバー ({count})"

@@ -181,31 +181,60 @@ def set_databases_enabled_batch(hooks: TreeBatchHooks, db_paths: Sequence[Path],
 
     action_title = tr('Enabling Databases\u2026') if enabled else tr('Disabling Databases\u2026')
 
-    def _apply() -> None:
+    def _apply() -> tuple[int, int, OSError | None]:
+        updated_count = 0
+        failed_count = 0
+        first_error: OSError | None = None
         with userip_databases_lock():
             for path in targets:
                 db_model = load_userip_database_model(path)
                 db_model.settings.ENABLED = enabled
-                save_userip_database_model(path, db_model)
-            refresh_userip_and_wake_renderer()
+                try:
+                    save_userip_database_model(path, db_model)
+                except OSError as e:
+                    logger.warning('Failed to save UserIP database "%s": %s', path, e)
+                    failed_count += 1
+                    if first_error is None:
+                        first_error = e
+                    continue
+                updated_count += 1
+            if updated_count > 0:
+                refresh_userip_and_wake_renderer()
+        return updated_count, failed_count, first_error
 
     with QSignalBlocker(hooks.fs_watcher):
-        if hooks.dialog.isVisible():
+        updated_count, failed_count, first_error = (
             run_blocking_with_loading(
                 hooks.dialog,
                 action_title,
                 tr_plural('Updating {count} database\u2026', 'Updating {count} databases\u2026', len(targets)),
                 _apply,
             )
-        else:
-            _apply()
+            if hooks.dialog.isVisible()
+            else _apply()
+        )
 
-    status_msg = (
-        tr_plural('Enabled {count} database', 'Enabled {count} databases', len(targets))
+    if failed_count and first_error is not None:
+        QMessageBox.warning(
+            hooks.dialog,
+            TITLE,
+            tr_plural(
+                'Failed to save {count} database:\n{error}',
+                'Failed to save {count} databases:\n{error}',
+                failed_count,
+                error=first_error,
+            ),
+        )
+    if not updated_count:
+        hooks.on_mutated('')
+        return
+
+    status_message = (
+        tr_plural('Enabled {count} database', 'Enabled {count} databases', updated_count)
         if enabled
-        else tr_plural('Disabled {count} database', 'Disabled {count} databases', len(targets))
+        else tr_plural('Disabled {count} database', 'Disabled {count} databases', updated_count)
     )
-    hooks.on_mutated(status_msg)
+    hooks.on_mutated(status_message)
 
 
 def _plan_batch_move(dialog: QDialog, movable: Sequence[Path], dest: Path) -> list[tuple[Path, Path]] | None:
@@ -891,26 +920,35 @@ def populate_resolver_ip_tools_menu(parent: QWidget, menu: QMenu, entry_ip: str,
 
 
 _MIN_PRINTABLE_ASCII = 32
+_MAX_FILENAME_BYTES = 255
 _INVALID_FILENAME_CHARS: frozenset[str] = frozenset('<>:"/\\|?*')
 _WINDOWS_RESERVED_FILENAMES: frozenset[str] = frozenset(
     {'CON', 'PRN', 'AUX', 'NUL', *(f'COM{i}' for i in range(1, 10)), *(f'LPT{i}' for i in range(1, 10))},
 )
 
 
-def is_valid_tree_item_name(name: str) -> bool:
-    """Return `True` when *name* is a safe, cross-platform single file or folder name."""
+def is_valid_tree_item_name(name: str, *, suffix: str = '') -> bool:
+    """Return `True` when *name* (with optional *suffix*) is a safe, cross-platform single file or folder name."""
     return (
         bool(name)
         and name not in ('.', '..')
         and not name.endswith(('.', ' '))
+        and len(f'{name}{suffix}'.encode()) <= _MAX_FILENAME_BYTES
         and not any(ord(character) < _MIN_PRINTABLE_ASCII or character in _INVALID_FILENAME_CHARS for character in name)
         and name.partition('.')[0].upper() not in _WINDOWS_RESERVED_FILENAMES
     )
 
 
-def validate_tree_item_name(parent: QWidget, name: str) -> bool:
+def validate_tree_item_name(parent: QWidget, name: str, *, suffix: str = '') -> bool:
     """Validate a single UserIP tree file/folder name, showing a warning dialog when invalid."""
-    is_valid = is_valid_tree_item_name(name)
+    if len(f'{name}{suffix}'.encode()) > _MAX_FILENAME_BYTES:
+        QMessageBox.warning(
+            parent,
+            TITLE,
+            tr('Name is too long. Please choose a shorter name.'),
+        )
+        return False
+    is_valid = is_valid_tree_item_name(name, suffix=suffix)
     if not is_valid:
         QMessageBox.warning(
             parent,
