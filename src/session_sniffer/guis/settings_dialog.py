@@ -800,6 +800,12 @@ class SettingsDialog(
         self._capture = capture
         self._refresh_interface_info_labels()
 
+    def refresh_process_list(self) -> None:
+        """Refresh the Target Process selector list synchronously."""
+        process_selector = self._widgets.get('capture_filter_process_pid')
+        if isinstance(process_selector, ProcessSelectorWidget):
+            process_selector.refresh_process_list(async_scan=False)
+
     def refresh_from_external_settings(self) -> None:
         """Reload widget values from `Settings`."""
         self._refresh_interface_info_labels()
@@ -809,6 +815,7 @@ class SettingsDialog(
         self._old_values = {key: getattr(Settings, key) for key in SETTING_METADATA}
         self._initial_values = dict(self._old_values)
         self._load_current_values()
+        self.refresh_process_list()
         self._sync_loaded_process_baseline()
         self._update_restart_notice()
 
@@ -971,12 +978,16 @@ class SettingsDialog(
         return self._saved
 
     def _on_tab_changed(self, index: int) -> None:
-        """Handle tab switching; automatically re-blurs sensitive fields and refreshes live Web Server info."""
+        """Handle tab switching; automatically re-blurs sensitive fields and refreshes live Capture/Web Server info."""
         self._hide_looky_account_sensitive_values()
         self._hide_secret_fields()
         page = self._tabs.widget(index)
-        if page is not None and page.property('category') == 'Web Server':
-            self._webserver_section.refresh_network_addresses()
+        if page is not None:
+            category = page.property('category')
+            if category == 'Web Server':
+                self._webserver_section.refresh_network_addresses()
+            elif category == 'Capture' and self.isVisible():
+                self.refresh_process_list()
 
     def select_category(self, category: str) -> None:
         """Switch the active settings tab to *category* when it exists and is visible."""

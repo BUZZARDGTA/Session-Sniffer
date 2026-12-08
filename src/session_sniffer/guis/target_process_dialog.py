@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from session_sniffer.capture.process import (
     get_process_image_path,
@@ -104,7 +105,7 @@ class TargetProcessDialog(QDialog):
         refresh_icon = QIcon(str(ICONS_DIR_PATH / 'refresh-cw.svg'))
         refresh_button = QPushButton(refresh_icon, f" {tr('Refresh')}")
         refresh_button.setToolTip(tr('Refresh the list of currently running processes'))
-        refresh_button.clicked.connect(self._populate_process_table)
+        refresh_button.clicked.connect(lambda _checked=False: self._populate_process_table())
         search_layout.addWidget(refresh_button)
         main_layout.addLayout(search_layout)
 
@@ -113,7 +114,7 @@ class TargetProcessDialog(QDialog):
         options_layout.setSpacing(scale_by_ui(4))
         self._user_apps_only_checkbox = QCheckBox(tr('Show user applications and games only (hide background system services)'))
         self._user_apps_only_checkbox.setChecked(True)
-        self._user_apps_only_checkbox.toggled.connect(self._populate_process_table)
+        self._user_apps_only_checkbox.toggled.connect(lambda _checked=False: self._populate_process_table())
         options_layout.addWidget(self._user_apps_only_checkbox)
 
         self._track_by_name_checkbox = QCheckBox(tr('Track target process by executable name (auto-detect restarts / editions)'))
@@ -205,6 +206,7 @@ class TargetProcessDialog(QDialog):
         self._user_selected_pid: int | None = None
         self._user_selected_name: str | None = None
         self._manual_pid_entered: bool = False
+        self._refresh_generation: int = 0
         if not CaptureState.is_local_capture():
             self._table.setEnabled(False)
             self._pid_spinbox.setEnabled(False)
@@ -373,16 +375,23 @@ class TargetProcessDialog(QDialog):
 
     def _populate_process_table(self) -> None:
         """Populate the process table with running applications and games."""
+        self._refresh_generation += 1
+        generation = self._refresh_generation
         user_apps_only = self._user_apps_only_checkbox.isChecked()
         if not self.isVisible():
             self._apply_loaded_processes(get_running_applications(user_apps_only=user_apps_only))
             return
+
+        def _apply_if_current(processes: list[tuple[int, str, str]]) -> None:
+            if isValid(self) and generation == self._refresh_generation:
+                self._apply_loaded_processes(processes)
+
         run_async_with_loading(
             self,
             tr('Refreshing Processes…'),
             tr('Enumerating running applications…'),
             lambda: get_running_applications(user_apps_only=user_apps_only),
-            self._apply_loaded_processes,
+            _apply_if_current,
         )
 
     def _filter_process_list(self, filter_text: str) -> None:

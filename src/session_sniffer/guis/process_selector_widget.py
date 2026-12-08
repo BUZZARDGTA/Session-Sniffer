@@ -1,6 +1,6 @@
 """User-friendly process selector widget for SettingsDialog."""
 
-from typing import override
+from typing import TYPE_CHECKING, override
 
 from PySide6.QtCore import QEvent, QObject, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QIcon, QKeyEvent
@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from session_sniffer.capture.process import (
     get_process_image_path,
@@ -26,10 +27,13 @@ from session_sniffer.guis.live_language import register_language_refresh, set_i1
 from session_sniffer.guis.loading_overlay import run_async_with_loading, run_blocking_with_loading
 from session_sniffer.guis.target_process_dialog import TargetProcessDialog
 from session_sniffer.guis.theming import ICONS_DIR_PATH, themed_qss
-from session_sniffer.guis.utils import get_process_icon, render_svg_icon_from_resource, scale_by_ui
+from session_sniffer.guis.utils import animate_button_feedback, get_process_icon, render_svg_icon_from_resource, scale_by_ui
 from session_sniffer.i18n import tr
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings import SettingMeta, Settings
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 _PROCESS_NAME_ROLE = Qt.ItemDataRole.UserRole + 1
 _NON_RUNNING_ITEM_ROLE = Qt.ItemDataRole.UserRole + 2
@@ -56,8 +60,14 @@ class _ProcessComboBoxViewFilter(QObject):
 class _ProcessComboBox(QComboBox):
     """Process dropdown with a visible, per-pixel scroll bar."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        on_before_popup: Callable[[], None] | None = None,
+    ) -> None:
         super().__init__(parent)
+        self._on_before_popup = on_before_popup
         self._view_filter = _ProcessComboBoxViewFilter(self.view())
         self.view().installEventFilter(self._view_filter)
         self.view().setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
@@ -65,6 +75,8 @@ class _ProcessComboBox(QComboBox):
 
     @override
     def showPopup(self) -> None:
+        if self._on_before_popup is not None:
+            self._on_before_popup()
         super().showPopup()
         current_index = self.view().currentIndex()
         if current_index.isValid() and current_index.row() > 0:
@@ -87,6 +99,7 @@ class ProcessSelectorWidget(QWidget):
         self._track_by_name = Settings.capture_filter_process_track_by_name
         self._specific_process_requested = self._selected_pid > 0 or (self._track_by_name and bool(self._selected_name))
         self._stashed_untracked_target: tuple[int, str | None] | None = None
+        self._refresh_generation: int = 0
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -133,7 +146,7 @@ class ProcessSelectorWidget(QWidget):
         self._process_label.setMinimumWidth(120)
         process_layout.addWidget(self._process_label)
 
-        self._combo = _ProcessComboBox(self)
+        self._combo = _ProcessComboBox(self, on_before_popup=self._on_before_combo_popup)
         self._combo.setMinimumWidth(240)
         self._combo.currentIndexChanged.connect(self._on_combo_index_changed)
         process_layout.addWidget(self._combo, 1)
@@ -148,7 +161,7 @@ class ProcessSelectorWidget(QWidget):
         refresh_icon = QIcon(str(ICONS_DIR_PATH / 'refresh-cw.svg'))
         self._refresh_button = QPushButton(refresh_icon, '', self)
         self._refresh_button.setFixedSize(34, 34)
-        self._refresh_button.clicked.connect(self.refresh_process_list)
+        self._refresh_button.clicked.connect(self._on_refresh_clicked)
         process_layout.addWidget(self._refresh_button)
         process_layout.addStretch()
         layout.addWidget(self._process_row)
@@ -264,7 +277,22 @@ class ProcessSelectorWidget(QWidget):
                 self.sync_scope_state()
         self._update_combo_tooltip()
 
-    def refresh_process_list(self) -> None:
+    @staticmethod
+    def _scan_running_processes(
+        tracked_name: str | None,
+    ) -> tuple[list[tuple[int, str, str]], list[tuple[int, str, str]] | None]:
+        """Enumerate user applications and, when a tracked name is absent, all background processes."""
+        user_apps = get_running_applications(user_apps_only=True)
+        if tracked_name is not None and tracked_name and not any(matches_process_name(name, tracked_name) for _pid, name, _exe in user_apps):
+            return user_apps, get_running_applications(user_apps_only=False)
+        return user_apps, None
+
+    def refresh_process_list(
+        self,
+        *,
+        async_scan: bool = True,
+        on_complete: Callable[[], None] | None = None,
+    ) -> None:
         """Refresh running processes while preserving the current selection."""
         if not CaptureState.is_local_capture():
             with QSignalBlocker(self._combo):
@@ -275,25 +303,48 @@ class ProcessSelectorWidget(QWidget):
             self.sync_scope_state()
             return
 
-        if not self.isVisible():
-            self._populate_combo_from_apps(get_running_applications(user_apps_only=True))
-            return
-
+        self._refresh_generation += 1
+        generation = self._refresh_generation
         tracked_name = self._selected_name if self._track_by_name else None
 
-        def _scan_processes() -> tuple[list[tuple[int, str, str]], list[tuple[int, str, str]] | None]:
-            user_apps = get_running_applications(user_apps_only=True)
-            if tracked_name is not None and tracked_name and not any(matches_process_name(name, tracked_name) for _pid, name, _exe in user_apps):
-                return user_apps, get_running_applications(user_apps_only=False)
-            return user_apps, None
+        if not self.isVisible() or not async_scan:
+            user_apps, bg_apps = self._scan_running_processes(tracked_name)
+            self._populate_combo_from_apps(user_apps, bg_apps=bg_apps)
+            if on_complete is not None:
+                on_complete()
+            return
+
+        def _apply_async_result(outcome: tuple[list[tuple[int, str, str]], list[tuple[int, str, str]] | None]) -> None:
+            if not isValid(self) or generation != self._refresh_generation:
+                return
+            self._populate_combo_from_apps(outcome[0], bg_apps=outcome[1])
+            if on_complete is not None:
+                on_complete()
 
         run_async_with_loading(
             self.window(),
             tr('Refreshing Processes…'),
             tr('Scanning running applications…'),
-            _scan_processes,
-            lambda outcome: self._populate_combo_from_apps(outcome[0], bg_apps=outcome[1]),
+            lambda: self._scan_running_processes(tracked_name),
+            _apply_async_result,
         )
+
+    def _on_before_combo_popup(self) -> None:
+        """Synchronously refresh running applications before displaying the dropdown popup."""
+        self.refresh_process_list(async_scan=False)
+
+    def _show_refresh_feedback(self) -> None:
+        """Flash confirmation feedback on the refresh button after a manual refresh completes."""
+        if isValid(self._refresh_button):
+            animate_button_feedback(
+                self._refresh_button,
+                feedback_text='',
+                feedback_tooltip=tr('Refresh running processes list.'),
+            )
+
+    def _on_refresh_clicked(self) -> None:
+        """Refresh the process list and show confirmation feedback when done."""
+        self.refresh_process_list(on_complete=self._show_refresh_feedback)
 
     def _find_combo_index_by_name(
         self,
@@ -521,7 +572,9 @@ class ProcessSelectorWidget(QWidget):
             self._specific_process_button.setChecked(process_selected)
             self._all_traffic_button.setChecked(not process_selected)
         self._process_row.setVisible(process_selected)
-        self._browse_button.setEnabled(CaptureState.is_local_capture())
+        local_capture = CaptureState.is_local_capture()
+        self._browse_button.setEnabled(local_capture)
+        self._refresh_button.setEnabled(local_capture)
 
     def _on_sniff_all_traffic_clicked(self) -> None:
         """Clear process selection so capture includes traffic from every process."""
@@ -535,6 +588,7 @@ class ProcessSelectorWidget(QWidget):
         """Enable process-specific capture controls without opening the advanced picker."""
         self._specific_process_requested = True
         self.sync_scope_state()
+        self.refresh_process_list(async_scan=False)
 
     def _on_browse_clicked(self) -> None:
         """Open the target process selection dialog and update combo if changed."""
@@ -552,6 +606,9 @@ class ProcessSelectorWidget(QWidget):
         self._selected_pid = dialog.selected_pid
         self._selected_name = dialog.selected_process_name
         self._track_by_name = dialog.selected_track_by_name
-        self.refresh_process_list()
-        self.process_selection_applied.emit()
-        self.sync_scope_state()
+
+        def _finish_selection() -> None:
+            self.process_selection_applied.emit()
+            self.sync_scope_state()
+
+        self.refresh_process_list(on_complete=_finish_selection)
