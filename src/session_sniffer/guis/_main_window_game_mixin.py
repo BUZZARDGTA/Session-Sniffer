@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
+    from session_sniffer.guis._filter_sidebar import PlayerFilterSidebar
     from session_sniffer.guis._session_table_section import SessionTableSection
     from session_sniffer.guis.detections_manager import DetectionsManagerDialog
     from session_sniffer.guis.player_resolver import PlayerResolverWindow
@@ -74,6 +75,7 @@ class GameMixin(QMainWindow):
     _last_game_process_button_key: tuple[object, ...]
     _last_feature_set: str | None
     _player_resolver_window: PlayerResolverWindow
+    _filter_sidebar: PlayerFilterSidebar
 
     if TYPE_CHECKING:
 
@@ -468,6 +470,9 @@ class GameMixin(QMainWindow):
 
         if self._detections_manager_window is not None and self._detections_manager_window.isVisible():
             self._detections_manager_window.refresh_detection_availability()
+
+        if hasattr(self, '_filter_sidebar'):
+            self._filter_sidebar.sync_feature_set_visibility()
 
     def _update_game_toolbar_visibility(self) -> None:
         """Show, hide, or rename the Game menu and its actions based on the active feature set."""

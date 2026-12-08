@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING, override
 
-from PySide6.QtCore import QEvent, QObject, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QSignalBlocker, QSize, Qt, Signal
 from PySide6.QtGui import QIcon, QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import (
     QComboBox,
@@ -22,6 +22,8 @@ from session_sniffer.constants.standalone import TITLE
 from session_sniffer.constants.tables import SEARCHABLE_COLUMN_EXCLUSIONS
 from session_sniffer.guis.live_language import register_language_refresh
 from session_sniffer.guis.stylesheets import (
+    HEADER_FILTER_BUTTON_ACTIVE_STYLESHEET,
+    HEADER_FILTER_BUTTON_STYLESHEET,
     HEADER_NOTIFICATION_BUTTON_ENABLED_STYLESHEET,
     HEADER_NOTIFICATION_BUTTON_MUTED_STYLESHEET,
     HEADER_SEARCH_BAR_STYLESHEET,
@@ -71,7 +73,7 @@ class _HeaderSearchBar(QLineEdit):
     @override
     def sizeHint(self) -> QSize:
         default_hint = super().sizeHint()
-        return QSize(scale_by_ui(360), default_hint.height())
+        return QSize(scale_by_ui(310), default_hint.height())
 
     @override
     def minimumSizeHint(self) -> QSize:
@@ -97,6 +99,7 @@ class SessionHeader(QFrame):
     """Application dashboard header with branding, unified global search, and live metrics."""
 
     search_changed = Signal(str, str)
+    filter_panel_toggled = Signal(bool)
     visual_notifications_toggle_requested = Signal()
     voice_notifications_toggle_requested = Signal()
     all_notifications_toggle_requested = Signal()
@@ -161,7 +164,7 @@ class SessionHeader(QFrame):
         self.search_bar.setObjectName('headerSearchBar')
         self.search_bar.setStyleSheet(HEADER_SEARCH_BAR_STYLESHEET)
         self.search_bar.setMinimumWidth(scale_by_ui(120))
-        self.search_bar.setMaximumWidth(scale_by_ui(460))
+        self.search_bar.setMaximumWidth(scale_by_ui(420))
         self.search_bar.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         search_pixmap = render_svg_pixmap_from_resource('search.svg', scale_by_ui(14), scale_by_ui(14), '#64748b')
         self.search_bar.addAction(QIcon(search_pixmap), QLineEdit.ActionPosition.LeadingPosition)
@@ -179,10 +182,20 @@ class SessionHeader(QFrame):
         self._populate_searchable_columns()
         self.search_combo.currentIndexChanged.connect(self._on_search_column_changed)
 
+        self.filter_button = QPushButton(tr('Filters'))
+        self.filter_button.setObjectName('headerFilterButton')
+        self.filter_button.setCheckable(True)
+        self.filter_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.filter_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.filter_button.setIconSize(QSize(scale_by_ui(14), scale_by_ui(14)))
+        self.filter_button.setToolTip(tr('Show or hide the player filters sidebar'))
+        self.filter_button.toggled.connect(self.filter_panel_toggled.emit)
+
         self.set_search_placeholder_merged(is_merged=TableMergeState.is_merged())
 
         search_layout.addWidget(self.search_bar)
         search_layout.addWidget(self.search_combo)
+        search_layout.addWidget(self.filter_button)
         main_layout.addLayout(search_layout, 0, 1, Qt.AlignmentFlag.AlignCenter)
 
         # ---------------------------------------------------------------------
@@ -276,7 +289,10 @@ class SessionHeader(QFrame):
         self._is_merged = TableMergeState.is_merged()
         self._visual_enabled = notifications_state.visual_enabled
         self._voice_enabled = notifications_state.voice_enabled
+        self._filter_panel_open = False
+        self._filter_active_count = 0
 
+        self.set_filter_button_state(panel_open=False, active_count=0)
         self.sync_notification_buttons(
             visual_enabled=notifications_state.visual_enabled,
             voice_enabled=notifications_state.voice_enabled,
@@ -304,7 +320,27 @@ class SessionHeader(QFrame):
             if isinstance(canonical_column, str) and canonical_column:
                 self.search_combo.setItemText(i, tr(canonical_column))
         self.set_search_placeholder_merged(is_merged=self._is_merged)
+        self.filter_button.setToolTip(tr('Show or hide the player filters sidebar'))
+        self.set_filter_button_state(panel_open=self._filter_panel_open, active_count=self._filter_active_count)
         self.sync_notification_buttons(visual_enabled=self._visual_enabled, voice_enabled=self._voice_enabled)
+
+    def set_filter_button_state(self, *, panel_open: bool, active_count: int) -> None:
+        """Synchronize the header Filters toggle button label, icon, style, and checked state."""
+        self._filter_panel_open = panel_open
+        self._filter_active_count = max(0, active_count)
+        with QSignalBlocker(self.filter_button):
+            self.filter_button.setChecked(panel_open)
+        self.filter_button.setText(
+            tr('Filters ({count})', count=self._filter_active_count) if self._filter_active_count > 0 else tr('Filters'),
+        )
+        is_highlighted = panel_open or self._filter_active_count > 0
+        icon_px = scale_by_ui(14)
+        self.filter_button.setIcon(
+            render_svg_icon_from_resource('sliders-horizontal.svg', icon_px, icon_px, '#22c55e' if is_highlighted else '#94a3b8'),
+        )
+        self.filter_button.setStyleSheet(
+            HEADER_FILTER_BUTTON_ACTIVE_STYLESHEET if self._filter_active_count > 0 else HEADER_FILTER_BUTTON_STYLESHEET,
+        )
 
     def sync_notification_buttons(self, *, visual_enabled: bool, voice_enabled: bool) -> None:
         """Update visual and voice quick-toggle button icons, styles, and tooltips."""

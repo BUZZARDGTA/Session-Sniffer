@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Literal, override
 
 from PySide6.QtCore import Qt, QTimer, Slot
 from PySide6.QtGui import QAction, QCloseEvent, QIcon, QShowEvent
-from PySide6.QtWidgets import QLabel, QMainWindow, QMenuBar, QSplitter, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QMainWindow, QMenuBar, QSplitter, QVBoxLayout, QWidget
 from shiboken6 import isValid
 
 from session_sniffer.background.cores import clear_resolution_queues, wake_all_player_cores
@@ -20,13 +20,15 @@ from session_sniffer.constants.standalone import TITLE
 from session_sniffer.core import terminate_script
 from session_sniffer.gta5.suspend_manager import GTASuspendManager
 from session_sniffer.guis._crashing_qthread import CrashingQThread
+from session_sniffer.guis._filter_sidebar import PlayerFilterSidebar
+from session_sniffer.guis._filter_widgets import ActiveFilterChipsBar
 from session_sniffer.guis._main_header import SessionHeader
 from session_sniffer.guis._main_window_files_mixin import FilesMixin
 from session_sniffer.guis._main_window_game_mixin import GameMixin
 from session_sniffer.guis._main_window_looky_mixin import LookyMixin
 from session_sniffer.guis._main_window_shortcuts_mixin import ShortcutsMixin, append_shortcut_tooltip
 from session_sniffer.guis._main_window_stats_mixin import StatsMixin
-from session_sniffer.guis._session_table_section import SessionTableSection
+from session_sniffer.guis._session_table_section import MinimizedTablesPlaceholder, SessionTableSection
 from session_sniffer.guis._settings_runtime import SettingValue, apply_notifications_toggle_changes, apply_runtime_settings_changes
 from session_sniffer.guis._status_bar import SessionStatusBar
 from session_sniffer.guis.discord_intro import DiscordIntro
@@ -45,9 +47,9 @@ from session_sniffer.guis.tables_player_actions._userip_dialog import close_all_
 from session_sniffer.guis.tables_player_actions.looky_system._looky_crawler_request_dialog import close_all_crawler_dialogs
 from session_sniffer.guis.tables_player_actions.looky_system._looky_lookup_dialog import close_all_lookup_dialogs
 from session_sniffer.guis.tables_player_actions.looky_system._looky_refresh_userip import close_all_looky_refresh_review_dialogs
-from session_sniffer.guis.theming import ICONS_DIR_PATH, themed_qss
+from session_sniffer.guis.theming import ICONS_DIR_PATH
 from session_sniffer.guis.userip_conflict_resolver import close_userip_conflict_resolver, open_userip_conflict_resolver
-from session_sniffer.guis.utils import apply_always_on_top, render_svg_pixmap_from_resource, resize_window_for_screen, scale_by_ui, show_or_focus_window
+from session_sniffer.guis.utils import apply_always_on_top, resize_window_for_screen, scale_by_ui, show_or_focus_window
 from session_sniffer.guis.window_layout import apply_maximize_on_show, restore_window_layout, save_window_layout, should_save_window_layout
 from session_sniffer.guis.worker_thread import GUIWorkerThread
 from session_sniffer.i18n import tr
@@ -61,7 +63,13 @@ from session_sniffer.player.userip import UserIPDatabases, gui_dispatcher
 from session_sniffer.rdr2.suspend_manager import RDR2SuspendManager
 from session_sniffer.rendering_core.events import wake_rendering_core
 from session_sniffer.rendering_core.status_bar_renderer import build_gui_status_sections, reset_status_bar_latency
-from session_sniffer.rendering_core.types import CaptureStats, GUIRenderingState, GUIUpdatePayload, PaginationState, SearchState, SessionFilterState, TableMergeState
+from session_sniffer.rendering_core.types import (
+    CaptureStats,
+    GUIRenderingState,
+    GUIUpdatePayload,
+    SessionFilterState,
+    TableMergeState,
+)
 from session_sniffer.settings import Settings
 
 if TYPE_CHECKING:
@@ -93,40 +101,6 @@ class _WindowState:
     last_selected_session: int = SessionFilterState.FILTER_ALL
 
 
-class _MinimizedTablesPlaceholder(QWidget):
-    """Placeholder displayed in the center when all session tables are minimized."""
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        layout = QVBoxLayout(self)
-        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.setSpacing(scale_by_ui(6))
-
-        icon_label = QLabel()
-        icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        icon_size = scale_by_ui(42)
-        pixmap = render_svg_pixmap_from_resource('app_icon.svg', icon_size, icon_size)
-        icon_label.setPixmap(pixmap)
-        layout.addWidget(icon_label)
-
-        self._title_label = QLabel()
-        self._title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._title_label.setStyleSheet(themed_qss('color: #94a3b8; font-size: 11pt; font-weight: 600;'))
-        layout.addWidget(self._title_label)
-
-        self._subtitle_label = QLabel()
-        self._subtitle_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._subtitle_label.setStyleSheet(themed_qss('color: #475569; font-size: 9pt;'))
-        layout.addWidget(self._subtitle_label)
-
-        self._refresh_language_texts()
-        register_language_refresh(self, self._refresh_language_texts)
-
-    def _refresh_language_texts(self) -> None:
-        self._title_label.setText(tr('All Tables Minimized'))
-        self._subtitle_label.setText(tr('Expand connected or disconnected players below to view session data'))
-
-
 class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, QMainWindow):
     """Main Qt window that hosts session tables and control UI."""
 
@@ -134,7 +108,7 @@ class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, 
     _open_settings_action: QAction
     _connected: SessionTableSection
     _disconnected: SessionTableSection
-    _placeholder: _MinimizedTablesPlaceholder
+    _placeholder: MinimizedTablesPlaceholder
     _tables_splitter: QSplitter
     _saved_splitter_sizes: list[int]
     _discord_intro_window: DiscordIntro | None
@@ -149,7 +123,9 @@ class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, 
         if not is_past_session and not TableMergeState.is_merged() and self._connected.is_expanded and self._disconnected.is_expanded:
             self._saved_splitter_sizes = self._tables_splitter.sizes()
 
-    def _on_session_filter_changed(self, _session_id: int) -> None:
+    def _on_session_filter_changed(self, session_id: int) -> None:
+        self._filter_sidebar.sync_session_selection(session_id)
+        self._sync_filter_ui_state()
         self._update_splitter_visibility()
 
     def _update_splitter_visibility(self) -> None:
@@ -298,9 +274,19 @@ class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, 
 
         self._header = SessionHeader(self)
         self._header.search_changed.connect(self._on_global_search_changed)
+        self._header.filter_panel_toggled.connect(self._on_filter_panel_toggled)
         self._header.visual_notifications_toggle_requested.connect(partial(self._toggle_notifications, 'visual'))
         self._header.voice_notifications_toggle_requested.connect(partial(self._toggle_notifications, 'voice'))
         self._header.all_notifications_toggle_requested.connect(partial(self._toggle_notifications, 'all'))
+
+        self._filter_sidebar = PlayerFilterSidebar(self)
+        self._filter_sidebar.close_requested.connect(self._close_filter_sidebar)
+        self._filter_sidebar.criteria_changed.connect(self._on_player_filter_changed)
+        self._filter_sidebar.session_filter_requested.connect(self._disconnected.set_selected_session_filter)
+
+        self._active_filter_bar = ActiveFilterChipsBar(self)
+        self._active_filter_bar.remove_filter_requested.connect(self._on_remove_single_filter)
+        self._active_filter_bar.clear_all_requested.connect(self._on_clear_all_filters)
 
         connected_column_names = [
             column for column in Settings.GUI_ALL_CONNECTED_COLUMNS if column in set(Settings.gui_columns_connected_shown) or column in Settings.GUI_FORCED_COLUMNS
@@ -344,7 +330,7 @@ class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, 
         self._tables_splitter.setStretchFactor(1, 1)
         self._tables_splitter.splitterMoved.connect(self._on_splitter_moved)
 
-        self._placeholder = _MinimizedTablesPlaceholder(self)
+        self._placeholder = MinimizedTablesPlaceholder(self)
         self._placeholder.setVisible(False)
 
         self._status_bar = SessionStatusBar(self)
@@ -353,10 +339,23 @@ class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, 
         main_layout.addSpacing(4)
         main_layout.addWidget(self._header)
         main_layout.addSpacing(6)
-        main_layout.addWidget(self._tables_splitter, 1)
-        main_layout.addWidget(self._placeholder, 1)
-        main_layout.addWidget(self._connected.expand_button)
-        main_layout.addWidget(self._disconnected.expand_button)
+
+        workspace_layout = QHBoxLayout()
+        workspace_layout.setContentsMargins(0, 0, 0, 0)
+        workspace_layout.setSpacing(scale_by_ui(8))
+        workspace_layout.addWidget(self._filter_sidebar)
+
+        tables_column = QVBoxLayout()
+        tables_column.setContentsMargins(0, 0, 0, 0)
+        tables_column.setSpacing(scale_by_ui(6))
+        tables_column.addWidget(self._active_filter_bar)
+        tables_column.addWidget(self._tables_splitter, 1)
+        tables_column.addWidget(self._placeholder, 1)
+        tables_column.addWidget(self._connected.expand_button)
+        tables_column.addWidget(self._disconnected.expand_button)
+
+        workspace_layout.addLayout(tables_column, 1)
+        main_layout.addLayout(workspace_layout, 1)
 
         self._connected.section_toggled.connect(self._update_splitter_visibility)
         self._connected.session_filter_changed.connect(self._on_session_filter_changed)
@@ -610,6 +609,8 @@ class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, 
             self._state.last_selected_session = selected_session
             self._disconnected.reset_page_to_first()
             self._disconnected.sync_session_filter()
+            self._filter_sidebar.sync_session_selection(selected_session)
+            self._sync_filter_ui_state()
             self._update_splitter_visibility()
 
         self._sync_capture_toggle_action()
@@ -776,14 +777,8 @@ class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, 
         dialog = show_or_focus_window(self, '_settings_dialog_window', _factory)
         if created:
             dialog.destroyed.connect(self._sync_shortcuts)
-
-    def _on_global_search_changed(self, text: str, column_name: str) -> None:
-        """Update global search state across connected and disconnected tables."""
-        SearchState.set_search(text, column_name)
-        PaginationState.set_connected_page(1)
-        PaginationState.set_disconnected_page(1)
-        self._connected.table_view.viewport().update()
-        self._disconnected.table_view.viewport().update()
+        else:
+            dialog.refresh_process_list()
 
     def _update_header_capture_status(self) -> None:
         """Immediately update the header to reflect current capture state."""
@@ -801,6 +796,7 @@ class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, 
         """Refresh dynamic header, status bar, and session table views after a runtime theme switch."""
         self._header.set_capture_running(is_running=self.capture.is_running())
         self._header.sync_notification_buttons(visual_enabled=notifications_state.visual_enabled, voice_enabled=notifications_state.voice_enabled)
+        self._sync_filter_ui_state()
         self._update_status_bar()
         wake_rendering_core()
         self._connected.table_view.viewport().update()
@@ -818,6 +814,7 @@ class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, 
         self._sync_shortcut_action_labels()
         self._refresh_statistics_menu_language_texts()
         self._refresh_files_menu_language_texts()
+        self._sync_filter_ui_state()
         self._update_status_bar()
         wake_rendering_core()
 
@@ -868,6 +865,8 @@ class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, 
         if menu_bar:
             menu_bar.setEnabled(not switching)
         self._header.setEnabled(not switching)
+        self._filter_sidebar.setEnabled(not switching)
+        self._active_filter_bar.setEnabled(not switching)
         self._actions.change_interface.setEnabled(not switching)
         self._connected.set_all_enabled(enabled=not switching)
         self._disconnected.set_all_enabled(enabled=not switching)

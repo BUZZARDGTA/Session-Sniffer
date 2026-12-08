@@ -873,3 +873,37 @@ class SessionTableSection(QWidget):
             return self.table_model.column_names.index(column_name)
         except ValueError:
             return -1
+
+
+class MinimizedTablesPlaceholder(QWidget):
+    """Placeholder displayed in the center when all session tables are minimized."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        layout = QVBoxLayout(self)
+        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        layout.setSpacing(scale_by_ui(6))
+
+        icon_label = QLabel()
+        icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        icon_size = scale_by_ui(42)
+        pixmap = render_svg_pixmap_from_resource('app_icon.svg', icon_size, icon_size)
+        icon_label.setPixmap(pixmap)
+        layout.addWidget(icon_label)
+
+        self._title_label = QLabel()
+        self._title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._title_label.setStyleSheet(themed_qss('color: #94a3b8; font-size: 11pt; font-weight: 600;'))
+        layout.addWidget(self._title_label)
+
+        self._subtitle_label = QLabel()
+        self._subtitle_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._subtitle_label.setStyleSheet(themed_qss('color: #475569; font-size: 9pt;'))
+        layout.addWidget(self._subtitle_label)
+
+        self._refresh_language_texts()
+        register_language_refresh(self, self._refresh_language_texts)
+
+    def _refresh_language_texts(self) -> None:
+        self._title_label.setText(tr('All Tables Minimized'))
+        self._subtitle_label.setText(tr('Expand connected or disconnected players below to view session data'))

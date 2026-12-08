@@ -26,7 +26,14 @@ from session_sniffer.player.registry import PlayersRegistry, SessionTracker
 from session_sniffer.player.session_host import SessionHost
 from session_sniffer.rdr2.suspend_manager import RDR2SuspendManager
 from session_sniffer.rendering_core.events import wake_rendering_core
-from session_sniffer.rendering_core.types import CaptureStats, SessionFilterState, TableMergeState
+from session_sniffer.rendering_core.types import (
+    CaptureStats,
+    PaginationState,
+    PlayerFilterState,
+    SearchState,
+    SessionFilterState,
+    TableMergeState,
+)
 from session_sniffer.settings import Settings
 
 if TYPE_CHECKING:
@@ -36,9 +43,12 @@ if TYPE_CHECKING:
     from PySide6.QtWidgets import QMenu
 
     from session_sniffer.capture.packet_capture import CaptureHolder
+    from session_sniffer.guis._filter_sidebar import PlayerFilterSidebar
+    from session_sniffer.guis._filter_widgets import ActiveFilterChipsBar
     from session_sniffer.guis._main_header import SessionHeader
     from session_sniffer.guis._session_table_section import SessionTableSection
     from session_sniffer.models.player import Player
+    from session_sniffer.rendering_core.player_filter import PlayerFilterCriteria
 
 
 class StatsMixin(QMainWindow):
@@ -56,6 +66,8 @@ class StatsMixin(QMainWindow):
     # -- Attribute stubs for type checkers --
     _connected: SessionTableSection
     _disconnected: SessionTableSection
+    _filter_sidebar: PlayerFilterSidebar
+    _active_filter_bar: ActiveFilterChipsBar
     _header: SessionHeader
     capture: CaptureHolder
     _leaderboard_window: PlayerLeaderboardWindow | None
@@ -199,6 +211,8 @@ class StatsMixin(QMainWindow):
         if self._packets_latency_graph_window is not None and self._packets_latency_graph_window.isVisible():
             self._packets_latency_graph_window.update_latency(CaptureStats.global_avg_latency_ms)
         self._refresh_stat_breakdown_windows()
+        if self._filter_sidebar.isVisible():
+            self._filter_sidebar.refresh_dynamic_facets()
 
         # Sync game process control state every tick
         if Settings.is_rockstar_feature_set():
@@ -407,3 +421,52 @@ class StatsMixin(QMainWindow):
         self._refresh_session_gui_state()
         if removed_player is not None:
             self._cleanup_removed_player_ips({ip})
+
+    def _on_global_search_changed(self, text: str, column_name: str) -> None:
+        """Update global search state across connected and disconnected tables."""
+        SearchState.set_search(text, column_name)
+        PaginationState.set_connected_page(1)
+        PaginationState.set_disconnected_page(1)
+        self._connected.table_view.viewport().update()
+        self._disconnected.table_view.viewport().update()
+
+    def _on_filter_panel_toggled(self) -> None:
+        """Show or hide the filter sidebar in response to the header toggle button."""
+        self._toggle_filter_sidebar(visible=self._header.filter_button.isChecked())
+
+    def _close_filter_sidebar(self) -> None:
+        """Hide the filter sidebar when requested by its header close button."""
+        self._toggle_filter_sidebar(visible=False)
+
+    def _toggle_filter_sidebar(self, *, visible: bool) -> None:
+        """Show or hide the collapsible Amazon-style filter sidebar."""
+        self._filter_sidebar.setVisible(visible)
+        if visible:
+            self._filter_sidebar.refresh_dynamic_facets(force=True)
+        self._sync_filter_ui_state()
+
+    def _on_player_filter_changed(self, criteria: PlayerFilterCriteria) -> None:
+        """Apply updated faceted player filter criteria and reset table pagination."""
+        PlayerFilterState.set_criteria(criteria)
+        PaginationState.set_connected_page(1)
+        PaginationState.set_disconnected_page(1)
+        self._sync_filter_ui_state()
+        self._connected.table_view.viewport().update()
+        self._disconnected.table_view.viewport().update()
+
+    def _on_remove_single_filter(self, filter_key: str) -> None:
+        """Remove a single active filter chip by its key."""
+        self._filter_sidebar.clear_filter_key(filter_key)
+
+    def _on_clear_all_filters(self) -> None:
+        """Reset all active player filters and session filter."""
+        self._filter_sidebar.reset_all_filters(reset_session=True)
+
+    def _sync_filter_ui_state(self) -> None:
+        """Synchronize header filter button badge, sidebar indicators, and active chips bar."""
+        selected_session = SessionFilterState.get_selected_session()
+        criteria = PlayerFilterState.get_criteria()
+        active_count = criteria.active_count(session_filter_active=selected_session != SessionFilterState.FILTER_ALL)
+        self._header.set_filter_button_state(panel_open=self._filter_sidebar.isVisible(), active_count=active_count)
+        self._filter_sidebar.update_status_indicators(selected_session)
+        self._active_filter_bar.set_chips(self._filter_sidebar.active_chip_specs(selected_session))

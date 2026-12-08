@@ -43,7 +43,7 @@ from session_sniffer.guis.theming import ICONS_DIR_PATH, get_theme_generation, t
 from session_sniffer.guis.utils import scale_by_ui, set_clipboard_text
 from session_sniffer.i18n import tr, tr_plural
 from session_sniffer.player.registry import PlayersRegistry, SessionTracker
-from session_sniffer.rendering_core.types import PaginationState, SearchState, SessionFilterState, SortState, TableMergeState
+from session_sniffer.rendering_core.types import PaginationState, PlayerFilterState, SearchState, SessionFilterState, SortState, TableMergeState
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -436,7 +436,8 @@ class SessionTableView(TableHeaderMenuMixin, TableContextMenuMixin, QTableView):
             icon_rect = QRectF(icon_x, start_y, icon_size, icon_size)
             self._empty_icon_renderer.render(painter, icon_rect)
 
-            search_text = SearchState.get_text()
+            has_search = bool(SearchState.get_text())
+            has_filters = PlayerFilterState.is_active()
             is_merged = TableMergeState.is_merged()
             selected_session = SessionFilterState.get_selected_session()
             if not self.is_connected_table and 0 < selected_session < SessionTracker.get_current_session_id():
@@ -448,13 +449,18 @@ class SessionTableView(TableHeaderMenuMixin, TableContextMenuMixin, QTableView):
                         include_disconnected=not self.is_connected_table or is_merged,
                     ),
                 ) or (not self.is_connected_table and bool(SessionTracker.get_all_snapshot_players()))
-            if search_text and has_registry_players:
+            if (has_search or has_filters) and has_registry_players:
                 title = (
                     (tr('No matching players') if is_merged else tr('No matching connected players'))
                     if self.is_connected_table
                     else tr('No matching disconnected players')
                 )
-                subtitle = tr('No players match the current search filter.')
+                if has_search and has_filters:
+                    subtitle = tr('No players match the current search and filters.')
+                elif has_filters:
+                    subtitle = tr('No players match the current filters.')
+                else:
+                    subtitle = tr('No players match the current search filter.')
             elif self.is_connected_table:
                 title = tr('No players') if is_merged else tr('No connected players')
                 subtitle = tr('Players will appear here.') if is_merged else tr('Connected players will appear here.')

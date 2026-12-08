@@ -22,10 +22,10 @@
     <meta name="twitter:image" content="https://sessionsniffer.com/assets/history/2026-gui-v1-5-pyside6.png">
 
     <link rel="icon" type="image/svg+xml" href="assets/app_icon.svg">
-    <link rel="stylesheet" href="assets/themes.generated.css?v=57914a05">
+    <link rel="stylesheet" href="assets/themes.generated.css?v=9d0c8411">
     <script src="theme-init.js?v=43008c51"></script>
     <link rel="stylesheet" href="styles.css?v=32a582f8">
-    <link rel="stylesheet" href="preview.css?v=253b795f">
+    <link rel="stylesheet" href="preview.css?v=e4829a55">
 </head>
 
 <body>
@@ -40,7 +40,7 @@
                 </span>
                 <span class="brand-text">
                     <span class="brand-name">Session Sniffer</span>
-                    <span class="version-pill" data-release-version>v1.5.1</span>
+                    <span class="version-pill" data-release-version>v1.5.3</span>
                 </span>
             </a>
 
@@ -647,7 +647,7 @@
                         <div class="ss-brand-col">
                             <div class="ss-brand-row">
                                 <span class="ss-app-title">Session Sniffer</span>
-                                <span class="ss-version-badge" data-app-version>v1.5.1 - 2026/11/23 (18:44)</span>
+                                <span class="ss-version-badge" data-app-version>v1.5.3 - 2026/12/04 (21:41)</span>
                             </div>
                             <div class="ss-app-subtitle" id="ss-app-subtitle">The best <span class="ss-subtitle-hi">FREE</span> and <span class="ss-subtitle-hi">Open-Source</span> packet sniffer</div>
                         </div>
@@ -703,6 +703,18 @@
                                     <button type="button" class="ss-search-combo-option" role="option" aria-selected="false" data-search-col="asn" data-i18n-app="ASN">ASN</button>
                                 </div>
                             </div>
+                            <button
+                                type="button"
+                                id="ss-filter-btn"
+                                class="ss-filter-btn"
+                                aria-pressed="false"
+                                aria-expanded="false"
+                                aria-controls="ss-filter-sidebar"
+                                title="Show or hide the player filters sidebar"
+                            >
+                                <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-sliders-horizontal"></use></svg>
+                                <span id="ss-filter-btn-label" data-i18n-app="Filters">Filters</span>
+                            </button>
                         </div>
 
                         <div class="ss-metrics-col">
@@ -740,8 +752,291 @@
                         </div>
                     </div>
 
-                    <!-- Workspace Body: Connected + Splitter + Disconnected SessionTableSections (1:1 with _session_table_section.py) -->
+                    <!-- Workspace Body: Collapsible Filter Sidebar + Connected/Disconnected SessionTableSections (1:1 with MainWindow) -->
                     <div class="ss-workspace">
+                        <!-- Amazon-style Collapsible Filter Sidebar -->
+                        <aside class="ss-filter-sidebar" id="ss-filter-sidebar" aria-label="Player filters" hidden>
+                            <div class="ss-filter-sidebar-header">
+                                <div class="ss-filter-sidebar-title-wrap">
+                                    <svg class="icon icon-xs ss-filter-sidebar-icon" aria-hidden="true"><use href="#icon-sliders-horizontal"></use></svg>
+                                    <span class="ss-filter-sidebar-title" data-i18n-app="Filters">Filters</span>
+                                    <span class="ss-filter-count-badge" id="ss-filter-count-badge" hidden>0</span>
+                                </div>
+                                <div class="ss-filter-sidebar-actions">
+                                    <button type="button" class="ss-filter-hdr-btn" id="ss-filter-reset-btn" disabled>
+                                        <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-rotate-ccw"></use></svg>
+                                        <span data-i18n-app="Reset">Reset</span>
+                                    </button>
+                                    <button type="button" class="ss-filter-hdr-icon-btn" id="ss-filter-close-btn" aria-label="Close filters sidebar">
+                                        <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-x"></use></svg>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="ss-filter-sidebar-scroll" id="ss-filter-sidebar-scroll">
+                                <!-- Scope -->
+                                <div class="ss-filter-acc is-open" data-filter-acc="scope">
+                                    <button type="button" class="ss-filter-acc-hdr" aria-expanded="true">
+                                        <svg class="icon icon-xs ss-filter-acc-chevron" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
+                                        <span class="ss-filter-acc-title" data-i18n-app="Scope">Scope</span>
+                                        <span class="ss-filter-acc-dot" hidden>*</span>
+                                    </button>
+                                    <div class="ss-filter-acc-body">
+                                        <label class="ss-filter-lbl" data-i18n-app="Table">Table</label>
+                                        <div class="ss-filter-seg" data-filter-seg="tableScope">
+                                            <button type="button" class="ss-filter-seg-btn is-selected" data-val="all" data-i18n-app="All Tables">All Tables</button>
+                                            <button type="button" class="ss-filter-seg-btn" data-val="connected" data-i18n-app="Connected">Connected</button>
+                                            <button type="button" class="ss-filter-seg-btn" data-val="disconnected" data-i18n-app="Disconnected">Disconnected</button>
+                                        </div>
+                                        <label class="ss-filter-lbl" for="ss-filter-session-select" data-i18n-app="Session">Session</label>
+                                        <select id="ss-filter-session-select" class="ss-filter-select"></select>
+                                    </div>
+                                </div>
+
+                                <!-- Status & Flags -->
+                                <div class="ss-filter-acc is-open" data-filter-acc="status">
+                                    <button type="button" class="ss-filter-acc-hdr" aria-expanded="true">
+                                        <svg class="icon icon-xs ss-filter-acc-chevron" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
+                                        <span class="ss-filter-acc-title" data-i18n-app="Status & Flags">Status &amp; Flags</span>
+                                        <span class="ss-filter-acc-dot" hidden>*</span>
+                                    </button>
+                                    <div class="ss-filter-acc-body">
+                                        <div class="ss-filter-flag-row">
+                                            <span class="ss-filter-lbl" data-i18n-app="VPN">VPN</span>
+                                            <div class="ss-filter-seg" data-filter-tristate="vpn">
+                                                <button type="button" class="ss-filter-seg-btn is-selected" data-val="any" data-i18n-app="Any">Any</button>
+                                                <button type="button" class="ss-filter-seg-btn" data-val="yes" data-i18n-app="Yes">Yes</button>
+                                                <button type="button" class="ss-filter-seg-btn" data-val="no" data-i18n-app="No">No</button>
+                                            </div>
+                                        </div>
+                                        <div class="ss-filter-flag-row">
+                                            <span class="ss-filter-lbl" data-i18n-app="Mobile">Mobile</span>
+                                            <div class="ss-filter-seg" data-filter-tristate="mobile">
+                                                <button type="button" class="ss-filter-seg-btn is-selected" data-val="any" data-i18n-app="Any">Any</button>
+                                                <button type="button" class="ss-filter-seg-btn" data-val="yes" data-i18n-app="Yes">Yes</button>
+                                                <button type="button" class="ss-filter-seg-btn" data-val="no" data-i18n-app="No">No</button>
+                                            </div>
+                                        </div>
+                                        <div class="ss-filter-flag-row">
+                                            <span class="ss-filter-lbl" data-i18n-app="Hosting">Hosting</span>
+                                            <div class="ss-filter-seg" data-filter-tristate="hosting">
+                                                <button type="button" class="ss-filter-seg-btn is-selected" data-val="any" data-i18n-app="Any">Any</button>
+                                                <button type="button" class="ss-filter-seg-btn" data-val="yes" data-i18n-app="Yes">Yes</button>
+                                                <button type="button" class="ss-filter-seg-btn" data-val="no" data-i18n-app="No">No</button>
+                                            </div>
+                                        </div>
+                                        <div class="ss-filter-flag-row">
+                                            <span class="ss-filter-lbl" data-i18n-app="Pinging">Pinging</span>
+                                            <div class="ss-filter-seg" data-filter-tristate="pinging">
+                                                <button type="button" class="ss-filter-seg-btn is-selected" data-val="any" data-i18n-app="Any">Any</button>
+                                                <button type="button" class="ss-filter-seg-btn" data-val="yes" data-i18n-app="Yes">Yes</button>
+                                                <button type="button" class="ss-filter-seg-btn" data-val="no" data-i18n-app="No">No</button>
+                                            </div>
+                                        </div>
+                                        <div class="ss-filter-flag-row">
+                                            <span class="ss-filter-lbl" data-i18n-app="Has Username">Has Username</span>
+                                            <div class="ss-filter-seg" data-filter-tristate="hasUsername">
+                                                <button type="button" class="ss-filter-seg-btn is-selected" data-val="any" data-i18n-app="Any">Any</button>
+                                                <button type="button" class="ss-filter-seg-btn" data-val="yes" data-i18n-app="Yes">Yes</button>
+                                                <button type="button" class="ss-filter-seg-btn" data-val="no" data-i18n-app="No">No</button>
+                                            </div>
+                                        </div>
+                                        <div class="ss-filter-flag-row">
+                                            <span class="ss-filter-lbl" data-i18n-app="UserIP">UserIP</span>
+                                            <div class="ss-filter-seg" data-filter-tristate="isUserip">
+                                                <button type="button" class="ss-filter-seg-btn is-selected" data-val="any" data-i18n-app="Any">Any</button>
+                                                <button type="button" class="ss-filter-seg-btn" data-val="yes" data-i18n-app="Yes">Yes</button>
+                                                <button type="button" class="ss-filter-seg-btn" data-val="no" data-i18n-app="No">No</button>
+                                            </div>
+                                        </div>
+                                        <div class="ss-filter-flag-row">
+                                            <span class="ss-filter-lbl" data-i18n-app="Third-Party Server">Third-Party Server</span>
+                                            <div class="ss-filter-seg" data-filter-tristate="isServer">
+                                                <button type="button" class="ss-filter-seg-btn is-selected" data-val="any" data-i18n-app="Any">Any</button>
+                                                <button type="button" class="ss-filter-seg-btn" data-val="yes" data-i18n-app="Yes">Yes</button>
+                                                <button type="button" class="ss-filter-seg-btn" data-val="no" data-i18n-app="No">No</button>
+                                            </div>
+                                        </div>
+                                        <div class="ss-filter-flag-row" id="ss-filter-gta5-relay-row">
+                                            <span class="ss-filter-lbl" data-i18n-app="GTA5 Relay">GTA5 Relay</span>
+                                            <div class="ss-filter-seg" data-filter-tristate="isGta5Relay">
+                                                <button type="button" class="ss-filter-seg-btn is-selected" data-val="any" data-i18n-app="Any">Any</button>
+                                                <button type="button" class="ss-filter-seg-btn" data-val="yes" data-i18n-app="Yes">Yes</button>
+                                                <button type="button" class="ss-filter-seg-btn" data-val="no" data-i18n-app="No">No</button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Time & Duration -->
+                                <div class="ss-filter-acc is-open" data-filter-acc="time">
+                                    <button type="button" class="ss-filter-acc-hdr" aria-expanded="true">
+                                        <svg class="icon icon-xs ss-filter-acc-chevron" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
+                                        <span class="ss-filter-acc-title" data-i18n-app="Time & Duration">Time &amp; Duration</span>
+                                        <span class="ss-filter-acc-dot" hidden>*</span>
+                                    </button>
+                                    <div class="ss-filter-acc-body">
+                                        <div class="ss-filter-range-block" data-filter-range="sessionTime">
+                                            <span class="ss-filter-lbl" data-i18n-app="Session Time">Session Time</span>
+                                            <div class="ss-filter-range-row">
+                                                <input type="number" min="0" step="any" class="ss-filter-num-input" data-range-bound="min" placeholder="Min">
+                                                <span class="ss-filter-range-sep">-</span>
+                                                <input type="number" min="0" step="any" class="ss-filter-num-input" data-range-bound="max" placeholder="Max">
+                                                <select class="ss-filter-unit-select" aria-label="Unit">
+                                                    <option value="s" selected>s</option>
+                                                    <option value="m">m</option>
+                                                    <option value="h">h</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <div class="ss-filter-range-block" data-filter-range="totalSessionTime">
+                                            <span class="ss-filter-lbl" data-i18n-app="T. Session Time">T. Session Time</span>
+                                            <div class="ss-filter-range-row">
+                                                <input type="number" min="0" step="any" class="ss-filter-num-input" data-range-bound="min" placeholder="Min">
+                                                <span class="ss-filter-range-sep">-</span>
+                                                <input type="number" min="0" step="any" class="ss-filter-num-input" data-range-bound="max" placeholder="Max">
+                                                <select class="ss-filter-unit-select" aria-label="Unit">
+                                                    <option value="s" selected>s</option>
+                                                    <option value="m">m</option>
+                                                    <option value="h">h</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <div class="ss-filter-range-block" data-filter-range="lastSeenAgo">
+                                            <span class="ss-filter-lbl" data-i18n-app="Last Seen (ago)">Last Seen (ago)</span>
+                                            <div class="ss-filter-range-row">
+                                                <input type="number" min="0" step="any" class="ss-filter-num-input" data-range-bound="min" placeholder="Min">
+                                                <span class="ss-filter-range-sep">-</span>
+                                                <input type="number" min="0" step="any" class="ss-filter-num-input" data-range-bound="max" placeholder="Max">
+                                                <select class="ss-filter-unit-select" aria-label="Unit">
+                                                    <option value="s" selected>s</option>
+                                                    <option value="m">m</option>
+                                                    <option value="h">h</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <div class="ss-filter-range-block" data-filter-range="firstSeenAgo">
+                                            <span class="ss-filter-lbl" data-i18n-app="First Seen (ago)">First Seen (ago)</span>
+                                            <div class="ss-filter-range-row">
+                                                <input type="number" min="0" step="any" class="ss-filter-num-input" data-range-bound="min" placeholder="Min">
+                                                <span class="ss-filter-range-sep">-</span>
+                                                <input type="number" min="0" step="any" class="ss-filter-num-input" data-range-bound="max" placeholder="Max">
+                                                <select class="ss-filter-unit-select" aria-label="Unit">
+                                                    <option value="s" selected>s</option>
+                                                    <option value="m">m</option>
+                                                    <option value="h">h</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Location -->
+                                <div class="ss-filter-acc is-open" data-filter-acc="location">
+                                    <button type="button" class="ss-filter-acc-hdr" aria-expanded="true">
+                                        <svg class="icon icon-xs ss-filter-acc-chevron" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
+                                        <span class="ss-filter-acc-title" data-i18n-app="Location">Location</span>
+                                        <span class="ss-filter-acc-dot" hidden>*</span>
+                                    </button>
+                                    <div class="ss-filter-acc-body">
+                                        <span class="ss-filter-lbl" data-i18n-app="Countries">Countries</span>
+                                        <div class="ss-filter-seg" data-filter-seg="countriesMode">
+                                            <button type="button" class="ss-filter-seg-btn is-selected" data-val="include" data-i18n-app="Include">Include</button>
+                                            <button type="button" class="ss-filter-seg-btn" data-val="exclude" data-i18n-app="Exclude">Exclude</button>
+                                        </div>
+                                        <input type="search" id="ss-filter-country-search" class="ss-filter-text-input" placeholder="Search countries…">
+                                        <div id="ss-filter-country-list" class="ss-filter-country-list"></div>
+                                        <div id="ss-filter-country-empty" class="ss-filter-empty-hint" data-i18n-app="No countries detected yet" hidden>No countries detected yet</div>
+                                        <label class="ss-filter-lbl" for="ss-filter-region-input" data-i18n-app="Region / City">Region / City</label>
+                                        <input type="search" id="ss-filter-region-input" class="ss-filter-text-input" placeholder="e.g. California, Paris…">
+                                    </div>
+                                </div>
+
+                                <!-- Traffic & Ports -->
+                                <div class="ss-filter-acc" data-filter-acc="traffic">
+                                    <button type="button" class="ss-filter-acc-hdr" aria-expanded="false">
+                                        <svg class="icon icon-xs ss-filter-acc-chevron" aria-hidden="true"><use href="#icon-chevron-right"></use></svg>
+                                        <span class="ss-filter-acc-title" data-i18n-app="Traffic & Ports">Traffic &amp; Ports</span>
+                                        <span class="ss-filter-acc-dot" hidden>*</span>
+                                    </button>
+                                    <div class="ss-filter-acc-body" hidden>
+                                        <div class="ss-filter-range-block" data-filter-range="rejoins">
+                                            <span class="ss-filter-lbl" data-i18n-app="Rejoins">Rejoins</span>
+                                            <div class="ss-filter-range-row">
+                                                <input type="number" min="0" step="1" class="ss-filter-num-input" data-range-bound="min" placeholder="Min">
+                                                <span class="ss-filter-range-sep">-</span>
+                                                <input type="number" min="0" step="1" class="ss-filter-num-input" data-range-bound="max" placeholder="Max">
+                                            </div>
+                                        </div>
+                                        <div class="ss-filter-range-block" data-filter-range="packets">
+                                            <span class="ss-filter-lbl" data-i18n-app="Packets">Packets</span>
+                                            <div class="ss-filter-range-row">
+                                                <input type="number" min="0" step="1" class="ss-filter-num-input" data-range-bound="min" placeholder="Min">
+                                                <span class="ss-filter-range-sep">-</span>
+                                                <input type="number" min="0" step="1" class="ss-filter-num-input" data-range-bound="max" placeholder="Max">
+                                            </div>
+                                        </div>
+                                        <div class="ss-filter-range-block" data-filter-range="pps">
+                                            <span class="ss-filter-lbl" data-i18n-app="PPS">PPS</span>
+                                            <div class="ss-filter-range-row">
+                                                <input type="number" min="0" step="1" class="ss-filter-num-input" data-range-bound="min" placeholder="Min">
+                                                <span class="ss-filter-range-sep">-</span>
+                                                <input type="number" min="0" step="1" class="ss-filter-num-input" data-range-bound="max" placeholder="Max">
+                                            </div>
+                                        </div>
+                                        <div class="ss-filter-range-block" data-filter-range="bandwidth">
+                                            <span class="ss-filter-lbl" data-i18n-app="Bandwidth">Bandwidth</span>
+                                            <div class="ss-filter-range-row">
+                                                <input type="number" min="0" step="any" class="ss-filter-num-input" data-range-bound="min" placeholder="Min">
+                                                <span class="ss-filter-range-sep">-</span>
+                                                <input type="number" min="0" step="any" class="ss-filter-num-input" data-range-bound="max" placeholder="Max">
+                                                <select class="ss-filter-unit-select" aria-label="Unit">
+                                                    <option value="B">B</option>
+                                                    <option value="KB" selected>KB</option>
+                                                    <option value="MB">MB</option>
+                                                    <option value="GB">GB</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <div class="ss-filter-range-block" data-filter-range="bps">
+                                            <span class="ss-filter-lbl" data-i18n-app="BPS">BPS</span>
+                                            <div class="ss-filter-range-row">
+                                                <input type="number" min="0" step="any" class="ss-filter-num-input" data-range-bound="min" placeholder="Min">
+                                                <span class="ss-filter-range-sep">-</span>
+                                                <input type="number" min="0" step="any" class="ss-filter-num-input" data-range-bound="max" placeholder="Max">
+                                                <select class="ss-filter-unit-select" aria-label="Unit">
+                                                    <option value="B/s">B/s</option>
+                                                    <option value="KB/s" selected>KB/s</option>
+                                                    <option value="MB/s">MB/s</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <label class="ss-filter-lbl" for="ss-filter-ports-input" data-i18n-app="Ports">Ports</label>
+                                        <input type="search" id="ss-filter-ports-input" class="ss-filter-text-input" placeholder="e.g. 6672, 61455">
+                                    </div>
+                                </div>
+
+                                <!-- Network -->
+                                <div class="ss-filter-acc" data-filter-acc="network">
+                                    <button type="button" class="ss-filter-acc-hdr" aria-expanded="false">
+                                        <svg class="icon icon-xs ss-filter-acc-chevron" aria-hidden="true"><use href="#icon-chevron-right"></use></svg>
+                                        <span class="ss-filter-acc-title" data-i18n-app="Network">Network</span>
+                                        <span class="ss-filter-acc-dot" hidden>*</span>
+                                    </button>
+                                    <div class="ss-filter-acc-body" hidden>
+                                        <label class="ss-filter-lbl" for="ss-filter-isp-input" data-i18n-app="ASN / ISP">ASN / ISP</label>
+                                        <input type="search" id="ss-filter-isp-input" class="ss-filter-text-input" placeholder="e.g. Comcast, Mullvad, AS15169…">
+                                    </div>
+                                </div>
+                            </div>
+                        </aside>
+
+                        <div class="ss-workspace-main" id="ss-workspace-main">
+                            <!-- Active Filter Chips Bar -->
+                            <div class="ss-active-filter-bar" id="ss-active-filter-bar" hidden>
+                                <span class="ss-active-filter-prefix" data-i18n-app="Active Filters:">Active Filters:</span>
+                                <div class="ss-active-filter-chips" id="ss-active-filter-chips"></div>
+                                <button type="button" class="ss-active-filter-clear" id="ss-active-filter-clear" data-i18n-app="Clear All">Clear All</button>
+                            </div>
                         <!-- Connected Players Section -->
                         <div class="ss-section ss-section--connected" id="ss-connected-section">
                             <div class="ss-section-bar ss-section-bar--connected">
@@ -918,6 +1213,7 @@
                         <button type="button" class="ss-expand-btn ss-expand-btn--disconnected" id="ss-disconnected-expand" hidden>
                             Show Disconnected Players (4)
                         </button>
+                        </div>
                     </div>
 
                     <!-- 1:1 SessionStatusBar (exact pill structure & tones from _status_bar.py & status_bar_renderer.py) -->
@@ -1070,9 +1366,9 @@
         <p class="ss-tooltip-body" id="ss-tooltip-body"></p>
     </div>
 
-    <script src="assets/app-data.generated.js?v=57914a05" defer></script>
+    <script src="assets/app-data.generated.js?v=9d0c8411" defer></script>
     <script src="core.js?v=8e71352b" defer></script>
-    <script src="preview.js?v=7f015ec0" defer></script>
+    <script src="preview.js?v=1247664c" defer></script>
 </body>
 
 </html>

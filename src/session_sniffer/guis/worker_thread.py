@@ -2,25 +2,32 @@
 
 import logging
 from collections.abc import Sequence
-from typing import override
+from datetime import datetime
+from typing import TYPE_CHECKING, override
 
 from PySide6.QtCore import Signal
 
 from session_sniffer.background.events import gui_closed__event
+from session_sniffer.constants.standard import LOCAL_TZ
 from session_sniffer.guis._crashing_qthread import CrashingQThread
 from session_sniffer.guis.table_model import sort_table_rows
 from session_sniffer.player.registry import PlayersRegistry, SessionTracker
+from session_sniffer.rendering_core.player_filter import PlayerFilterCriteria, matches_player_filter
 from session_sniffer.rendering_core.types import (
     CellColor,
     GUIRenderingSnapshot,
     GUIRenderingState,
     GUIUpdatePayload,
     PaginationState,
+    PlayerFilterState,
     SearchState,
     SessionFilterState,
     SortState,
     TableMergeState,
 )
+
+if TYPE_CHECKING:
+    from session_sniffer.models.player import Player
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +61,74 @@ def _search_filter[T: Sequence[str], C: Sequence[CellColor]](
             return matched
         return [entry for entry in rows if lowered in '\x00'.join(entry[0]).lower()]
     return [entry for entry in rows if column < len(entry[0]) and lowered in entry[0][column].lower()]
+
+
+def _apply_player_filters[T: Sequence[str], C: Sequence[CellColor]](
+    source_connected: list[tuple[T, C]],
+    source_disconnected: list[tuple[T, C]],
+    *,
+    criteria: PlayerFilterCriteria,
+    snapshot: GUIRenderingSnapshot,
+    selected_session: int,
+) -> tuple[list[tuple[T, C]], list[tuple[T, C]]]:
+    """Filter connected and disconnected rows using active `PlayerFilterCriteria`."""
+    if not criteria.is_active():
+        return source_connected, source_disconnected
+
+    current_session_id = SessionTracker.get_current_session_id()
+    is_merged = snapshot.status.is_merged
+    is_past_session = 0 < selected_session < current_session_id
+    if is_past_session:
+        if criteria.table_scope == 'connected':
+            return [], []
+    elif not is_merged:
+        if criteria.table_scope == 'connected':
+            source_disconnected = []
+        elif criteria.table_scope == 'disconnected':
+            source_connected = []
+
+    players_map: dict[str, Player] = {player.ip: player for player in SessionTracker.get_all_snapshot_players()}
+    players_map.update(PlayersRegistry.get_players_map())
+    if is_past_session:
+        players_map.update({player.ip: player for player in SessionTracker.get_session_snapshots(selected_session)})
+
+    try:
+        connected_ip_col = snapshot.column_config.connected_column_names.index('IP Address')
+    except ValueError:
+        connected_ip_col = _COLUMN_NOT_FOUND
+    try:
+        disconnected_ip_col = snapshot.column_config.disconnected_column_names.index('IP Address')
+    except ValueError:
+        disconnected_ip_col = _COLUMN_NOT_FOUND
+
+    now = datetime.now(tz=LOCAL_TZ)
+
+    filtered_connected = source_connected
+    if source_connected and connected_ip_col != _COLUMN_NOT_FOUND:
+        filtered_connected = []
+        for entry in source_connected:
+            player = players_map.get(entry[0][connected_ip_col])
+            if player is None:
+                continue
+            is_player_disconnected = player.left_event.is_set() if is_merged else False
+            if is_merged:
+                if criteria.table_scope == 'connected' and is_player_disconnected:
+                    continue
+                if criteria.table_scope == 'disconnected' and not is_player_disconnected:
+                    continue
+            if matches_player_filter(player, criteria, now=now, is_disconnected=is_player_disconnected):
+                filtered_connected.append(entry)
+
+    filtered_disconnected = source_disconnected
+    if source_disconnected and disconnected_ip_col != _COLUMN_NOT_FOUND:
+        filtered_disconnected = [
+            entry
+            for entry in source_disconnected
+            if (player := players_map.get(entry[0][disconnected_ip_col])) is not None
+            and matches_player_filter(player, criteria, now=now, is_disconnected=True)
+        ]
+
+    return filtered_connected, filtered_disconnected
 
 
 def _paginate[T](
@@ -99,6 +174,7 @@ class GUIWorkerThread(CrashingQThread):
         last_seen_version = 0
         last_snapshot: GUIRenderingSnapshot | None = None
         last_search_version: int = -1
+        last_player_filter_version: int = -1
         last_pagination_version: int = -1
         last_sort_version: int = -1
         last_session_filter_version: int = -1
@@ -124,6 +200,7 @@ class GUIWorkerThread(CrashingQThread):
                 return
 
             search_text, search_column_name, search_version = SearchState.get()
+            filter_criteria, player_filter_version = PlayerFilterState.get()
             connected_rows_per_page, connected_page, disconnected_rows_per_page, disconnected_page, pagination_version = PaginationState.get()
             connected_sort_col, connected_sort_order, disconnected_sort_col, disconnected_sort_order, sort_version = SortState.get()
             selected_session, session_filter_version = SessionFilterState.get()
@@ -137,6 +214,7 @@ class GUIWorkerThread(CrashingQThread):
             needs_filter_and_sort = (
                 snapshot is not None
                 or search_version != last_search_version
+                or player_filter_version != last_player_filter_version
                 or sort_version != last_sort_version
                 or session_filter_version != last_session_filter_version
                 or table_merge_version != last_table_merge_version
@@ -153,6 +231,7 @@ class GUIWorkerThread(CrashingQThread):
                 continue
 
             last_search_version = search_version
+            last_player_filter_version = player_filter_version
             last_pagination_version = pagination_version
             last_sort_version = sort_version
             last_session_filter_version = session_filter_version
@@ -198,6 +277,14 @@ class GUIWorkerThread(CrashingQThread):
                 else:
                     source_connected = cached_connected_zipped
                     source_disconnected = cached_disconnected_zipped
+
+                source_connected, source_disconnected = _apply_player_filters(
+                    source_connected,
+                    source_disconnected,
+                    criteria=filter_criteria,
+                    snapshot=last_snapshot,
+                    selected_session=selected_session,
+                )
 
                 # Apply search filter (before sorting and pagination so counts and pages stay accurate)
                 if search_text:

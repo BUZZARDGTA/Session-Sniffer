@@ -13,6 +13,7 @@ from session_sniffer.background.events import gui_closed__event
 from session_sniffer.capture.process import GTA5_PROCESS_NAMES
 from session_sniffer.networking.interface import INTERFACE_TYPE_BRIDGED, INTERFACE_TYPE_SHARING
 from session_sniffer.rendering_core.events import wake_rendering_core
+from session_sniffer.rendering_core.player_filter import PlayerFilterCriteria
 from session_sniffer.settings import Settings
 
 if TYPE_CHECKING:
@@ -171,6 +172,47 @@ class SessionFilterState:
         with cls._lock:
             cls._version += 1
         GUIRenderingState.wake()
+
+
+class PlayerFilterState:
+    """Thread-safe faceted player filter criteria shared between the GUI and the worker thread."""
+
+    _lock: ClassVar[Lock] = Lock()
+    _criteria: ClassVar[PlayerFilterCriteria] = PlayerFilterCriteria()
+    _version: ClassVar[int] = 0
+
+    @classmethod
+    def set_criteria(cls, criteria: PlayerFilterCriteria) -> None:
+        """Update active player filter criteria, then bump the version and wake renderer."""
+        with cls._lock:
+            if cls._criteria == criteria:
+                return
+            cls._criteria = criteria
+            cls._version += 1
+        GUIRenderingState.wake()
+
+    @classmethod
+    def reset(cls) -> None:
+        """Reset all player filter criteria to defaults."""
+        cls.set_criteria(PlayerFilterCriteria())
+
+    @classmethod
+    def get(cls) -> tuple[PlayerFilterCriteria, int]:
+        """Return `(criteria, version)`."""
+        with cls._lock:
+            return cls._criteria, cls._version
+
+    @classmethod
+    def get_criteria(cls) -> PlayerFilterCriteria:
+        """Return the active `PlayerFilterCriteria` snapshot."""
+        with cls._lock:
+            return cls._criteria
+
+    @classmethod
+    def is_active(cls) -> bool:
+        """Return `True` when any faceted player filter criterion is active."""
+        with cls._lock:
+            return cls._criteria.is_active()
 
 
 class TableMergeState:

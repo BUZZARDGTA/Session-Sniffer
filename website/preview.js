@@ -690,9 +690,48 @@
     var MIN_SECTION_HEIGHT_PX = 110;
     var DEFAULT_SPLITTER_RATIO = 0.57;
 
+    var DURATION_UNIT_SECONDS = { s: 1, m: 60, h: 3600 };
+    var BANDWIDTH_UNIT_BYTES = { B: 1, KB: 1024, MB: 1048576, GB: 1073741824 };
+    var RATE_UNIT_BYTES = { 'B/s': 1, 'KB/s': 1024, 'MB/s': 1048576 };
+
+    function createDefaultFilters() {
+        return {
+            tableScope: 'all',
+            sessionFilter: 'all',
+            tristates: {
+                vpn: 'any',
+                mobile: 'any',
+                hosting: 'any',
+                pinging: 'any',
+                hasUsername: 'any',
+                isUserip: 'any',
+                isServer: 'any',
+                isGta5Relay: 'any',
+            },
+            ranges: {
+                sessionTime: { min: '', max: '', unit: 's' },
+                totalSessionTime: { min: '', max: '', unit: 's' },
+                lastSeenAgo: { min: '', max: '', unit: 's' },
+                firstSeenAgo: { min: '', max: '', unit: 's' },
+                rejoins: { min: '', max: '' },
+                packets: { min: '', max: '' },
+                pps: { min: '', max: '' },
+                bandwidth: { min: '', max: '', unit: 'KB' },
+                bps: { min: '', max: '', unit: 'KB/s' },
+            },
+            countriesMode: 'include',
+            countries: [],
+            countrySearch: '',
+            regionQuery: '',
+            portsQuery: '',
+            ispQuery: '',
+        };
+    }
+
     var simState = {
         presetKey: 'gta5',
         merged: false,
+        filterSidebarOpen: false,
         connectedExpanded: true,
         disconnectedExpanded: true,
         splitterRatio: DEFAULT_SPLITTER_RATIO,
@@ -702,6 +741,7 @@
         totalPackets: 184920,
         searchQuery: '',
         searchColumn: 'all',
+        filters: createDefaultFilters(),
         connectedRowLimit: 0,
         disconnectedRowLimit: 0,
         connectedPage: 1,
@@ -775,6 +815,10 @@
         if (processLabel) {
             processLabel.textContent = tApp('{game} Process', { game: simState.presetKey === 'rdr2' ? 'RDR2' : 'GTA5' });
         }
+        var gta5RelayRow = document.getElementById('ss-filter-gta5-relay-row');
+        if (gta5RelayRow) {
+            gta5RelayRow.hidden = simState.presetKey !== 'gta5';
+        }
     }
 
     function loadPreset(presetKey) {
@@ -786,11 +830,15 @@
         simState.presetKey = presetKey;
         simState.connected = cloneRows(preset.connected);
         simState.disconnected = cloneRows(preset.disconnected);
+        simState.filters = createDefaultFilters();
         simState.connectedPage = 1;
         simState.disconnectedPage = 1;
         simState.selectedId = null;
 
         syncPresetMenusAndStatus();
+        syncFilterInputsFromState();
+        rebuildFilterSessions();
+        rebuildFilterCountries();
 
         document.querySelectorAll('[data-preset]').forEach(function markPreset(btn) {
             btn.classList.toggle('is-active', btn.getAttribute('data-preset') === presetKey);
@@ -969,6 +1017,659 @@
             || fields.region.indexOf(q) !== -1
             || fields.isp.indexOf(q) !== -1
         );
+    }
+
+    function parseOptionalNonNegNumber(raw) {
+        var text = String(raw == null ? '' : raw).trim().replace(',', '.');
+        if (!text) {
+            return null;
+        }
+        var parsed = Number(text);
+        if (!Number.isFinite(parsed) || parsed < 0) {
+            return null;
+        }
+        return parsed;
+    }
+
+    function isRangeActive(rangeObj) {
+        return parseOptionalNonNegNumber(rangeObj.min) !== null || parseOptionalNonNegNumber(rangeObj.max) !== null;
+    }
+
+    function matchTriState(mode, actualFlag) {
+        if (mode === 'yes') {
+            return Boolean(actualFlag);
+        }
+        if (mode === 'no') {
+            return !actualFlag;
+        }
+        return true;
+    }
+
+    function matchesNumericRange(actualValue, rangeObj, unitMap) {
+        var scale = unitMap ? (unitMap[rangeObj.unit] || 1) : 1;
+        var minVal = parseOptionalNonNegNumber(rangeObj.min);
+        var maxVal = parseOptionalNonNegNumber(rangeObj.max);
+        if (minVal !== null && actualValue < (minVal * scale)) {
+            return false;
+        }
+        if (maxVal !== null && actualValue > (maxVal * scale)) {
+            return false;
+        }
+        return true;
+    }
+
+    function parsePortsFilterQuery(rawText) {
+        var exactPorts = [];
+        var portRanges = [];
+        String(rawText || '').split(',').forEach(function parseToken(rawPart) {
+            var token = rawPart.trim();
+            if (!token) {
+                return;
+            }
+            if (token.indexOf('-') !== -1) {
+                var bounds = token.split('-', 2);
+                var lo = Number(bounds[0].trim());
+                var hi = Number(bounds[1].trim());
+                if (Number.isInteger(lo) && Number.isInteger(hi) && lo >= 0 && hi >= 0) {
+                    portRanges.push([Math.min(lo, hi), Math.max(lo, hi)]);
+                }
+            } else {
+                var port = Number(token);
+                if (Number.isInteger(port) && port >= 0) {
+                    exactPorts.push(port);
+                }
+            }
+        });
+        return { exactPorts: exactPorts, portRanges: portRanges };
+    }
+
+    function extractPlayerPorts(player) {
+        return String(player.ports || '')
+            .split(',')
+            .map(function parsePort(part) { return Number(part.trim()); })
+            .filter(function validPort(num) { return Number.isInteger(num) && num >= 0; });
+    }
+
+    function matchesFilters(player, isDisconnected) {
+        var f = simState.filters;
+        if (f.tableScope === 'connected' && isDisconnected) {
+            return false;
+        }
+        if (f.tableScope === 'disconnected' && !isDisconnected) {
+            return false;
+        }
+
+        if (f.sessionFilter !== 'all') {
+            var currentId = getCurrentSessionId();
+            var playerSessionId = player.sessionId || currentId;
+            if (f.sessionFilter === 'current') {
+                if (player.pastSession || playerSessionId !== currentId) {
+                    return false;
+                }
+            } else if (f.sessionFilter.indexOf('session:') === 0) {
+                var targetSessionId = Number(f.sessionFilter.slice(8));
+                if (playerSessionId !== targetSessionId) {
+                    return false;
+                }
+            }
+        }
+
+        var t = f.tristates;
+        if (!matchTriState(t.vpn, player.vpn)) {
+            return false;
+        }
+        if (!matchTriState(t.mobile, player.mobile)) {
+            return false;
+        }
+        if (!matchTriState(t.hosting, player.hosting)) {
+            return false;
+        }
+        if (!matchTriState(t.pinging, !isDisconnected && player.pinging)) {
+            return false;
+        }
+        if (!matchTriState(t.hasUsername, Boolean(player.username && String(player.username).trim()))) {
+            return false;
+        }
+        if (!matchTriState(t.isUserip, player.source === 'userip')) {
+            return false;
+        }
+        if (!matchTriState(t.isServer, player.isServer)) {
+            return false;
+        }
+        if (simState.presetKey === 'gta5' && !matchTriState(t.isGta5Relay, !isDisconnected && player.isRelay)) {
+            return false;
+        }
+
+        var r = f.ranges;
+        var sessionSec = isDisconnected ? Number(player.sessionSec || 0) : Number(player.rejoinSec || player.sessionSec || 0);
+        var totalSessionSec = isDisconnected
+            ? Number(player.totalSessionSec || player.sessionSec || 0)
+            : Number(player.firstSeenSec || player.rejoinSec || player.totalSessionSec || 0);
+        if (!matchesNumericRange(sessionSec, r.sessionTime, DURATION_UNIT_SECONDS)) {
+            return false;
+        }
+        if (!matchesNumericRange(totalSessionSec, r.totalSessionTime, DURATION_UNIT_SECONDS)) {
+            return false;
+        }
+        if (!matchesNumericRange(isDisconnected ? Number(player.lastSeenSec || 0) : 0, r.lastSeenAgo, DURATION_UNIT_SECONDS)) {
+            return false;
+        }
+        if (!matchesNumericRange(Number(player.firstSeenSec || player.lastSeenSec || 0), r.firstSeenAgo, DURATION_UNIT_SECONDS)) {
+            return false;
+        }
+        if (!matchesNumericRange(Number(player.rejoins || 0), r.rejoins, null)) {
+            return false;
+        }
+        if (!matchesNumericRange(Number(player.packets || 0), r.packets, null)) {
+            return false;
+        }
+        if (!matchesNumericRange(isDisconnected ? 0 : Number(player.pps || 0), r.pps, null)) {
+            return false;
+        }
+        if (!matchesNumericRange(Number(player.bytes || 0), r.bandwidth, BANDWIDTH_UNIT_BYTES)) {
+            return false;
+        }
+        if (!matchesNumericRange(isDisconnected ? 0 : Number(player.bps || 0), r.bps, RATE_UNIT_BYTES)) {
+            return false;
+        }
+
+        if (f.countries.length > 0) {
+            var cc = String(player.countryCode || '').toUpperCase();
+            var hasCountry = cc && f.countries.indexOf(cc) !== -1;
+            if (f.countriesMode === 'exclude' && hasCountry) {
+                return false;
+            }
+            if (f.countriesMode !== 'exclude' && !hasCountry) {
+                return false;
+            }
+        }
+
+        var regionQuery = f.regionQuery.trim().toLowerCase();
+        if (regionQuery) {
+            var locHay = ((player.region || '') + ' ' + (player.city || '')).toLowerCase();
+            if (locHay.indexOf(regionQuery) === -1) {
+                return false;
+            }
+        }
+
+        var portsQuery = f.portsQuery.trim();
+        if (portsQuery) {
+            var parsedPorts = parsePortsFilterQuery(portsQuery);
+            if (parsedPorts.exactPorts.length > 0 || parsedPorts.portRanges.length > 0) {
+                var playerPorts = extractPlayerPorts(player);
+                var matchedPort = playerPorts.some(function checkPort(portNum) {
+                    if (parsedPorts.exactPorts.indexOf(portNum) !== -1) {
+                        return true;
+                    }
+                    return parsedPorts.portRanges.some(function inRange(bounds) {
+                        return portNum >= bounds[0] && portNum <= bounds[1];
+                    });
+                });
+                if (!matchedPort) {
+                    return false;
+                }
+            }
+        }
+
+        var ispQuery = f.ispQuery.trim().toLowerCase();
+        if (ispQuery) {
+            var ispHay = ((player.isp || '') + ' ' + (player.as || '') + ' ' + (player.asn || '')).toLowerCase();
+            if (ispHay.indexOf(ispQuery) === -1) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    function formatRangeChipLabel(labelKey, rangeObj, includeUnit) {
+        var minText = rangeObj.min.trim();
+        var maxText = rangeObj.max.trim();
+        var unitSuffix = includeUnit && rangeObj.unit ? (' ' + rangeObj.unit) : '';
+        var label = tApp(labelKey);
+        if (minText && maxText) {
+            return label + ': ' + minText + '-' + maxText + unitSuffix;
+        }
+        if (minText) {
+            return label + ' >= ' + minText + unitSuffix;
+        }
+        return label + ' <= ' + maxText + unitSuffix;
+    }
+
+    function getActiveFilterDescriptors() {
+        var f = simState.filters;
+        var items = [];
+
+        if (f.tableScope === 'connected') {
+            items.push({ key: 'tableScope', group: 'scope', label: tApp('Connected Only') });
+        } else if (f.tableScope === 'disconnected') {
+            items.push({ key: 'tableScope', group: 'scope', label: tApp('Disconnected Only') });
+        }
+
+        if (f.sessionFilter === 'current') {
+            items.push({
+                key: 'sessionFilter',
+                group: 'scope',
+                label: tApp('Current Session ({label})', { label: tApp('Session #{id}', { id: getCurrentSessionId() }) }),
+            });
+        } else if (f.sessionFilter.indexOf('session:') === 0) {
+            items.push({
+                key: 'sessionFilter',
+                group: 'scope',
+                label: tApp('Past Session ({label})', { label: tApp('Session #{id}', { id: Number(f.sessionFilter.slice(8)) }) }),
+            });
+        }
+
+        [
+            { key: 'vpn', labelKey: 'VPN' },
+            { key: 'mobile', labelKey: 'Mobile' },
+            { key: 'hosting', labelKey: 'Hosting' },
+            { key: 'pinging', labelKey: 'Pinging' },
+            { key: 'hasUsername', labelKey: 'Has Username' },
+            { key: 'isUserip', labelKey: 'UserIP' },
+            { key: 'isServer', labelKey: 'Third-Party Server' },
+            { key: 'isGta5Relay', labelKey: 'GTA5 Relay', gta5Only: true },
+        ].forEach(function collectTri(spec) {
+            if (spec.gta5Only && simState.presetKey !== 'gta5') {
+                return;
+            }
+            var mode = f.tristates[spec.key];
+            if (mode !== 'any') {
+                items.push({
+                    key: 'tristate:' + spec.key,
+                    group: 'status',
+                    label: tApp(spec.labelKey) + ': ' + tApp(mode === 'yes' ? 'Yes' : 'No'),
+                });
+            }
+        });
+
+        [
+            { key: 'sessionTime', group: 'time', labelKey: 'Session Time', unit: true },
+            { key: 'totalSessionTime', group: 'time', labelKey: 'T. Session Time', unit: true },
+            { key: 'lastSeenAgo', group: 'time', labelKey: 'Last Seen (ago)', unit: true },
+            { key: 'firstSeenAgo', group: 'time', labelKey: 'First Seen (ago)', unit: true },
+            { key: 'rejoins', group: 'traffic', labelKey: 'Rejoins', unit: false },
+            { key: 'packets', group: 'traffic', labelKey: 'Packets', unit: false },
+            { key: 'pps', group: 'traffic', labelKey: 'PPS', unit: false },
+            { key: 'bandwidth', group: 'traffic', labelKey: 'Bandwidth', unit: true },
+            { key: 'bps', group: 'traffic', labelKey: 'BPS', unit: true },
+        ].forEach(function collectRange(spec) {
+            var rangeObj = f.ranges[spec.key];
+            if (isRangeActive(rangeObj)) {
+                items.push({
+                    key: 'range:' + spec.key,
+                    group: spec.group,
+                    label: formatRangeChipLabel(spec.labelKey, rangeObj, spec.unit),
+                });
+            }
+        });
+
+        f.countries.forEach(function collectCountry(code) {
+            var display = code;
+            var allRows = simState.connected.concat(simState.disconnected);
+            for (var i = 0; i < allRows.length; i += 1) {
+                if (String(allRows[i].countryCode || '').toUpperCase() === code && allRows[i].country) {
+                    display = allRows[i].country;
+                    break;
+                }
+            }
+            items.push({
+                key: 'country:' + code,
+                group: 'location',
+                label: f.countriesMode === 'exclude' ? tApp('Exclude {label}', { label: display }) : display,
+            });
+        });
+
+        if (f.regionQuery.trim()) {
+            items.push({ key: 'regionQuery', group: 'location', label: tApp('Region / City') + ': ' + f.regionQuery.trim() });
+        }
+        if (f.portsQuery.trim()) {
+            items.push({ key: 'portsQuery', group: 'traffic', label: tApp('Ports') + ': ' + f.portsQuery.trim() });
+        }
+        if (f.ispQuery.trim()) {
+            items.push({ key: 'ispQuery', group: 'network', label: tApp('ASN / ISP') + ': ' + f.ispQuery.trim() });
+        }
+        return items;
+    }
+
+    function getSessionFilterOptions() {
+        var currentId = getCurrentSessionId();
+        var pastIds = [];
+        simState.connected.concat(simState.disconnected).forEach(function collectSessionId(player) {
+            var sid = player.sessionId || currentId;
+            if ((player.pastSession || sid !== currentId) && pastIds.indexOf(sid) === -1) {
+                pastIds.push(sid);
+            }
+        });
+        pastIds.sort(function sortDesc(a, b) { return b - a; });
+
+        var opts = [
+            { value: 'all', label: tApp('All Sessions') },
+            { value: 'current', label: tApp('Current Session ({label})', { label: tApp('Session #{id}', { id: currentId }) }) },
+        ];
+        pastIds.forEach(function pushPast(sid) {
+            opts.push({
+                value: 'session:' + sid,
+                label: tApp('Past Session ({label})', { label: tApp('Session #{id}', { id: sid }) }),
+            });
+        });
+        return opts;
+    }
+
+    function rebuildFilterSessions() {
+        var selectEl = document.getElementById('ss-filter-session-select');
+        if (!selectEl) {
+            return;
+        }
+        var opts = getSessionFilterOptions();
+        selectEl.innerHTML = '';
+        var validValues = [];
+        opts.forEach(function appendOpt(opt) {
+            var optionEl = document.createElement('option');
+            optionEl.value = opt.value;
+            optionEl.textContent = opt.label;
+            selectEl.appendChild(optionEl);
+            validValues.push(opt.value);
+        });
+        if (validValues.indexOf(simState.filters.sessionFilter) === -1) {
+            simState.filters.sessionFilter = 'all';
+        }
+        selectEl.value = simState.filters.sessionFilter;
+    }
+
+    function rebuildFilterCountries() {
+        var listEl = document.getElementById('ss-filter-country-list');
+        var emptyEl = document.getElementById('ss-filter-country-empty');
+        if (!listEl) {
+            return;
+        }
+        var countsByCode = Object.create(null);
+        simState.connected.concat(simState.disconnected).forEach(function countCountry(player) {
+            var code = String(player.countryCode || '').toUpperCase();
+            if (!code) {
+                return;
+            }
+            if (!countsByCode[code]) {
+                countsByCode[code] = { code: code, name: player.country || code, count: 0 };
+            }
+            countsByCode[code].count += 1;
+        });
+
+        var query = simState.filters.countrySearch.trim().toLowerCase();
+        var entries = Object.keys(countsByCode)
+            .map(function getEntry(code) { return countsByCode[code]; })
+            .filter(function matchCountryQuery(entry) {
+                if (!query) {
+                    return true;
+                }
+                return entry.name.toLowerCase().indexOf(query) !== -1 || entry.code.toLowerCase().indexOf(query) !== -1;
+            })
+            .sort(function sortCountries(a, b) {
+                if (b.count !== a.count) {
+                    return b.count - a.count;
+                }
+                return a.name.localeCompare(b.name);
+            });
+
+        listEl.innerHTML = '';
+        entries.forEach(function renderCountryItem(entry) {
+            var row = document.createElement('label');
+            row.className = 'ss-filter-country-item';
+            row.setAttribute('data-country-code', entry.code);
+
+            var checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.checked = simState.filters.countries.indexOf(entry.code) !== -1;
+            checkbox.addEventListener('change', function onCountryCheckChange() {
+                var idx = simState.filters.countries.indexOf(entry.code);
+                if (checkbox.checked && idx === -1) {
+                    simState.filters.countries.push(entry.code);
+                } else if (!checkbox.checked && idx !== -1) {
+                    simState.filters.countries.splice(idx, 1);
+                }
+                onFilterStateEdited();
+            });
+
+            var flag = document.createElement('img');
+            flag.className = 'flag-img';
+            flag.src = 'assets/flags/' + entry.code + '.png';
+            flag.alt = entry.code;
+            flag.width = 16;
+            flag.height = 11;
+
+            var nameSpan = document.createElement('span');
+            nameSpan.className = 'ss-filter-country-name';
+            nameSpan.textContent = entry.name;
+
+            var countSpan = document.createElement('span');
+            countSpan.className = 'ss-filter-country-count';
+            countSpan.textContent = '(' + entry.count + ')';
+
+            row.appendChild(checkbox);
+            row.appendChild(flag);
+            row.appendChild(nameSpan);
+            row.appendChild(countSpan);
+            listEl.appendChild(row);
+        });
+
+        var hasEntries = entries.length > 0;
+        listEl.hidden = !hasEntries;
+        if (emptyEl) {
+            emptyEl.hidden = hasEntries;
+            emptyEl.textContent = tApp('No countries detected yet');
+        }
+    }
+
+    function syncFilterInputsFromState() {
+        var f = simState.filters;
+        document.querySelectorAll('.ss-filter-seg[data-filter-seg="tableScope"] .ss-filter-seg-btn').forEach(function syncScopeBtn(btn) {
+            btn.classList.toggle('is-selected', btn.getAttribute('data-val') === f.tableScope);
+        });
+        document.querySelectorAll('.ss-filter-seg[data-filter-seg="countriesMode"] .ss-filter-seg-btn').forEach(function syncModeBtn(btn) {
+            btn.classList.toggle('is-selected', btn.getAttribute('data-val') === f.countriesMode);
+        });
+        document.querySelectorAll('.ss-filter-seg[data-filter-tristate]').forEach(function syncTriWrap(wrap) {
+            var key = wrap.getAttribute('data-filter-tristate');
+            var activeVal = f.tristates[key] || 'any';
+            wrap.querySelectorAll('.ss-filter-seg-btn').forEach(function syncTriBtn(btn) {
+                btn.classList.toggle('is-selected', btn.getAttribute('data-val') === activeVal);
+            });
+        });
+        document.querySelectorAll('[data-filter-range]').forEach(function syncRangeBlock(block) {
+            var key = block.getAttribute('data-filter-range');
+            var rState = f.ranges[key];
+            if (!rState) {
+                return;
+            }
+            var minInput = block.querySelector('[data-range-bound="min"]');
+            var maxInput = block.querySelector('[data-range-bound="max"]');
+            var unitSelect = block.querySelector('.ss-filter-unit-select');
+            if (minInput && minInput.value !== rState.min) {
+                minInput.value = rState.min;
+            }
+            if (maxInput && maxInput.value !== rState.max) {
+                maxInput.value = rState.max;
+            }
+            if (unitSelect && rState.unit && unitSelect.value !== rState.unit) {
+                unitSelect.value = rState.unit;
+            }
+        });
+        var sessionEl = document.getElementById('ss-filter-session-select');
+        if (sessionEl) {
+            sessionEl.value = f.sessionFilter;
+        }
+        var countrySearchEl = document.getElementById('ss-filter-country-search');
+        if (countrySearchEl && countrySearchEl.value !== f.countrySearch) {
+            countrySearchEl.value = f.countrySearch;
+        }
+        document.querySelectorAll('#ss-filter-country-list input[type="checkbox"]').forEach(function syncCb(cb) {
+            var row = cb.closest('[data-country-code]');
+            var code = row ? row.getAttribute('data-country-code') : '';
+            cb.checked = Boolean(code && f.countries.indexOf(code) !== -1);
+        });
+        var regionEl = document.getElementById('ss-filter-region-input');
+        if (regionEl && regionEl.value !== f.regionQuery) {
+            regionEl.value = f.regionQuery;
+        }
+        var portsEl = document.getElementById('ss-filter-ports-input');
+        if (portsEl && portsEl.value !== f.portsQuery) {
+            portsEl.value = f.portsQuery;
+        }
+        var ispEl = document.getElementById('ss-filter-isp-input');
+        if (ispEl && ispEl.value !== f.ispQuery) {
+            ispEl.value = f.ispQuery;
+        }
+    }
+
+    function syncFilterSidebarUi() {
+        var descriptors = getActiveFilterDescriptors();
+        var activeCount = descriptors.length;
+
+        var filterBtn = document.getElementById('ss-filter-btn');
+        var filterBtnLabel = document.getElementById('ss-filter-btn-label');
+        var sidebar = document.getElementById('ss-filter-sidebar');
+        var countBadge = document.getElementById('ss-filter-count-badge');
+        var resetBtn = document.getElementById('ss-filter-reset-btn');
+
+        if (sidebar) {
+            sidebar.hidden = !simState.filterSidebarOpen;
+        }
+        if (filterBtn) {
+            filterBtn.setAttribute('aria-pressed', simState.filterSidebarOpen ? 'true' : 'false');
+            filterBtn.setAttribute('aria-expanded', simState.filterSidebarOpen ? 'true' : 'false');
+            filterBtn.classList.toggle('is-active', activeCount > 0 || simState.filterSidebarOpen);
+            filterBtn.title = tApp('Show or hide the player filters sidebar');
+        }
+        if (filterBtnLabel) {
+            filterBtnLabel.textContent = activeCount > 0
+                ? tApp('Filters ({count})', { count: activeCount })
+                : tApp('Filters');
+        }
+        if (countBadge) {
+            countBadge.hidden = activeCount === 0;
+            countBadge.textContent = String(activeCount);
+        }
+        if (resetBtn) {
+            resetBtn.disabled = activeCount === 0;
+            resetBtn.title = tApp('Reset all active filters');
+        }
+
+        var activeGroups = Object.create(null);
+        descriptors.forEach(function markGroup(item) { activeGroups[item.group] = true; });
+        document.querySelectorAll('.ss-filter-acc[data-filter-acc]').forEach(function syncAccDot(acc) {
+            var group = acc.getAttribute('data-filter-acc');
+            var dot = acc.querySelector('.ss-filter-acc-dot');
+            if (dot) {
+                dot.hidden = !activeGroups[group];
+            }
+        });
+    }
+
+    function clearFilterByKey(key) {
+        var f = simState.filters;
+        if (key === 'tableScope') {
+            f.tableScope = 'all';
+        } else if (key === 'sessionFilter') {
+            f.sessionFilter = 'all';
+        } else if (key.indexOf('tristate:') === 0) {
+            f.tristates[key.slice(9)] = 'any';
+        } else if (key.indexOf('range:') === 0) {
+            var rKey = key.slice(6);
+            if (f.ranges[rKey]) {
+                f.ranges[rKey].min = '';
+                f.ranges[rKey].max = '';
+            }
+        } else if (key.indexOf('country:') === 0) {
+            var code = key.slice(8);
+            f.countries = f.countries.filter(function keepCode(c) { return c !== code; });
+        } else if (key === 'regionQuery') {
+            f.regionQuery = '';
+        } else if (key === 'portsQuery') {
+            f.portsQuery = '';
+        } else if (key === 'ispQuery') {
+            f.ispQuery = '';
+        }
+        syncFilterInputsFromState();
+        onFilterStateEdited();
+    }
+
+    function resetAllFilters() {
+        simState.filters = createDefaultFilters();
+        syncFilterInputsFromState();
+        rebuildFilterCountries();
+        onFilterStateEdited();
+    }
+
+    function renderActiveFilterChips() {
+        var bar = document.getElementById('ss-active-filter-bar');
+        var container = document.getElementById('ss-active-filter-chips');
+        if (!bar || !container) {
+            return;
+        }
+        var descriptors = getActiveFilterDescriptors();
+        container.innerHTML = '';
+        if (descriptors.length === 0) {
+            bar.hidden = true;
+            return;
+        }
+        descriptors.forEach(function appendChip(item) {
+            var chip = document.createElement('span');
+            chip.className = 'ss-filter-chip';
+
+            var textEl = document.createElement('span');
+            textEl.textContent = item.label;
+            chip.appendChild(textEl);
+
+            var removeBtn = document.createElement('button');
+            removeBtn.type = 'button';
+            removeBtn.className = 'ss-filter-chip-close';
+            removeBtn.setAttribute('aria-label', tApp('Remove filter: {label}', { label: item.label }));
+            removeBtn.title = tApp('Remove filter: {label}', { label: item.label });
+            removeBtn.appendChild(createIconSvg('x', 'icon-xs'));
+            removeBtn.addEventListener('click', function onRemoveChip() {
+                clearFilterByKey(item.key);
+            });
+            chip.appendChild(removeBtn);
+
+            container.appendChild(chip);
+        });
+        bar.hidden = false;
+    }
+
+    function onFilterStateEdited() {
+        simState.connectedPage = 1;
+        simState.disconnectedPage = 1;
+        syncFilterSidebarUi();
+        renderPreviewTables();
+    }
+
+    function syncFilterStaticTranslations() {
+        var closeBtn = document.getElementById('ss-filter-close-btn');
+        if (closeBtn) {
+            var closeLabel = tApp('Close filters sidebar');
+            closeBtn.title = closeLabel;
+            closeBtn.setAttribute('aria-label', closeLabel);
+        }
+        var minText = tApp('Min');
+        var maxText = tApp('Max');
+        document.querySelectorAll('[data-range-bound="min"]').forEach(function setMinPh(el) { el.placeholder = minText; });
+        document.querySelectorAll('[data-range-bound="max"]').forEach(function setMaxPh(el) { el.placeholder = maxText; });
+        var countrySearch = document.getElementById('ss-filter-country-search');
+        if (countrySearch) {
+            countrySearch.placeholder = tApp('Search countries…');
+        }
+        var regionInput = document.getElementById('ss-filter-region-input');
+        if (regionInput) {
+            regionInput.placeholder = tApp('e.g. California, Paris…');
+        }
+        var portsInput = document.getElementById('ss-filter-ports-input');
+        if (portsInput) {
+            portsInput.placeholder = tApp('e.g. 6672, 61455');
+        }
+        var ispInput = document.getElementById('ss-filter-isp-input');
+        if (ispInput) {
+            ispInput.placeholder = tApp('e.g. Comcast, Mullvad, AS15169…');
+        }
     }
 
     function buildUsernameCell(player) {
@@ -1939,9 +2640,11 @@
     function getSplitterBounds(workspace, connectedSection, disconnectedSection, splitterHandle) {
         var wsStyle = window.getComputedStyle(workspace);
         var padY = (parseFloat(wsStyle.paddingTop) || 0) + (parseFloat(wsStyle.paddingBottom) || 0);
+        var chipsBar = document.getElementById('ss-active-filter-bar');
+        var chipsOuter = (chipsBar && !chipsBar.hidden) ? (chipsBar.offsetHeight + 6) : 0;
         var handleOuter = splitterHandle ? (splitterHandle.offsetHeight + 6) : 12;
         var baseMin = previewStageState.fullscreen ? 86 : MIN_SECTION_HEIGHT_PX;
-        var avail = Math.max(baseMin * 2, workspace.clientHeight - padY - handleOuter);
+        var avail = Math.max(baseMin * 2, workspace.clientHeight - padY - chipsOuter - handleOuter);
         var connBar = connectedSection ? connectedSection.querySelector('.ss-section-bar') : null;
         var discBar = disconnectedSection ? disconnectedSection.querySelector('.ss-section-bar') : null;
         var connMin = Math.max(baseMin, connBar ? Math.ceil(connBar.offsetHeight + 48) : baseMin);
@@ -2157,7 +2860,7 @@
     }
 
     /* Mirrors SessionTableView._paint_empty_state() in src/session_sniffer/guis/tables.py */
-    function setTableEmptyState(kind, isEmpty, hasSearch, hasRegistryPlayers, isMerged) {
+    function setTableEmptyState(kind, isEmpty, hasSearch, hasFilters, hasRegistryPlayers, isMerged) {
         var box = document.getElementById('ss-' + kind + '-empty');
         var titleEl = document.getElementById('ss-' + kind + '-empty-title');
         var subtitleEl = document.getElementById('ss-' + kind + '-empty-subtitle');
@@ -2170,13 +2873,19 @@
         }
         var titleKey;
         var subtitleKey;
-        if (hasSearch && hasRegistryPlayers) {
+        if ((hasSearch || hasFilters) && hasRegistryPlayers) {
             if (kind === 'connected') {
                 titleKey = isMerged ? 'No matching players' : 'No matching connected players';
             } else {
                 titleKey = 'No matching disconnected players';
             }
-            subtitleKey = 'No players match the current search filter.';
+            if (hasSearch && hasFilters) {
+                subtitleKey = 'No players match the current search and filters.';
+            } else if (hasFilters) {
+                subtitleKey = 'No players match the current filters.';
+            } else {
+                subtitleKey = 'No players match the current search filter.';
+            }
         } else if (kind === 'connected') {
             titleKey = isMerged ? 'No players' : 'No connected players';
             subtitleKey = isMerged ? 'Players will appear here.' : 'Connected players will appear here.';
@@ -2204,9 +2913,16 @@
         }
 
         var hasSearch = Boolean(simState.searchQuery && simState.searchQuery.trim());
-        var filteredConnected = simState.connected.filter(matchesSearch);
-        var filteredDisconnected = simState.disconnected.filter(matchesSearch);
+        var hasFilters = getActiveFilterDescriptors().length > 0;
+        var filteredConnected = simState.connected.filter(function matchConn(player) {
+            return matchesSearch(player) && matchesFilters(player, false);
+        });
+        var filteredDisconnected = simState.disconnected.filter(function matchDisc(player) {
+            return matchesSearch(player) && matchesFilters(player, true);
+        });
 
+        syncFilterSidebarUi();
+        renderActiveFilterChips();
         updateSectionVisibility(filteredConnected.length, filteredDisconnected.length);
         updateSortHeaderIndicators();
 
@@ -2261,10 +2977,11 @@
                 'connected',
                 visibleMerged.length === 0,
                 hasSearch,
+                hasFilters,
                 (simState.connected.length + simState.disconnected.length) > 0,
                 true,
             );
-            setTableEmptyState('disconnected', false, false, false, false);
+            setTableEmptyState('disconnected', false, false, false, false, false);
             visibleMerged.forEach(function addM(pair) { connectedBody.appendChild(createConnectedRow(pair.player, pair.disc)); });
             return;
         }
@@ -2322,7 +3039,7 @@
         var visibleConnected = simState.connectedRowLimit > 0
             ? sortedConnected.slice((simState.connectedPage - 1) * simState.connectedRowLimit, simState.connectedPage * simState.connectedRowLimit)
             : sortedConnected;
-        setTableEmptyState('connected', visibleConnected.length === 0, hasSearch, simState.connected.length > 0, false);
+        setTableEmptyState('connected', visibleConnected.length === 0, hasSearch, hasFilters, simState.connected.length > 0, false);
         visibleConnected.forEach(function addC(p) { connectedBody.appendChild(createConnectedRow(p, false)); });
 
         disconnectedBody.innerHTML = '';
@@ -2337,7 +3054,7 @@
         var visibleDisconnected = simState.disconnectedRowLimit > 0
             ? sortedDisconnected.slice((simState.disconnectedPage - 1) * simState.disconnectedRowLimit, simState.disconnectedPage * simState.disconnectedRowLimit)
             : sortedDisconnected;
-        setTableEmptyState('disconnected', visibleDisconnected.length === 0, hasSearch, simState.disconnected.length > 0, false);
+        setTableEmptyState('disconnected', visibleDisconnected.length === 0, hasSearch, hasFilters, simState.disconnected.length > 0, false);
         visibleDisconnected.forEach(function addD(p) { disconnectedBody.appendChild(createDisconnectedRow(p)); });
     }
 
@@ -2657,6 +3374,7 @@
                 }
                 simState.connectedPage = 1;
                 simState.selectedId = null;
+                rebuildFilterCountries();
                 renderPreviewTables();
                 showToast(tSite('preview.toast_cleared'));
             });
@@ -2667,6 +3385,7 @@
             discClear.addEventListener('click', function onClearDisconnected() {
                 simState.disconnected = [];
                 simState.disconnectedPage = 1;
+                rebuildFilterCountries();
                 renderPreviewTables();
                 showToast(tSite('preview.toast_cleared'));
             });
@@ -3079,6 +3798,147 @@
             }
         }, true);
 
+        /* Amazon-style Filter Sidebar & Active Filter Chips Bar */
+        var filterBtn = document.getElementById('ss-filter-btn');
+        var filterResetBtn = document.getElementById('ss-filter-reset-btn');
+        var filterCloseBtn = document.getElementById('ss-filter-close-btn');
+        var filterClearAllBtn = document.getElementById('ss-active-filter-clear');
+        var sessionSelectEl = document.getElementById('ss-filter-session-select');
+        var countrySearchEl = document.getElementById('ss-filter-country-search');
+        var regionInputEl = document.getElementById('ss-filter-region-input');
+        var portsInputEl = document.getElementById('ss-filter-ports-input');
+        var ispInputEl = document.getElementById('ss-filter-isp-input');
+
+        if (filterBtn) {
+            filterBtn.addEventListener('click', function onToggleFilterSidebar() {
+                simState.filterSidebarOpen = !simState.filterSidebarOpen;
+                syncFilterSidebarUi();
+                applySplitterLayout();
+            });
+        }
+        if (filterCloseBtn) {
+            filterCloseBtn.addEventListener('click', function onCloseFilterSidebar() {
+                simState.filterSidebarOpen = false;
+                syncFilterSidebarUi();
+                applySplitterLayout();
+            });
+        }
+        if (filterResetBtn) {
+            filterResetBtn.addEventListener('click', resetAllFilters);
+        }
+        if (filterClearAllBtn) {
+            filterClearAllBtn.addEventListener('click', resetAllFilters);
+        }
+
+        document.querySelectorAll('.ss-filter-acc[data-filter-acc]').forEach(function wireAcc(acc) {
+            var hdr = acc.querySelector('.ss-filter-acc-hdr');
+            var body = acc.querySelector('.ss-filter-acc-body');
+            if (!hdr || !body) {
+                return;
+            }
+            hdr.addEventListener('click', function onToggleAcc() {
+                var willOpen = body.hidden;
+                body.hidden = !willOpen;
+                acc.classList.toggle('is-open', willOpen);
+                hdr.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+                var useEl = hdr.querySelector('.ss-filter-acc-chevron use');
+                if (useEl) {
+                    useEl.setAttribute('href', willOpen ? '#icon-chevron-down' : '#icon-chevron-right');
+                }
+            });
+        });
+
+        document.querySelectorAll('.ss-filter-seg[data-filter-seg]').forEach(function wireSeg(seg) {
+            var key = seg.getAttribute('data-filter-seg');
+            seg.querySelectorAll('.ss-filter-seg-btn').forEach(function wireSegBtn(btn) {
+                btn.addEventListener('click', function onPickSeg() {
+                    var val = btn.getAttribute('data-val');
+                    if (!key || !val) {
+                        return;
+                    }
+                    simState.filters[key] = val;
+                    syncFilterInputsFromState();
+                    onFilterStateEdited();
+                });
+            });
+        });
+
+        document.querySelectorAll('.ss-filter-seg[data-filter-tristate]').forEach(function wireTri(seg) {
+            var key = seg.getAttribute('data-filter-tristate');
+            seg.querySelectorAll('.ss-filter-seg-btn').forEach(function wireTriBtn(btn) {
+                btn.addEventListener('click', function onPickTri() {
+                    var val = btn.getAttribute('data-val') || 'any';
+                    if (!key) {
+                        return;
+                    }
+                    simState.filters.tristates[key] = val;
+                    syncFilterInputsFromState();
+                    onFilterStateEdited();
+                });
+            });
+        });
+
+        document.querySelectorAll('[data-filter-range]').forEach(function wireRangeBlock(block) {
+            var key = block.getAttribute('data-filter-range');
+            var rangeObj = key && simState.filters.ranges[key];
+            if (!rangeObj) {
+                return;
+            }
+            var minInput = block.querySelector('[data-range-bound="min"]');
+            var maxInput = block.querySelector('[data-range-bound="max"]');
+            var unitSelect = block.querySelector('.ss-filter-unit-select');
+            if (minInput) {
+                minInput.addEventListener('input', function onMinInput() {
+                    simState.filters.ranges[key].min = minInput.value;
+                    onFilterStateEdited();
+                });
+            }
+            if (maxInput) {
+                maxInput.addEventListener('input', function onMaxInput() {
+                    simState.filters.ranges[key].max = maxInput.value;
+                    onFilterStateEdited();
+                });
+            }
+            if (unitSelect) {
+                unitSelect.addEventListener('change', function onUnitChange() {
+                    simState.filters.ranges[key].unit = unitSelect.value;
+                    onFilterStateEdited();
+                });
+            }
+        });
+
+        if (sessionSelectEl) {
+            sessionSelectEl.addEventListener('change', function onSessionFilterChange() {
+                simState.filters.sessionFilter = sessionSelectEl.value || 'all';
+                onFilterStateEdited();
+            });
+        }
+        if (countrySearchEl) {
+            countrySearchEl.addEventListener('input', function onCountrySearch() {
+                simState.filters.countrySearch = countrySearchEl.value;
+                rebuildFilterCountries();
+            });
+        }
+        if (regionInputEl) {
+            regionInputEl.addEventListener('input', function onRegionFilter() {
+                simState.filters.regionQuery = regionInputEl.value;
+                onFilterStateEdited();
+            });
+        }
+        if (portsInputEl) {
+            portsInputEl.addEventListener('input', function onPortsFilter() {
+                simState.filters.portsQuery = portsInputEl.value;
+                onFilterStateEdited();
+            });
+        }
+        if (ispInputEl) {
+            ispInputEl.addEventListener('input', function onIspFilter() {
+                simState.filters.ispQuery = ispInputEl.value;
+                onFilterStateEdited();
+            });
+        }
+
+        syncFilterStaticTranslations();
         loadPreset('gta5');
         updateMetricsDisplay();
         updatePreviewStageLayout();
@@ -3142,6 +4002,9 @@
         closeSearchColumnPopup();
         syncSearchColumnUi();
         syncPresetMenusAndStatus();
+        syncFilterStaticTranslations();
+        rebuildFilterSessions();
+        rebuildFilterCountries();
         syncColumnHeaderTooltips();
         renderPreviewTables();
         updateMetricsDisplay();

@@ -119,6 +119,57 @@ QComboBox#headerSearchCombo QAbstractItemView::item:focus {
 """.strip(),
 )
 
+HEADER_FILTER_BUTTON_STYLESHEET = themed_qss(
+    """
+QPushButton#headerFilterButton {
+    min-height: 28px;
+    max-height: 30px;
+    padding: 0 10px;
+    color: @text[#cbd5e1];
+    background-color: @input[rgba(255, 255, 255, 0.04)];
+    border: 1px solid @border[rgba(255, 255, 255, 0.1)];
+    border-radius: 6px;
+    font-size: 9pt;
+    font-weight: 500;
+}
+QPushButton#headerFilterButton:hover {
+    background-color: @input[rgba(255, 255, 255, 0.06)];
+    border: 1px solid @border[rgba(255, 255, 255, 0.18)];
+    color: @text_strong[#ffffff];
+}
+QPushButton#headerFilterButton:checked {
+    background-color: @success[rgba(34, 197, 94, 0.12)];
+    border: 1px solid @success[rgba(34, 197, 94, 0.45)];
+    color: @success[#4ade80];
+    font-weight: 600;
+}
+QPushButton#headerFilterButton:checked:hover {
+    background-color: @success[rgba(34, 197, 94, 0.20)];
+    border: 1px solid @success[rgba(34, 197, 94, 0.65)];
+}
+""".strip(),
+)
+
+HEADER_FILTER_BUTTON_ACTIVE_STYLESHEET = themed_qss(
+    """
+QPushButton#headerFilterButton {
+    min-height: 28px;
+    max-height: 30px;
+    padding: 0 10px;
+    color: @success[#4ade80];
+    background-color: @success[rgba(34, 197, 94, 0.14)];
+    border: 1px solid @success[rgba(34, 197, 94, 0.50)];
+    border-radius: 6px;
+    font-size: 9pt;
+    font-weight: 600;
+}
+QPushButton#headerFilterButton:hover {
+    background-color: @success[rgba(34, 197, 94, 0.22)];
+    border: 1px solid @success[rgba(34, 197, 94, 0.70)];
+}
+""".strip(),
+)
+
 HEADER_STAT_CARD_STYLESHEET = themed_qss(
     """
 QFrame#headerStatsContainer,
