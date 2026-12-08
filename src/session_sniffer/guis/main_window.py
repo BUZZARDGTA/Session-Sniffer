@@ -282,7 +282,6 @@ class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, 
         self._filter_sidebar = PlayerFilterSidebar(self)
         self._filter_sidebar.close_requested.connect(self._close_filter_sidebar)
         self._filter_sidebar.criteria_changed.connect(self._on_player_filter_changed)
-        self._filter_sidebar.session_filter_requested.connect(self._disconnected.set_selected_session_filter)
 
         self._active_filter_bar = ActiveFilterChipsBar(self)
         self._active_filter_bar.remove_filter_requested.connect(self._on_remove_single_filter)
@@ -361,6 +360,7 @@ class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, 
         self._connected.session_filter_changed.connect(self._on_session_filter_changed)
         self._disconnected.section_toggled.connect(self._update_splitter_visibility)
         self._disconnected.session_filter_changed.connect(self._on_session_filter_changed)
+        self._filter_sidebar.session_filter_requested.connect(self._disconnected.set_selected_session_filter)
 
         if initial_gui_state is not None:
             win_state = initial_gui_state.get_window('main_window')
