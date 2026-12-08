@@ -241,6 +241,32 @@ QPushButton:checked {
 """.strip(),
 )
 
+FILTER_PICK_BUTTON_STYLESHEET = themed_qss(
+    """
+QToolButton {
+    min-height: 24px;
+    max-height: 24px;
+    min-width: 24px;
+    max-width: 24px;
+    padding: 0px;
+    color: @text_muted[#94a3b8];
+    background-color: @control[rgba(255, 255, 255, 0.04)];
+    border: 1px solid @border[rgba(255, 255, 255, 0.12)];
+    border-radius: 5px;
+}
+QToolButton:hover {
+    color: @text_strong[#ffffff];
+    background-color: @control[rgba(255, 255, 255, 0.10)];
+    border-color: @border[rgba(255, 255, 255, 0.24)];
+}
+QToolButton:checked {
+    color: @success[#4ade80];
+    background-color: @success[rgba(34, 197, 94, 0.18)];
+    border-color: @success[rgba(34, 197, 94, 0.55)];
+}
+""".strip(),
+)
+
 FILTER_SECONDARY_BUTTON_STYLESHEET = themed_qss(
     """
 QPushButton {

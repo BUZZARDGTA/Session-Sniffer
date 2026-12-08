@@ -732,6 +732,7 @@
         presetKey: 'gta5',
         merged: false,
         filterSidebarOpen: false,
+        sessionPickMode: false,
         connectedExpanded: true,
         disconnectedExpanded: true,
         splitterRatio: DEFAULT_SPLITTER_RATIO,
@@ -827,6 +828,7 @@
             return;
         }
         closeContextMenu();
+        setSessionPickMode(false);
         simState.presetKey = presetKey;
         simState.connected = cloneRows(preset.connected);
         simState.disconnected = cloneRows(preset.disconnected);
@@ -1594,6 +1596,7 @@
     }
 
     function resetAllFilters() {
+        setSessionPickMode(false);
         simState.filters = createDefaultFilters();
         syncFilterInputsFromState();
         rebuildFilterCountries();
@@ -1643,7 +1646,41 @@
         renderPreviewTables();
     }
 
+    function setSessionPickMode(active) {
+        simState.sessionPickMode = Boolean(active);
+        var workspace = document.querySelector('.ss-workspace');
+        if (workspace) {
+            workspace.classList.toggle('is-picking-session', simState.sessionPickMode);
+        }
+        var pickBtn = document.getElementById('ss-filter-session-pick-btn');
+        if (pickBtn) {
+            pickBtn.setAttribute('aria-pressed', simState.sessionPickMode ? 'true' : 'false');
+            pickBtn.classList.toggle('is-active', simState.sessionPickMode);
+            var tip = tApp(
+                simState.sessionPickMode
+                    ? 'Click a player row in the table to filter by their session (Esc to cancel)'
+                    : 'Pick session from table: click any player row to filter by their session',
+            );
+            pickBtn.title = tip;
+            pickBtn.setAttribute('aria-label', tip);
+        }
+    }
+
+    function applySessionFilterValue(nextValue) {
+        simState.filters.sessionFilter = nextValue || 'all';
+        syncFilterInputsFromState();
+        onFilterStateEdited();
+    }
+
+    function applySessionFilterForPlayer(player) {
+        var currentId = getCurrentSessionId();
+        var sid = (player && player.sessionId) || currentId;
+        var target = (!player.pastSession && sid === currentId) ? 'current' : ('session:' + sid);
+        applySessionFilterValue(target);
+    }
+
     function syncFilterStaticTranslations() {
+        setSessionPickMode(simState.sessionPickMode);
         var closeBtn = document.getElementById('ss-filter-close-btn');
         if (closeBtn) {
             var closeLabel = tApp('Close filters sidebar');
@@ -2146,6 +2183,20 @@
         }
 
         /* Filtering & Diagnostics */
+        var rowSessionId = player.sessionId || getCurrentSessionId();
+        var rowSessionTarget = (!player.pastSession && rowSessionId === getCurrentSessionId()) ? 'current' : ('session:' + rowSessionId);
+        if (simState.filters.sessionFilter === rowSessionTarget) {
+            menu.appendChild(createCtxItem('rotate-ccw', tApp('Show All Sessions'), function showAllSessions() {
+                applySessionFilterValue('all');
+            }));
+        } else {
+            menu.appendChild(createCtxItem('sliders-horizontal', tApp('Filter by {session}', {
+                session: tApp('Session #{id}', { id: rowSessionId }),
+            }), function filterByRowSession() {
+                applySessionFilterValue(rowSessionTarget);
+            }));
+        }
+
         menu.appendChild(createCtxItem('x', tApp('Exclude IP / Range'), function excludeIp() {
             simState.connected = simState.connected.filter(function keep(p) { return p.ip !== player.ip; });
             simState.disconnected = simState.disconnected.filter(function keep(p) { return p.ip !== player.ip; });
@@ -2358,6 +2409,11 @@
         }
 
         tr.addEventListener('click', function onRowClick() {
+            if (simState.sessionPickMode) {
+                setSessionPickMode(false);
+                applySessionFilterForPlayer(player);
+                return;
+            }
             simState.selectedId = simState.selectedId === player.id ? null : player.id;
             renderPreviewTables();
         });
@@ -2365,6 +2421,10 @@
         tr.addEventListener('contextmenu', function onContextMenu(ev) {
             ev.preventDefault();
             ev.stopPropagation();
+            if (simState.sessionPickMode) {
+                setSessionPickMode(false);
+                return;
+            }
             if (Date.now() < touchLongPressState.suppressContextMenuUntil) {
                 return;
             }
@@ -2421,6 +2481,11 @@
         applyRowSessionTooltip(tr, buildSessionTooltipText(player.sessionId || getCurrentSessionId()));
 
         tr.addEventListener('click', function onRowClick() {
+            if (simState.sessionPickMode) {
+                setSessionPickMode(false);
+                applySessionFilterForPlayer(player);
+                return;
+            }
             simState.selectedId = simState.selectedId === player.id ? null : player.id;
             renderPreviewTables();
         });
@@ -2428,6 +2493,10 @@
         tr.addEventListener('contextmenu', function onContextMenu(ev) {
             ev.preventDefault();
             ev.stopPropagation();
+            if (simState.sessionPickMode) {
+                setSessionPickMode(false);
+                return;
+            }
             if (Date.now() < touchLongPressState.suppressContextMenuUntil) {
                 return;
             }
@@ -3802,6 +3871,7 @@
         var filterBtn = document.getElementById('ss-filter-btn');
         var filterResetBtn = document.getElementById('ss-filter-reset-btn');
         var filterCloseBtn = document.getElementById('ss-filter-close-btn');
+        var filterPickSessionBtn = document.getElementById('ss-filter-session-pick-btn');
         var filterClearAllBtn = document.getElementById('ss-active-filter-clear');
         var sessionSelectEl = document.getElementById('ss-filter-session-select');
         var countrySearchEl = document.getElementById('ss-filter-country-search');
@@ -3812,6 +3882,9 @@
         if (filterBtn) {
             filterBtn.addEventListener('click', function onToggleFilterSidebar() {
                 simState.filterSidebarOpen = !simState.filterSidebarOpen;
+                if (!simState.filterSidebarOpen) {
+                    setSessionPickMode(false);
+                }
                 syncFilterSidebarUi();
                 applySplitterLayout();
             });
@@ -3819,8 +3892,14 @@
         if (filterCloseBtn) {
             filterCloseBtn.addEventListener('click', function onCloseFilterSidebar() {
                 simState.filterSidebarOpen = false;
+                setSessionPickMode(false);
                 syncFilterSidebarUi();
                 applySplitterLayout();
+            });
+        }
+        if (filterPickSessionBtn) {
+            filterPickSessionBtn.addEventListener('click', function onToggleSessionPickMode() {
+                setSessionPickMode(!simState.sessionPickMode);
             });
         }
         if (filterResetBtn) {
@@ -3967,6 +4046,7 @@
 
     document.addEventListener('keydown', function onPreviewKeyDown(ev) {
         if (ev.key === 'Escape') {
+            setSessionPickMode(false);
             closePreviewFullscreen();
             closeAllAppMenus();
             closeContextMenu();

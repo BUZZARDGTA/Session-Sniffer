@@ -615,7 +615,7 @@ class GameMixin(QMainWindow):
         connected_summary = tr_plural('{count} connected player', '{count} connected players', connected_count)
         disconnected_summary = tr_plural('{count} disconnected player', '{count} disconnected players', disconnected_count)
         players_action.setToolTip(tr('{connected}, {disconnected}', connected=connected_summary, disconnected=disconnected_summary))
-        players_action.triggered.connect(partial(self._apply_session_filter, SessionFilterState.FILTER_CURRENT))
+        players_action.triggered.connect(partial(self.apply_session_filter, SessionFilterState.FILTER_CURRENT))
         self._current_session_submenu.addAction(players_action)
 
         now_dt = datetime.now(tz=LOCAL_TZ)
@@ -633,7 +633,7 @@ class GameMixin(QMainWindow):
 
         time_action = QAction(QIcon(str(ICONS_DIR_PATH / 'timer.svg')), time_action_text, self._current_session_submenu)
         time_action.setToolTip(time_action_tooltip)
-        time_action.triggered.connect(partial(self._apply_session_filter, SessionFilterState.FILTER_CURRENT))
+        time_action.triggered.connect(partial(self.apply_session_filter, SessionFilterState.FILTER_CURRENT))
         self._current_session_submenu.addAction(time_action)
         self._current_session_submenu.addSeparator()
 
@@ -669,7 +669,7 @@ class GameMixin(QMainWindow):
             filter_action.setToolTip(tr('Filter to only show players from this session'))
             filter_target = SessionFilterState.FILTER_CURRENT
 
-        filter_action.triggered.connect(partial(self._apply_session_filter, filter_target))
+        filter_action.triggered.connect(partial(self.apply_session_filter, filter_target))
         self._current_session_submenu.addAction(filter_action)
 
     def _update_session_history_menu(self) -> None:
@@ -739,11 +739,11 @@ class GameMixin(QMainWindow):
 
                 players_action = QAction(QIcon(str(ICONS_DIR_PATH / 'user-round.svg')), tr('Players: {count}', count=player_count), session_menu)
                 players_action.setToolTip(tr_plural('{count} player recorded in this session', '{count} players recorded in this session', player_count))
-                players_action.triggered.connect(partial(self._apply_session_filter, session_id))
+                players_action.triggered.connect(partial(self.apply_session_filter, session_id))
 
                 time_action = QAction(QIcon(str(ICONS_DIR_PATH / 'timer.svg')), time_action_text, session_menu)
                 time_action.setToolTip(time_action_tooltip)
-                time_action.triggered.connect(partial(self._apply_session_filter, session_id))
+                time_action.triggered.connect(partial(self.apply_session_filter, session_id))
 
                 session_history = SessionHost.get_history(session_id=session_id)
                 if session_history:
@@ -797,7 +797,7 @@ class GameMixin(QMainWindow):
                     tr('Show all sessions (currently filtered to this session)') if is_filter_active_past else tr('Filter to only show players from this session'),
                 )
                 filter_target = SessionFilterState.FILTER_ALL if is_filter_active_past else session_id
-                filter_action.triggered.connect(partial(self._apply_session_filter, filter_target))
+                filter_action.triggered.connect(partial(self.apply_session_filter, filter_target))
                 session_menu.addAction(filter_action)
 
         self._session_history_submenu.addSeparator()
@@ -862,7 +862,7 @@ class GameMixin(QMainWindow):
         self._refresh_session_gui_state()
         self._cleanup_removed_player_ips(removed_ips, remove_from_connected=True, remove_from_disconnected=True)
 
-    def _apply_session_filter(self, session_id: int) -> None:
+    def apply_session_filter(self, session_id: int) -> None:
         """Apply a session filter and synchronize table controls."""
         self._disconnected.set_selected_session_filter(session_id)
 

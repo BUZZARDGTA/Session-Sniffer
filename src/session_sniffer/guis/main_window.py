@@ -361,6 +361,9 @@ class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, 
         self._disconnected.section_toggled.connect(self._update_splitter_visibility)
         self._disconnected.session_filter_changed.connect(self._on_session_filter_changed)
         self._filter_sidebar.session_filter_requested.connect(self._disconnected.set_selected_session_filter)
+        self._filter_sidebar.session_pick_mode_changed.connect(self._on_session_pick_mode_changed)
+        self._connected.table_view.session_picked.connect(self._on_table_session_picked)
+        self._disconnected.table_view.session_picked.connect(self._on_table_session_picked)
 
         if initial_gui_state is not None:
             win_state = initial_gui_state.get_window('main_window')

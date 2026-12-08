@@ -22,10 +22,10 @@
     <meta name="twitter:image" content="https://sessionsniffer.com/assets/history/2026-gui-v1-5-pyside6.png">
 
     <link rel="icon" type="image/svg+xml" href="assets/app_icon.svg">
-    <link rel="stylesheet" href="assets/themes.generated.css?v=749ebf13">
+    <link rel="stylesheet" href="assets/themes.generated.css?v=d3331726">
     <script src="theme-init.js?v=43008c51"></script>
     <link rel="stylesheet" href="styles.css?v=32a582f8">
-    <link rel="stylesheet" href="preview.css?v=e4829a55">
+    <link rel="stylesheet" href="preview.css?v=54139405">
 </head>
 
 <body>
@@ -788,7 +788,18 @@
                                             <button type="button" class="ss-filter-seg-btn" data-val="disconnected" data-i18n-app="Disconnected">Disconnected</button>
                                         </div>
                                         <label class="ss-filter-lbl" for="ss-filter-session-select" data-i18n-app="Session">Session</label>
-                                        <select id="ss-filter-session-select" class="ss-filter-select"></select>
+                                        <div class="ss-filter-session-row">
+                                            <select id="ss-filter-session-select" class="ss-filter-select"></select>
+                                            <button
+                                                type="button"
+                                                id="ss-filter-session-pick-btn"
+                                                class="ss-filter-pick-btn"
+                                                aria-pressed="false"
+                                                title="Pick session from table: click any player row to filter by their session"
+                                            >
+                                                <svg class="icon icon-xs" aria-hidden="true"><use href="#icon-target"></use></svg>
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
 
@@ -1366,9 +1377,9 @@
         <p class="ss-tooltip-body" id="ss-tooltip-body"></p>
     </div>
 
-    <script src="assets/app-data.generated.js?v=749ebf13" defer></script>
+    <script src="assets/app-data.generated.js?v=d3331726" defer></script>
     <script src="core.js?v=8e71352b" defer></script>
-    <script src="preview.js?v=160ee1e0" defer></script>
+    <script src="preview.js?v=1f2d4fd3" defer></script>
 </body>
 
 </html>

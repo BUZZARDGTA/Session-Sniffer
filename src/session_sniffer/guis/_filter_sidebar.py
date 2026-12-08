@@ -1,6 +1,6 @@
 """Amazon-style collapsible player filter sidebar for Session Sniffer."""
 
-from typing import Final
+from typing import TYPE_CHECKING, Final, override
 
 from PySide6.QtCore import QSignalBlocker, QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 
 from session_sniffer.guis._combo_rule_editor import ContinentSelectionDialog, CountrySelectionDialog
 from session_sniffer.guis._filter_widgets import FilterAccordionSection, RangeFilterRow, SegmentedToggle
+from session_sniffer.guis._session_info_format import format_session_label
 from session_sniffer.guis.country_data import (
     CONTINENT_NAMES,
     COUNTRY_NAMES,
@@ -36,6 +37,7 @@ from session_sniffer.guis.stylesheets import (
     FILTER_EMPTY_HINT_STYLESHEET,
     FILTER_FIELD_LABEL_STYLESHEET,
     FILTER_INPUT_STYLESHEET,
+    FILTER_PICK_BUTTON_STYLESHEET,
     FILTER_SECONDARY_BUTTON_STYLESHEET,
     FILTER_SIDEBAR_CONTAINER_STYLESHEET,
     FILTER_SIDEBAR_COUNT_BADGE_STYLESHEET,
@@ -59,6 +61,9 @@ from session_sniffer.rendering_core.player_filter import (
 from session_sniffer.rendering_core.types import SessionFilterState
 from session_sniffer.settings import Settings
 
+if TYPE_CHECKING:
+    from PySide6.QtGui import QKeyEvent
+
 _SIDEBAR_WIDTH_PX: Final[int] = 276
 _COUNTRY_LIST_MAX_HEIGHT_PX: Final[int] = 148
 _DEBOUNCE_MS: Final[int] = 150
@@ -72,6 +77,7 @@ class PlayerFilterSidebar(QFrame):
 
     criteria_changed = Signal(object)
     session_filter_requested = Signal(int)
+    session_pick_mode_changed = Signal()
     close_requested = Signal()
 
     _TRISTATE_SPECS: Final[tuple[tuple[str, str], ...]] = (
@@ -228,11 +234,28 @@ class PlayerFilterSidebar(QFrame):
         body.addWidget(self._table_scope_toggle)
 
         self._add_field_label(body, 'Session')
+        session_row = QHBoxLayout()
+        session_row.setContentsMargins(0, 0, 0, 0)
+        session_row.setSpacing(scale_by_ui(4))
+
         self._session_combo = QComboBox()
         self._session_combo.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._session_combo.setStyleSheet(FILTER_COMBO_STYLESHEET)
         self._session_combo.currentIndexChanged.connect(self._on_session_combo_changed)
-        body.addWidget(self._session_combo)
+        session_row.addWidget(self._session_combo, 1)
+
+        self._pick_session_btn = QToolButton()
+        self._pick_session_btn.setCheckable(True)
+        self._pick_session_btn.setStyleSheet(FILTER_PICK_BUTTON_STYLESHEET)
+        self._pick_session_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._pick_session_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self._pick_session_btn.setFixedSize(scale_by_ui(24), scale_by_ui(24))
+        self._pick_session_btn.setIconSize(QSize(scale_by_ui(_SMALL_ICON_PX), scale_by_ui(_SMALL_ICON_PX)))
+        self._pick_session_btn.clicked.connect(self._on_pick_session_button_clicked)
+        session_row.addWidget(self._pick_session_btn)
+        self._sync_pick_session_button_visuals()
+
+        body.addLayout(session_row)
 
         self._sections_layout.addWidget(section)
 
@@ -588,11 +611,10 @@ class PlayerFilterSidebar(QFrame):
         chips: list[tuple[str, str]] = []
 
         if selected_session != SessionFilterState.FILTER_ALL:
-            session_text = (
-                tr('Current Session')
-                if selected_session == SessionFilterState.FILTER_CURRENT
-                else SessionTracker.get_session_display_name(selected_session)
-            )
+            if selected_session == SessionFilterState.FILTER_CURRENT:
+                session_text = tr('Current Session ({label})', label=format_session_label(SessionTracker.get_current_session_id()))
+            else:
+                session_text = tr('Past Session ({label})', label=format_session_label(selected_session))
             chips.append(('session', f"{tr('Session')}: {session_text}"))
 
         if criteria.table_scope == 'connected':
@@ -670,10 +692,10 @@ class PlayerFilterSidebar(QFrame):
 
         entries: list[tuple[int, str]] = [
             (SessionFilterState.FILTER_ALL, tr('All Sessions')),
-            (SessionFilterState.FILTER_CURRENT, tr('Current Session')),
+            (SessionFilterState.FILTER_CURRENT, tr('Current Session ({label})', label=format_session_label(current_session_id))),
         ]
         entries.extend(
-            (sid, SessionTracker.get_session_display_name(sid))
+            (sid, tr('Past Session ({label})', label=format_session_label(sid)))
             for sid in reversed(past_sessions)
         )
 
@@ -791,6 +813,44 @@ class PlayerFilterSidebar(QFrame):
         self._continents_summary_label.setText(text)
         self._continents_summary_label.setVisible(True)
 
+    def is_session_pick_mode_active(self) -> bool:
+        """Return `True` when click-to-pick session mode is currently armed."""
+        return self._pick_session_btn.isChecked()
+
+    def set_session_pick_mode(self, *, active: bool) -> None:
+        """Arm or disarm click-to-pick session mode and notify listeners on change."""
+        changed = self._pick_session_btn.isChecked() != active
+        with QSignalBlocker(self._pick_session_btn):
+            self._pick_session_btn.setChecked(active)
+        self._sync_pick_session_button_visuals()
+        if changed:
+            self.session_pick_mode_changed.emit()
+
+    @override
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        """Cancel click-to-pick session mode when pressing Escape."""
+        if event.key() == Qt.Key.Key_Escape and self.is_session_pick_mode_active():
+            self.set_session_pick_mode(active=False)
+            event.accept()
+            return
+        super().keyPressEvent(event)
+
+    def _on_pick_session_button_clicked(self) -> None:
+        self._sync_pick_session_button_visuals()
+        self.session_pick_mode_changed.emit()
+
+    def _sync_pick_session_button_visuals(self) -> None:
+        active = self._pick_session_btn.isChecked()
+        small_px = scale_by_ui(_SMALL_ICON_PX)
+        icon_color = '#22c55e' if active else '#94a3b8'
+        self._pick_session_btn.setIcon(render_svg_icon_from_resource('target.svg', small_px, small_px, icon_color))
+        tooltip_key = (
+            'Click a player row in the table to filter by their session (Esc to cancel)'
+            if active
+            else 'Pick session from table: click any player row to filter by their session'
+        )
+        self._pick_session_btn.setToolTip(tr(tooltip_key))
+
     def _refresh_header_icons(self) -> None:
         header_px = scale_by_ui(_HEADER_ICON_PX)
         small_px = scale_by_ui(_SMALL_ICON_PX)
@@ -801,6 +861,7 @@ class PlayerFilterSidebar(QFrame):
 
     def _refresh_theme(self) -> None:
         self._refresh_header_icons()
+        self._sync_pick_session_button_visuals()
         for section in self._sections.values():
             section.refresh_theme()
 
@@ -828,4 +889,5 @@ class PlayerFilterSidebar(QFrame):
         self._ports_edit.setPlaceholderText(tr('e.g. 6672, 61455'))
         self._asn_isp_edit.setPlaceholderText(tr('e.g. Comcast, Mullvad, AS15169\u2026'))
         self._update_continents_summary()
+        self._sync_pick_session_button_visuals()
         self._refresh_session_combo(target_session=SessionFilterState.get_selected_session(), force=True)

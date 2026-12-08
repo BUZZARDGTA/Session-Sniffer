@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QInputDialog, QMenu, QTableView
 from session_sniffer.constants.local import BUILTIN_SCRIPTS_DIR_PATH, USER_SCRIPTS_DIR_PATH
 from session_sniffer.constants.standard import LOCAL_TZ
 from session_sniffer.error_messages import ensure_instance
+from session_sniffer.guis._session_info_format import format_session_label
 from session_sniffer.guis.session_host_diagnostics_dialog import show_session_host_diagnostics_dialog
 from session_sniffer.guis.table_model import SessionTableModel
 from session_sniffer.guis.tables_detections_mixin import build_detections_menu, build_detections_menu_multi
@@ -35,7 +36,7 @@ from session_sniffer.networking.ip_range import check_ip_against_ranges
 from session_sniffer.networking.isp_filter import get_player_primary_isp, is_player_isp_filtered
 from session_sniffer.player.registry import PlayersRegistry, SessionTracker
 from session_sniffer.player.session_host import HostDiagnosticsSnapshot, SessionHost
-from session_sniffer.rendering_core.types import CaptureState
+from session_sniffer.rendering_core.types import CaptureState, SessionFilterState
 from session_sniffer.settings.settings import Settings
 from session_sniffer.text_utils import format_elapsed_time
 from session_sniffer.utils import dedup_preserve_order, dedup_usernames_preserve_order, run_cmd_script
@@ -59,6 +60,10 @@ class TableContextMenuMixin(QTableView):
         blacklist_high_rate_callback: Callable[[list[str]], None] | None
         unblacklist_high_rate_callback: Callable[[list[str]], None] | None
         is_high_rate_blacklisted_callback: Callable[[str], bool] | None
+        session_pick_active: bool
+
+        def cancel_session_pick(self) -> None:
+            """Stub."""
 
         def copy_selected_cells(self, selected_model: SessionTableModel, selected_indexes: list[QModelIndex]) -> None:
             """Stub."""
@@ -74,6 +79,10 @@ class TableContextMenuMixin(QTableView):
 
     def show_context_menu(self, pos: QPoint) -> None:
         """Show the context menu at the specified position with options to interact with the table's content."""
+        if self.session_pick_active:
+            self.cancel_session_pick()
+            return
+
         # Determine the index at the clicked position
         index = self.indexAt(pos)
         if not index.isValid():
@@ -743,6 +752,31 @@ class TableContextMenuMixin(QTableView):
                 )
                 action.setEnabled(False)
 
+        def add_filter_by_session_action(players: list[Player]) -> None:
+            session_ids = {max(1, player.session_id) for player in players}
+            if len(session_ids) != 1:
+                return
+            main_window = cast('MainWindow', self.window())
+            session_id = next(iter(session_ids))
+            current_session_id = SessionTracker.get_current_session_id()
+            target_filter = SessionFilterState.FILTER_CURRENT if session_id == current_session_id else session_id
+            if SessionFilterState.get_selected_session() == target_filter:
+                add_action(
+                    context_menu,
+                    tr('Show All Sessions'),
+                    tooltip=tr('Show all sessions (currently filtered to this session)'),
+                    handler=lambda: main_window.apply_session_filter(SessionFilterState.FILTER_ALL),
+                    icon=QIcon(str(ICONS_DIR_PATH / 'rotate-ccw.svg')),
+                )
+            else:
+                add_action(
+                    context_menu,
+                    tr('Filter by {session}', session=format_session_label(session_id)),
+                    tooltip=tr('Filter to only show players from this session'),
+                    handler=lambda: main_window.apply_session_filter(target_filter),
+                    icon=QIcon(str(ICONS_DIR_PATH / 'sliders-horizontal.svg')),
+                )
+
         copy_selection_action = add_action(
             context_menu,
             tr('Copy Selection'),
@@ -814,6 +848,7 @@ class TableContextMenuMixin(QTableView):
             add_host_diagnostics_action(selected_ips[0])
 
         if is_single_player_selection or is_multi_selection_with_ips:
+            add_filter_by_session_action(selected_players)
             add_shared_selected_players_actions(selected_ips, selected_players)
 
         if is_single_player_selection:

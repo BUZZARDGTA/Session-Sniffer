@@ -2,7 +2,7 @@
 
 from typing import TYPE_CHECKING, override
 
-from PySide6.QtCore import QAbstractItemModel, QEvent, QItemSelection, QItemSelectionModel, QModelIndex, QObject, QRect, QRectF, QSize, Qt
+from PySide6.QtCore import QAbstractItemModel, QEvent, QItemSelection, QItemSelectionModel, QModelIndex, QObject, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QFont,
     QFontMetrics,
@@ -54,6 +54,8 @@ if TYPE_CHECKING:
 class SessionTableView(TableHeaderMenuMixin, TableContextMenuMixin, QTableView):
     """Render a session table view with custom selection and tooltips."""
 
+    session_picked = Signal(object)
+
     def __init__(
         self,
         model: SessionTableModel,
@@ -79,6 +81,7 @@ class SessionTableView(TableHeaderMenuMixin, TableContextMenuMixin, QTableView):
         self.blacklist_high_rate_callback: Callable[[list[str]], None] | None = None  # Optional callback to blacklist IPs from High Rate Monitor
         self.unblacklist_high_rate_callback: Callable[[list[str]], None] | None = None  # Optional callback to unblacklist IPs from High Rate Monitor
         self.is_high_rate_blacklisted_callback: Callable[[str], bool] | None = None  # Optional callback to check if an IP is blacklisted in High Rate Monitor
+        self.session_pick_active: bool = False  # Whether clicking a row should pick its session for the filter sidebar
         self._drag_selecting: bool = False  # Track if the mouse is being dragged with Ctrl key
         self._previous_cell: QModelIndex | None = None  # Track the previously selected cell
         self._selection_anchor: QModelIndex | None = None  # Anchor cell for Shift+Click range selection
@@ -198,8 +201,18 @@ class SessionTableView(TableHeaderMenuMixin, TableContextMenuMixin, QTableView):
         return super().eventFilter(watched, event)
 
     @override
+    def cancel_session_pick(self) -> None:
+        """Emit cancellation of click-to-pick session mode."""
+        self.session_picked.emit(None)
+
+    @override
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        """Handle Ctrl+A, Ctrl+C, and (on Disconnected only) Delete with confirmation."""
+        """Handle Escape (session pick cancel), Ctrl+A, Ctrl+C, and Disconnected Delete."""
+        if event.key() == Qt.Key.Key_Escape and self.session_pick_active:
+            self.cancel_session_pick()
+            event.accept()
+            return
+
         if event.modifiers() == Qt.KeyboardModifier.ControlModifier:
             if event.key() == Qt.Key.Key_A:
                 self.select_all_cells()
@@ -263,6 +276,16 @@ class SessionTableView(TableHeaderMenuMixin, TableContextMenuMixin, QTableView):
         Fall back to default behavior for non-cell areas.
         """
         index = self.indexAt(event.position().toPoint())  # Determine the index of the clicked item
+        if self.session_pick_active:
+            if event.button() == Qt.MouseButton.LeftButton:
+                if index.isValid() and (picked_player := self.model().get_player_for_row(index.row())) is not None:
+                    self.session_picked.emit(max(1, picked_player.session_id))
+                    event.accept()
+                    return
+            elif event.button() == Qt.MouseButton.RightButton:
+                event.accept()
+                return
+
         if index.isValid():
             selection_model = self.selectionModel()
             modifiers = event.modifiers()

@@ -3,7 +3,7 @@
 import time
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QItemSelection, QItemSelectionModel
+from PySide6.QtCore import QItemSelection, QItemSelectionModel, Qt
 from PySide6.QtWidgets import QMainWindow, QMenuBar
 
 from session_sniffer.gta5.suspend_manager import GTASuspendManager
@@ -440,10 +440,30 @@ class StatsMixin(QMainWindow):
 
     def _toggle_filter_sidebar(self, *, visible: bool) -> None:
         """Show or hide the collapsible Amazon-style filter sidebar."""
+        if not visible:
+            self._filter_sidebar.set_session_pick_mode(active=False)
         self._filter_sidebar.setVisible(visible)
         if visible:
             self._filter_sidebar.refresh_dynamic_facets(force=True)
         self._sync_filter_ui_state()
+
+    def _on_session_pick_mode_changed(self) -> None:
+        """Arm or disarm table click-to-pick session mode across both tables."""
+        active = self._filter_sidebar.is_session_pick_mode_active()
+        for table_view in (self._connected.table_view, self._disconnected.table_view):
+            table_view.session_pick_active = active
+            if active:
+                table_view.viewport().setCursor(Qt.CursorShape.CrossCursor)
+            else:
+                table_view.viewport().unsetCursor()
+
+    def _on_table_session_picked(self, session_id: int | None) -> None:
+        """Apply the picked player row's session filter and exit table pick mode."""
+        self._filter_sidebar.set_session_pick_mode(active=False)
+        if session_id is None:
+            return
+        target = SessionFilterState.FILTER_CURRENT if session_id == SessionTracker.get_current_session_id() else session_id
+        self._disconnected.set_selected_session_filter(target)
 
     def _on_player_filter_changed(self, criteria: PlayerFilterCriteria) -> None:
         """Apply updated faceted player filter criteria and reset table pagination."""
