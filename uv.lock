@@ -1089,7 +1089,7 @@ wheels = [
 
 [[package]]
 name = "session-sniffer"
-version = "1.5.3+20261204.2141"
+version = "1.5.4rc1+20261208.615"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp" },
