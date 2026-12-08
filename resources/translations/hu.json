@@ -146,7 +146,6 @@
     "Aggregate z-score threshold across all tracked IPs for detecting session-wide traffic drift.": "Összesített z-érték küszöbérték az összes követett IP-címre vonatkozóan a munkamenetszintű forgalomeltolódás észleléséhez.",
     "Alert": "Riasztás",
     "All": "Összes",
-    "All ({count})": "Összes ({count})",
     "All Columns": "Összes oszlop",
     "All Countries…": "Összes ország…",
     "All Files": "Minden fájl",

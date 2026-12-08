@@ -146,7 +146,6 @@
     "Aggregate z-score threshold across all tracked IPs for detecting session-wide traffic drift.": "Samla z-skår-terskel på tvers av alle spora IP-ar for å oppdaga trafikkendringar i heile økta.",
     "Alert": "Varsel",
     "All": "Alle",
-    "All ({count})": "Alle ({count})",
     "All Columns": "Alle kolonnar",
     "All Countries…": "Alle land…",
     "All Files": "Alle filer",

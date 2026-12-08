@@ -146,7 +146,6 @@
     "Aggregate z-score threshold across all tracked IPs for detecting session-wide traffic drift.": "Souhrnný práh z-skóre napříč všemi sledovanými IP pro detekci celorelačního posunu provozu.",
     "Alert": "Upozornění",
     "All": "Vše",
-    "All ({count})": "Vše ({count})",
     "All Columns": "Všechny sloupce",
     "All Countries…": "Všechny země…",
     "All Files": "Všechny soubory",

@@ -249,7 +249,7 @@ SHARED_APP_MESSAGE_KEYS: Final[tuple[str, ...]] = (
     'Disconnected players will appear here.',
     'Rows:',
     'Page:',
-    'All ({count})',
+    'All',
     'MERGE',
     'SPLIT',
     'CLEAR',

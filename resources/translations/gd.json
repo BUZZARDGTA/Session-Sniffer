@@ -146,7 +146,6 @@
     "Aggregate z-score threshold across all tracked IPs for detecting session-wide traffic drift.": "Tairsgeach sgòr-z iomlan thar gach IP air a lorg airson gluasad trafaig air feadh an t-seisein a lorg.",
     "Alert": "Brath-rabhaidh",
     "All": "Na h-uile",
-    "All ({count})": "Na h-uile ({count})",
     "All Columns": "A h-uile colbh",
     "All Countries…": "Gach dùthaich…",
     "All Files": "A h-uile faidhle",

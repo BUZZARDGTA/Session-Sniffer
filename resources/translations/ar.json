@@ -146,7 +146,6 @@
     "Aggregate z-score threshold across all tracked IPs for detecting session-wide traffic drift.": "عتبة الدرجة المعيارية (z-score) المجمّعة عبر جميع عناوين IP المتتبَّعة لاكتشاف انحراف حركة المرور على مستوى الجلسة.",
     "Alert": "تنبيه",
     "All": "الكل",
-    "All ({count})": "الكل ({count})",
     "All Columns": "جميع الأعمدة",
     "All Countries…": "جميع الدول…",
     "All Files": "جميع الملفات",

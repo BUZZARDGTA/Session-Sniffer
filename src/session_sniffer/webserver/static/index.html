@@ -3401,7 +3401,6 @@
             rows_label: 'Rows:',
             page_label: 'Page:',
             all: 'All',
-            all_count: 'All ({count})',
             previous_page: 'Previous Page',
             next_page: 'Next Page',
             current_session: 'Current Session',
@@ -3927,6 +3926,9 @@
             document.getElementById('modalCloseFooterBtn').textContent = currentI18n.close;
             document.getElementById('connectedRowsLabel').textContent = currentI18n.rows_label;
             document.getElementById('disconnectedRowsLabel').textContent = currentI18n.rows_label;
+            document.querySelectorAll('#connectedRowsSelect option[value="0"], #disconnectedRowsSelect option[value="0"]').forEach(opt => {
+                opt.textContent = currentI18n.all || 'All';
+            });
             document.getElementById('connectedPageLabel').textContent = currentI18n.page_label;
             document.getElementById('disconnectedPageLabel').textContent = currentI18n.page_label;
             document.getElementById('connectedPrevPageBtn').setAttribute('aria-label', currentI18n.previous_page);
@@ -4856,7 +4858,7 @@
             if (rowsSelect) {
                 const allOption = rowsSelect.querySelector('option[value="0"]');
                 if (allOption) {
-                    allOption.textContent = formatTemplateCount(currentI18n.all_count || 'All ({count})', totalRows);
+                    allOption.textContent = currentI18n.all || 'All';
                 }
                 if (rowsSelect.value !== String(state.rowsPerPage)) {
                     rowsSelect.value = String(state.rowsPerPage);

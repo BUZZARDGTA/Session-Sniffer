@@ -146,7 +146,6 @@
     "Aggregate z-score threshold across all tracked IPs for detecting session-wide traffic drift.": "საერთო z-ქულის ზღურბლი ყველა თვალყურდადებულ IP-ზე სესიის მასშტაბის ტრაფიკის გადახრის აღმოსაჩენად.",
     "Alert": "განგაში",
     "All": "ყველა",
-    "All ({count})": "ყველა ({count})",
     "All Columns": "ყველა სვეტი",
     "All Countries…": "ყველა ქვეყანა…",
     "All Files": "ყველა ფაილი",

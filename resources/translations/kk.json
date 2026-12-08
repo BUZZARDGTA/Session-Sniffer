@@ -146,7 +146,6 @@
     "Aggregate z-score threshold across all tracked IPs for detecting session-wide traffic drift.": "Бүкіл сессия бойынша трафиктің ауытқуын анықтауға арналған барлық бақыланатын IP-лер бойынша жиынтық z-score шегі.",
     "Alert": "Ескерту",
     "All": "Барлығы",
-    "All ({count})": "Барлығы ({count})",
     "All Columns": "Барлық бағандар",
     "All Countries…": "Барлық елдер…",
     "All Files": "Барлық файлдар",

@@ -72,8 +72,6 @@ class SessionTableSection(QWidget):
         self._is_expanded = True
         self._is_connected = is_connected
         self._rows_keyboard_editing = False
-        self._has_synced_paging = False
-        self._last_total_count = 0
         self._spinbox_guards: list[QObject] = []
 
         if is_connected:
@@ -467,9 +465,7 @@ class SessionTableSection(QWidget):
         self._rows_label.setToolTip(tr('Rows per page (0 = show all)'))
         self._rows_per_page_spinbox.setToolTip(self._rows_per_page_tooltip())
         if self._rows_per_page <= 0:
-            self._rows_per_page_spinbox.setSpecialValueText(
-                tr('All ({count})', count=self._last_total_count) if self._has_synced_paging else tr('All'),
-            )
+            self._rows_per_page_spinbox.setSpecialValueText(tr('All'))
         self._page_label.setText(tr('Page:'))
         self._page_label.setToolTip(tr('Current page when rows are limited.'))
         self._page_spinbox.setToolTip(tr('Jump between pages when a row limit is set.'))
@@ -799,8 +795,6 @@ class SessionTableSection(QWidget):
     ) -> None:
         """Called from _update_gui to keep spinbox decorations in sync."""
         self._rows_per_page = rows_per_page
-        self._has_synced_paging = True
-        self._last_total_count = total_count
 
         if not self._rows_keyboard_editing:
             self._rows_per_page_spinbox.setRange(0, 5000)
@@ -814,7 +808,7 @@ class SessionTableSection(QWidget):
             else:
                 self._rows_per_page_spinbox.setPrefix('')
                 self._rows_per_page_spinbox.setSuffix('')
-                self._rows_per_page_spinbox.setSpecialValueText(tr('All ({count})', count=total_count))
+                self._rows_per_page_spinbox.setSpecialValueText(tr('All'))
 
         self._current_page, self._total_pages = self._sync_paging_controls(
             total_rows=max(self.last_count, 0),

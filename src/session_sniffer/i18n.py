@@ -640,7 +640,6 @@ def get_web_panel_i18n() -> dict[str, str]:
         'rows_label': tr('Rows:'),
         'page_label': tr('Page:'),
         'all': tr('All'),
-        'all_count': tr('All ({count})'),
         'previous_page': tr('Previous Page'),
         'next_page': tr('Next Page'),
         'current_session': tr('Current Session'),

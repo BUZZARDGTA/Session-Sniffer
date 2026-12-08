@@ -146,7 +146,6 @@
     "Aggregate z-score threshold across all tracked IPs for detecting session-wide traffic drift.": "Kopējais z-vērtības slieksnis visām izsekotajām IP adresēm visas sesijas datplūsmas novirzes noteikšanai.",
     "Alert": "Brīdinājums",
     "All": "Visi",
-    "All ({count})": "Visi ({count})",
     "All Columns": "Visas kolonnas",
     "All Countries…": "Visas valstis…",
     "All Files": "Visi faili",

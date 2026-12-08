@@ -146,7 +146,6 @@
     "Aggregate z-score threshold across all tracked IPs for detecting session-wide traffic drift.": "Seuil de score z agrégé sur toutes les IP suivies pour détecter une dérive globale du trafic de la session.",
     "Alert": "Alerte",
     "All": "Tout",
-    "All ({count})": "Tout ({count})",
     "All Columns": "Toutes les colonnes",
     "All Countries…": "Tous les pays…",
     "All Files": "Tous les fichiers",

@@ -146,7 +146,6 @@
     "Aggregate z-score threshold across all tracked IPs for detecting session-wide traffic drift.": "所有受追蹤 IP 的彙總 z-score 閾值，用於偵測全工作階段的流量漂移。",
     "Alert": "警示",
     "All": "全部",
-    "All ({count})": "全部 ({count})",
     "All Columns": "所有欄",
     "All Countries…": "所有國家/地區…",
     "All Files": "所有檔案",

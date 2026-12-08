@@ -146,7 +146,6 @@
     "Aggregate z-score threshold across all tracked IPs for detecting session-wide traffic drift.": "Ekigero kya z-score eky'awamu ku IP zonna ezinoonyerezebwako okulaba enkyukakyuka y'entambula mu lutuula lwonna.",
     "Alert": "Okutemya",
     "All": "Byonna",
-    "All ({count})": "Byonna ({count})",
     "All Columns": "Kolamu Zonna",
     "All Countries…": "Ensi zonna…",
     "All Files": "Fayiro Zonna",

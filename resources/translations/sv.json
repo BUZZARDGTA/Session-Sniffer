@@ -146,7 +146,6 @@
     "Aggregate z-score threshold across all tracked IPs for detecting session-wide traffic drift.": "Samlad z-poängtröskel för alla spårade IP-adresser för att upptäcka sessionsomfattande trafikavvikelser.",
     "Alert": "Varning",
     "All": "Alla",
-    "All ({count})": "Alla ({count})",
     "All Columns": "Alla kolumner",
     "All Countries…": "Alla länder…",
     "All Files": "Alla filer",

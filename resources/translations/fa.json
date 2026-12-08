@@ -146,7 +146,6 @@
     "Aggregate z-score threshold across all tracked IPs for detecting session-wide traffic drift.": "آستانهٔ تجمیعی z-score در تمام IPهای ردیابی‌شده برای تشخیص تغییر کلی ترافیک در سطح نشست.",
     "Alert": "اعلان هشدار",
     "All": "همه",
-    "All ({count})": "همه ({count})",
     "All Columns": "همهٔ ستون‌ها",
     "All Countries…": "همه کشورها…",
     "All Files": "همهٔ فایل‌ها",

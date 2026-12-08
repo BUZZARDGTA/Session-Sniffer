@@ -146,7 +146,6 @@
     "Aggregate z-score threshold across all tracked IPs for detecting session-wide traffic drift.": "Сукупний поріг z-оцінки за всіма відстежуваними IP для виявлення загального зміщення трафіку сесії.",
     "Alert": "Тривога",
     "All": "Усі",
-    "All ({count})": "Усі ({count})",
     "All Columns": "Усі стовпці",
     "All Countries…": "Усі країни…",
     "All Files": "Усі файли",

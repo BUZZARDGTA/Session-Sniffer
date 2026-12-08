@@ -146,7 +146,6 @@
     "Aggregate z-score threshold across all tracked IPs for detecting session-wide traffic drift.": "Kaikkien seurattujen IP-osoitteiden yhdistetty z-pistemääräraja istunnonlaajuisen liikennemuutoksen havaitsemiseksi.",
     "Alert": "Hälytys",
     "All": "Kaikki",
-    "All ({count})": "Kaikki ({count})",
     "All Columns": "Kaikki sarakkeet",
     "All Countries…": "Kaikki maat…",
     "All Files": "Kaikki tiedostot",

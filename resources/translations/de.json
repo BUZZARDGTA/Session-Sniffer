@@ -146,7 +146,6 @@
     "Aggregate z-score threshold across all tracked IPs for detecting session-wide traffic drift.": "Aggregierter Z-Wert-Schwellenwert über alle erfassten IPs zur Erkennung sitzungsweiter Traffic-Abweichungen.",
     "Alert": "Alarm",
     "All": "Alle",
-    "All ({count})": "Alle ({count})",
     "All Columns": "Alle Spalten",
     "All Countries…": "Alle Länder…",
     "All Files": "Alle Dateien",

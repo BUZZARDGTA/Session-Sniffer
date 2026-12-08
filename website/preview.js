@@ -2453,7 +2453,7 @@
         var stepIdx = ROWS_LIMIT_STEPS.indexOf(rowLimit);
 
         if (rowsVal) {
-            rowsVal.textContent = rowLimit === 0 ? tApp('All ({count})', { count: totalCount }) : String(rowLimit);
+            rowsVal.textContent = rowLimit === 0 ? tApp('All') : String(rowLimit);
         }
         if (rowsUp) {
             rowsUp.disabled = stepIdx >= ROWS_LIMIT_STEPS.length - 1;

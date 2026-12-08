@@ -146,7 +146,6 @@
     "Aggregate z-score threshold across all tracked IPs for detecting session-wide traffic drift.": "Ukupni prag z-vrijednosti za sve praćene IP adrese za otkrivanje odstupanja prometa na razini cijele sesije.",
     "Alert": "Upozorenje",
     "All": "Sve",
-    "All ({count})": "Sve ({count})",
     "All Columns": "Svi stupci",
     "All Countries…": "Sve države…",
     "All Files": "Sve datoteke",

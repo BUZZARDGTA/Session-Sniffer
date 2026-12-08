@@ -146,7 +146,6 @@
     "Aggregate z-score threshold across all tracked IPs for detecting session-wide traffic drift.": "סף z-score מצטבר בכל כתובות ה-IP שבמעקב לזיהוי סטייה כללית בתעבורת הסשן.",
     "Alert": "התרעה",
     "All": "הכול",
-    "All ({count})": "הכול ({count})",
     "All Columns": "כל העמודות",
     "All Countries…": "כל המדינות…",
     "All Files": "כל הקבצים",

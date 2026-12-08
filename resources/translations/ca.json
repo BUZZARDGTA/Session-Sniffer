@@ -146,7 +146,6 @@
     "Aggregate z-score threshold across all tracked IPs for detecting session-wide traffic drift.": "Llindar de puntuació z agregada entre totes les IP rastrejades per detectar desviacions globals del trànsit de la sessió.",
     "Alert": "Alerta",
     "All": "Tot",
-    "All ({count})": "Tot ({count})",
     "All Columns": "Totes les columnes",
     "All Countries…": "Tots els països…",
     "All Files": "Tots els fitxers",
