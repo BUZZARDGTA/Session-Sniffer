@@ -3137,6 +3137,7 @@
     "{label}: \"{value}\" is not a valid IPv4 address.": "{label}: chan e seòladh IPv4 dligheach a th' ann an \"{value}\".",
     "{label}: \"{value}\" is not a valid MAC address (expected format: AA:BB:CC:DD:EE:FF).": "{label}: chan e seòladh MAC dligheach a th' ann an \"{value}\" (cruth ris a bheil dùil: AA:BB:CC:DD:EE:FF).",
     "{label}: \"{value}\" is not a valid color.": "{label}: chan e dath dligheach a th' ann an \"{value}\".",
+    "{label}: \"{value}\" is not a valid version (expected format: e.g. 1.5.4 or 1.5.4rc1).": "{label}: chan e tionndadh dligheach a th' ann an \"{value}\" (cruth ris a bheil dùil: m.e. 1.5.4 no 1.5.4rc1).",
     "{label}: Please enter a valid IPv4 address or choose a preset under Network Access.": "{label}: Cuir a-steach seòladh IPv4 dligheach no tagh roghainn fo Inntrigeadh lìonra.",
     "{label}: filter expression has unbalanced parentheses.": "{label}: tha camagan mì-chothromach aig an abairt chriathraidh.",
     "{label}: invalid BPF filter expression ({error}).": "{label}: abairt chriathraidh BPF mì-dhligheach ({error}).",

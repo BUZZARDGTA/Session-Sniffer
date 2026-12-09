@@ -89,6 +89,7 @@ SETTING_METADATA: dict[str, SettingMeta] = {
     'updater_skipped_version': SettingMeta(
         category='General', group='Updater', display_label='Skipped Version', setting_type=SettingType.STRING,
         tooltip='Specific version to skip when checking for updates automatically on startup. Leave empty to not skip any version.',
+        max_length=64,
     ),
     'userip_backup_frequency': SettingMeta(
         category='General', group='UserIP Databases', display_label='Backup Frequency', setting_type=SettingType.ENUM,

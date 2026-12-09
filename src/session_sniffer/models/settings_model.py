@@ -9,7 +9,6 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
-from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, ConfigDict, ValidationInfo, field_validator, model_validator
 from PySide6.QtGui import QColor, QKeySequence
 
@@ -33,6 +32,7 @@ from session_sniffer.utils import (
     check_case_insensitive_and_exact_match,
     custom_str_to_bool,
     custom_str_to_nonetype,
+    parse_version,
     validate_and_strip_balanced_outer_parens,
 )
 from session_sniffer.utils_exceptions import InvalidBooleanValueError, InvalidNoneTypeValueError, NoMatchFoundError, ParenthesisMismatchError
@@ -801,9 +801,8 @@ class SettingsModel(BaseModel):
                 none_value, _ = custom_str_to_nonetype(value)
             except InvalidNoneTypeValueError:
                 stripped = value.strip()
-                try:
-                    parsed_version = Version(stripped)
-                except InvalidVersion:
+                parsed_version = parse_version(stripped)
+                if parsed_version is None:
                     cls._set_flag(info)
                     return cast('str | None', cls._get_default_for_field(info))
 

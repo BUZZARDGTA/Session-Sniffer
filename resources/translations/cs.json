@@ -3137,6 +3137,7 @@
     "{label}: \"{value}\" is not a valid IPv4 address.": "{label}: „{value}“ není platná IPv4 adresa.",
     "{label}: \"{value}\" is not a valid MAC address (expected format: AA:BB:CC:DD:EE:FF).": "{label}: „{value}“ není platná MAC adresa (očekávaný formát: AA:BB:CC:DD:EE:FF).",
     "{label}: \"{value}\" is not a valid color.": "{label}: „{value}“ není platná barva.",
+    "{label}: \"{value}\" is not a valid version (expected format: e.g. 1.5.4 or 1.5.4rc1).": "{label}: „{value}“ není platná verze (očekávaný formát: např. 1.5.4 nebo 1.5.4rc1).",
     "{label}: Please enter a valid IPv4 address or choose a preset under Network Access.": "{label}: Zadejte prosím platnou IPv4 adresu nebo vyberte předvolbu v sekci Síťový přístup.",
     "{label}: filter expression has unbalanced parentheses.": "{label}: výraz filtru má nevyvážené závorky.",
     "{label}: invalid BPF filter expression ({error}).": "{label}: neplatný výraz BPF filtru ({error}).",

@@ -32,7 +32,7 @@ from session_sniffer.player.registry import PlayersRegistry
 from session_sniffer.rendering_core.events import wake_rendering_core
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings import SETTING_METADATA, Settings, SettingType
-from session_sniffer.utils import validate_and_strip_balanced_outer_parens
+from session_sniffer.utils import parse_version, validate_and_strip_balanced_outer_parens
 from session_sniffer.utils_exceptions import ParenthesisMismatchError
 from session_sniffer.webserver import (
     WEBSERVER_LAN_HOST,
@@ -98,6 +98,15 @@ def validate_settings_values(values: dict[str, SettingValue]) -> list[str]:
         elif key == 'discord_presence_title' and isinstance(value, str) and 0 < len(value) < _DISCORD_PRESENCE_TITLE_MIN_LEN:
             errors.append(tr('Presence Title must be either empty (to disable) or at least 2 characters long.'))
 
+        elif key == 'updater_skipped_version' and isinstance(value, str) and parse_version(value) is None:
+            errors.append(
+                tr(
+                    '{label}: "{value}" is not a valid version (expected format: e.g. 1.5.4 or 1.5.4rc1).',
+                    label=tr(meta.display_label),
+                    value=value,
+                ),
+            )
+
     if bool(values.get('discord_webhook_enabled')):
         url_value = values.get('discord_webhook_url')
         if not isinstance(url_value, str) or not is_valid_webhook_url(url_value):
@@ -143,6 +152,16 @@ def validate_settings_values(values: dict[str, SettingValue]) -> list[str]:
             )
 
     return errors
+
+
+def normalize_setting_value(key: str, value: SettingValue) -> SettingValue:
+    """Return the canonical persisted form of *value* for setting *key*."""
+    if SETTING_METADATA[key].setting_type == SettingType.MAC_ADDRESS and isinstance(value, str):
+        return format_mac_address(value)
+    if key == 'updater_skipped_version' and isinstance(value, str):
+        parsed_version = parse_version(value)
+        return str(parsed_version) if parsed_version is not None else value
+    return value
 
 
 def apply_runtime_settings_changes(

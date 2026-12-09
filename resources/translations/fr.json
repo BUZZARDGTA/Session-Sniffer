@@ -3137,6 +3137,7 @@
     "{label}: \"{value}\" is not a valid IPv4 address.": "{label} : « {value} » n'est pas une adresse IPv4 valide.",
     "{label}: \"{value}\" is not a valid MAC address (expected format: AA:BB:CC:DD:EE:FF).": "{label} : « {value} » n'est pas une adresse MAC valide (format attendu : AA:BB:CC:DD:EE:FF).",
     "{label}: \"{value}\" is not a valid color.": "{label} : « {value} » n'est pas une couleur valide.",
+    "{label}: \"{value}\" is not a valid version (expected format: e.g. 1.5.4 or 1.5.4rc1).": "{label} : « {value} » n'est pas une version valide (format attendu : ex. 1.5.4 ou 1.5.4rc1).",
     "{label}: Please enter a valid IPv4 address or choose a preset under Network Access.": "{label} : veuillez saisir une adresse IPv4 valide ou choisir un mode sous Accès réseau.",
     "{label}: filter expression has unbalanced parentheses.": "{label} : l'expression de filtre comporte des parenthèses non équilibrées.",
     "{label}: invalid BPF filter expression ({error}).": "{label} : expression de filtre BPF invalide ({error}).",

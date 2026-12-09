@@ -18,6 +18,8 @@ from datetime import UTC, datetime, tzinfo
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
+from packaging.version import Version
+
 if sys.platform == 'win32':
     import winreg
 
@@ -44,8 +46,6 @@ from session_sniffer.utils_exceptions import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
-
-    from packaging.version import Version
 
 logger = logging.getLogger(__name__)
 
@@ -360,6 +360,14 @@ def get_file_signature(file_path: Path) -> FileSignature | None:
     except OSError:
         return None
     return stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size, stat.st_ino
+
+
+def parse_version(version_str: str) -> Version | None:
+    """Parse *version_str* as a PEP 440 `Version`, returning `None` if invalid or exceeding integer-digit limits."""
+    try:
+        return Version(version_str)
+    except ValueError:
+        return None
 
 
 def format_project_version_date(version: Version, *, local_time: bool = False) -> str:

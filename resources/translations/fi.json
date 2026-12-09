@@ -3137,6 +3137,7 @@
     "{label}: \"{value}\" is not a valid IPv4 address.": "{label}: \"{value}\" ei ole kelvollinen IPv4-osoite.",
     "{label}: \"{value}\" is not a valid MAC address (expected format: AA:BB:CC:DD:EE:FF).": "{label}: \"{value}\" ei ole kelvollinen MAC-osoite (odotettu muoto: AA:BB:CC:DD:EE:FF).",
     "{label}: \"{value}\" is not a valid color.": "{label}: \"{value}\" ei ole kelvollinen väri.",
+    "{label}: \"{value}\" is not a valid version (expected format: e.g. 1.5.4 or 1.5.4rc1).": "{label}: \"{value}\" ei ole kelvollinen versio (odotettu muoto: esim. 1.5.4 tai 1.5.4rc1).",
     "{label}: Please enter a valid IPv4 address or choose a preset under Network Access.": "{label}: Anna kelvollinen IPv4-osoite tai valitse esiasetus kohdasta Verkkoyhteys.",
     "{label}: filter expression has unbalanced parentheses.": "{label}: suodatinlausekkeessa on parittomia sulkeita.",
     "{label}: invalid BPF filter expression ({error}).": "{label}: virheellinen BPF-suodatinlauseke ({error}).",

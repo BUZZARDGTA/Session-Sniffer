@@ -34,7 +34,12 @@ from session_sniffer.guis._dialog_mixins import UnsavedChangesMixin, equalize_bu
 from session_sniffer.guis._settings_discord_mixin import SettingsDialogDiscordMixin, build_discord_info_group
 from session_sniffer.guis._settings_hrm_mixin import SettingsDialogHighRateMonitorMixin
 from session_sniffer.guis._settings_looky_mixin import SettingsDialogLookyMixin
-from session_sniffer.guis._settings_runtime import SettingValue, apply_runtime_settings_changes, validate_settings_values
+from session_sniffer.guis._settings_runtime import (
+    SettingValue,
+    apply_runtime_settings_changes,
+    normalize_setting_value,
+    validate_settings_values,
+)
 from session_sniffer.guis._settings_shortcuts_widgets import (
     HotkeyEditWidget,
     create_hotkey_widget,
@@ -84,7 +89,7 @@ from session_sniffer.guis.utils import (
 from session_sniffer.guis.window_layout import restore_window_layout
 from session_sniffer.i18n import normalize_language_code, tr
 from session_sniffer.networking.looky_system import LookyState
-from session_sniffer.networking.utils import format_mac_address, is_ipv4_address
+from session_sniffer.networking.utils import is_ipv4_address
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings import SETTING_CATEGORIES_ORDER, SETTING_DEFAULTS, SETTING_METADATA, SettingMeta, SettingType
 from session_sniffer.settings.settings import Settings
@@ -736,12 +741,9 @@ class SettingsDialog(
         process_pid_modified = process_selector is not None and self._is_setting_modified('capture_filter_process_pid', process_selector)
 
         for key, value in new_values.items():
-            if SETTING_METADATA[key].setting_type == SettingType.MAC_ADDRESS and isinstance(value, str):
-                formatted_value: SettingValue = format_mac_address(value)
-                new_values[key] = formatted_value
-                setattr(Settings, key, formatted_value)
-            else:
-                setattr(Settings, key, value)
+            normalized_value = normalize_setting_value(key, value)
+            new_values[key] = normalized_value
+            setattr(Settings, key, normalized_value)
 
         if process_selector is not None:
             if (

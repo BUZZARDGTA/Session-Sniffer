@@ -3137,6 +3137,7 @@
     "{label}: \"{value}\" is not a valid IPv4 address.": "{label}: \"{value}\" är inte en giltig IPv4-adress.",
     "{label}: \"{value}\" is not a valid MAC address (expected format: AA:BB:CC:DD:EE:FF).": "{label}: \"{value}\" är inte en giltig MAC-adress (förväntat format: AA:BB:CC:DD:EE:FF).",
     "{label}: \"{value}\" is not a valid color.": "{label}: \"{value}\" är inte en giltig färg.",
+    "{label}: \"{value}\" is not a valid version (expected format: e.g. 1.5.4 or 1.5.4rc1).": "{label}: \"{value}\" är inte en giltig version (förväntat format: t.ex. 1.5.4 eller 1.5.4rc1).",
     "{label}: Please enter a valid IPv4 address or choose a preset under Network Access.": "{label}: Ange en giltig IPv4-adress eller välj en förinställning under Nätverksåtkomst.",
     "{label}: filter expression has unbalanced parentheses.": "{label}: filteruttrycket har obalanserade parenteser.",
     "{label}: invalid BPF filter expression ({error}).": "{label}: ogiltigt BPF-filteruttryck ({error}).",

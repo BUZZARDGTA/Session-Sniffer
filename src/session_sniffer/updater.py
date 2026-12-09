@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import requests
-from packaging.version import InvalidVersion, Version
+from packaging.version import Version
 from pydantic import ValidationError
 
 from session_sniffer import msgbox
@@ -38,6 +38,7 @@ from session_sniffer.utils import (
     ensure_app_dir_ownership,
     format_project_version,
     is_pyinstaller_compiled,
+    parse_version,
     repair_sudo_file_ownership,
     spawn_detached_relaunch,
 )
@@ -440,27 +441,23 @@ def _handle_update_decision(
     candidate = Version(candidate_info.version)
     if candidate <= CURRENT_VERSION:
         if Settings.updater_skipped_version is not None:
-            try:
-                if Version(Settings.updater_skipped_version) <= CURRENT_VERSION:
-                    Settings.updater_skipped_version = None
-                    Settings.rewrite_settings_file()
-            except InvalidVersion:
+            skipped_version = parse_version(Settings.updater_skipped_version)
+            if skipped_version is None or skipped_version <= CURRENT_VERSION:
                 Settings.updater_skipped_version = None
                 Settings.rewrite_settings_file()
         return (UpdateCheckOutcome.PROCEED, None)
 
     if not ignore_skipped and Settings.updater_skipped_version is not None:
-        try:
-            skipped_version = Version(Settings.updater_skipped_version)
-            if candidate <= skipped_version:
-                logger.info(
-                    'Update available (%s) but version is skipped by user configuration (%s); skipping prompt.',
-                    format_project_version(candidate),
-                    Settings.updater_skipped_version,
-                )
-                return (UpdateCheckOutcome.PROCEED, None)
-        except InvalidVersion:
+        skipped_version = parse_version(Settings.updater_skipped_version)
+        if skipped_version is None:
             logger.warning('Invalid version format in updater_skipped_version: %r', Settings.updater_skipped_version)
+        elif candidate <= skipped_version:
+            logger.info(
+                'Update available (%s) but version is skipped by user configuration (%s); skipping prompt.',
+                format_project_version(candidate),
+                Settings.updater_skipped_version,
+            )
+            return (UpdateCheckOutcome.PROCEED, None)
 
     if sys.platform.startswith('linux') and (candidate_info.linux_download_url is None or not candidate_info.linux_download_url):
         logger.info('Update available (%s) but no Linux binary was published; skipping update.', format_project_version(candidate))

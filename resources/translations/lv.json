@@ -3137,6 +3137,7 @@
     "{label}: \"{value}\" is not a valid IPv4 address.": "{label}: \"{value}\" nav derīga IPv4 adrese.",
     "{label}: \"{value}\" is not a valid MAC address (expected format: AA:BB:CC:DD:EE:FF).": "{label}: \"{value}\" nav derīga MAC adrese (gaidāmais formāts: AA:BB:CC:DD:EE:FF).",
     "{label}: \"{value}\" is not a valid color.": "{label}: \"{value}\" nav derīga krāsa.",
+    "{label}: \"{value}\" is not a valid version (expected format: e.g. 1.5.4 or 1.5.4rc1).": "{label}: \"{value}\" nav derīga versija (gaidāmais formāts: piem., 1.5.4 vai 1.5.4rc1).",
     "{label}: Please enter a valid IPv4 address or choose a preset under Network Access.": "{label}: Ievadiet derīgu IPv4 adresi vai izvēlieties priekšiestatījumu sadaļā Tīkla piekļuve.",
     "{label}: filter expression has unbalanced parentheses.": "{label}: filtra izteiksmei ir nesabalansētas iekavas.",
     "{label}: invalid BPF filter expression ({error}).": "{label}: nederīga BPF filtra izteiksme ({error}).",
