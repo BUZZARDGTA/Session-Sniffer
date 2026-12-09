@@ -1,16 +1,16 @@
 {
     "latest_prerelease": {
-        "version": "1.5.4rc1+20261208.615",
-        "release_url": "https://github.com/BUZZARDGTA/Session-Sniffer/releases/tag/v1.5.4rc.1%2B20261208.0615",
-        "download_url": "https://github.com/BUZZARDGTA/Session-Sniffer/releases/download/v1.5.4rc.1%2B20261208.0615/Session_Sniffer.exe",
-        "sha256": "ac0724db818003996d79b02954f654e8dd2a08a1fde37df07b9725ffaa70fe94",
-        "file_size": 46950412,
-        "linux_download_url": "https://github.com/BUZZARDGTA/Session-Sniffer/releases/download/v1.5.4rc.1%2B20261208.0615/Session_Sniffer",
-        "linux_sha256": "983a0b95b750349758f54fd35f2109037ec24cb00ff3970743f69b214538065f",
-        "linux_file_size": 94474032,
-        "darwin_download_url": "https://github.com/BUZZARDGTA/Session-Sniffer/releases/download/v1.5.4rc.1%2B20261208.0615/Session_Sniffer_macOS",
-        "darwin_sha256": "8c63126d88af620c3b1e3dd6694a1dfd80198030a38c54b619cb11696bd5fe80",
-        "darwin_file_size": 45928336,
+        "version": "1.5.4rc2+20261209.1853",
+        "release_url": "https://github.com/BUZZARDGTA/Session-Sniffer/releases/tag/v1.5.4rc.2%2B20261209.1853",
+        "download_url": "https://github.com/BUZZARDGTA/Session-Sniffer/releases/download/v1.5.4rc.2%2B20261209.1853/Session_Sniffer.exe",
+        "sha256": "05d4afda350ceeb89c0cfb8f952928d01e6b8c5b700380c4c94d695800fd0b1b",
+        "file_size": 47373452,
+        "linux_download_url": "https://github.com/BUZZARDGTA/Session-Sniffer/releases/download/v1.5.4rc.2%2B20261209.1853/Session_Sniffer",
+        "linux_sha256": "f0ca7959b346e93f460d478cdee83ce40f42e05daed3de6fb08ca1fc60f3c198",
+        "linux_file_size": 94885168,
+        "darwin_download_url": "https://github.com/BUZZARDGTA/Session-Sniffer/releases/download/v1.5.4rc.2%2B20261209.1853/Session_Sniffer_macOS",
+        "darwin_sha256": "f4783c0643858ecb982b5a03f4c507574d7058a1d8d06da233921544dd8b671c",
+        "darwin_file_size": 46340288,
         "is_prerelease": true
     },
     "latest_stable": {
