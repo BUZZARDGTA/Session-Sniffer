@@ -23,7 +23,8 @@ Run the sync script whenever you update themes, icons, version, or translations 
 - `assets/themes.generated.css` — All 6 built-in themes (`Dark`, `Light`, `Midnight`, `Dracula`, `Nord`, `Solarized Light`) and their 20 color tokens from `src/session_sniffer/models/themes.py`.
 - `assets/app-data.generated.js` — Theme metadata, all 33 languages from `src/session_sniffer/i18n.py`, latest stable release version (Git tags / `pyproject.toml`), full Git commit & release-tag history metadata (2021–2026), and the shared inline SVG sprite compiled from desktop icons in `resources/icons/` plus website-only icons in `website/icons/`.
 - `assets/i18n/<lang>.js` — 32 lazy-loaded per-language bundles merging shared desktop UI & theme translations from `resources/translations/<lang>.json` with website copy from `website/translations/<lang>.json` (full RTL support for `ar`, `fa`, `he`).
-- `assets/app_icon.svg` — Verbatim radar icon copied from `resources/icons/app_icon.svg`.
+- `assets/brand_ukraine.svg` — Website brand logo & favicon copied from `website/icons/brand_ukraine.svg`.
+- `assets/pure-css-snow-animation.gif` — Seasonal December snowfall animation copied from `resources/images/pure-css-snow-animation.gif`.
 - `assets/covers/*` — Self-hosted optimized WebP game jackets and SVG/WebP software icons for the Supported Games & Software Explorer (zero third-party image requests).
 - `assets/flags/*.png` — Demo country flags copied from `resources/images/country_flags/`.
 - `assets/history/*.png` — Self-hosted historical UI screenshots spanning 2021 (`PS3 Blacklist Sniffer`) through `v1.5.0` (`PySide6`).

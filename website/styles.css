@@ -127,8 +127,8 @@ code {
 }
 
 .icon-brand {
-    width: 24px;
-    height: 24px;
+    width: 100%;
+    height: 100%;
 }
 
 .icon-sm {
@@ -501,8 +501,8 @@ summary:focus-visible {
     width: 34px;
     height: 34px;
     border-radius: 8px;
-    background: rgba(72, 183, 116, 0.12);
-    border: 1px solid rgba(72, 183, 116, 0.34);
+    overflow: hidden;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 }
 
 .brand-text {
@@ -2115,11 +2115,6 @@ summary:focus-visible {
     height: 30px;
 }
 
-.footer-top .brand-mark .icon-brand {
-    width: 20px;
-    height: 20px;
-}
-
 .footer-top .brand-name {
     font-size: 15px;
 }
@@ -2660,11 +2655,6 @@ summary:focus-visible {
         height: 32px;
         border-radius: 8px;
         flex-shrink: 0;
-    }
-
-    .brand-mark .icon-brand {
-        width: 21px;
-        height: 21px;
     }
 
     .brand-text {

@@ -81,7 +81,7 @@ _DEFAULT_FALLBACK_VERSION: Final = 'v1.5.0'
 _WEBSITE_HTML_FILES: Final[tuple[str, ...]] = ('index.html', 'demo.html', 'history.html', '404.html')
 _LIGHT_LUMINANCE_THRESHOLD: Final = 140.0
 _PREDECESSOR_COMMITS_COUNT: Final = 99  # PS3-Blacklist-Sniffer (94) + PC-Blacklist-Sniffer (5)
-_PRESERVE_COLOR_SITE_ICONS: Final[frozenset[str]] = frozenset({'linux', 'windows'})
+_PRESERVE_COLOR_SITE_ICONS: Final[frozenset[str]] = frozenset({'brand_ukraine', 'linux', 'windows'})
 
 # Canonical columns rendered in the website's interactive Connected & Disconnected preview tables.
 PREVIEW_TABLE_COLUMNS: Final[tuple[str, ...]] = (
@@ -898,12 +898,15 @@ def _stamp_html_asset_versions(asset_version: str, *, display_version: str, app_
 
 
 def _sync_static_assets() -> None:
-    """Copy `app_icon.svg`, snowfall GIF, and required country flag PNGs into `website/assets/`."""
+    """Copy `brand_ukraine.svg`, snowfall GIF, and required country flag PNGs into `website/assets/`."""
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     FLAGS_OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    app_icon_text = (ICONS_SRC_DIR / 'app_icon.svg').read_text(encoding='utf-8')
-    _write_crlf_text(ASSETS_DIR / 'app_icon.svg', app_icon_text)
+    brand_icon_text = (SITE_ICONS_DIR / 'brand_ukraine.svg').read_text(encoding='utf-8')
+    _write_crlf_text(ASSETS_DIR / 'brand_ukraine.svg', brand_icon_text)
+    stale_app_icon = ASSETS_DIR / 'app_icon.svg'
+    if stale_app_icon.is_file():
+        stale_app_icon.unlink()
 
     if not SNOWFALL_GIF_SRC.is_file():
         message = f'Missing snowfall GIF asset: {SNOWFALL_GIF_SRC}'
