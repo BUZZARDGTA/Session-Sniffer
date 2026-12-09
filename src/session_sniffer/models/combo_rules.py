@@ -6,7 +6,12 @@ from typing import Literal, cast
 from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 from session_sniffer.networking.ip_range import is_valid_ip_range_entry
-from session_sniffer.text_utils import format_suspend_duration_setting, parse_suspend_duration_setting, parse_voice_notifications
+from session_sniffer.text_utils import (
+    format_suspend_duration_setting,
+    parse_suspend_duration_setting,
+    parse_voice_notifications,
+    strip_lone_surrogates,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +92,11 @@ class ComboRule(DetectionActionBase):
     # Action settings
     protection_enabled: bool = False
 
+    @field_validator('name', mode='after')
+    @classmethod
+    def _sanitize_name(cls, value: str) -> str:
+        return strip_lone_surrogates(value)
+
     @field_validator('conditions', mode='before')
     @classmethod
     def _validate_conditions(cls, value: object) -> dict[str, ConditionValue]:
@@ -104,17 +114,21 @@ class ComboRule(DetectionActionBase):
             if effective_key in seen_effective_keys or (base_key not in DUAL_OPERATOR_CONDITIONS and base_key in seen_single_base_keys):
                 continue
             if base_key in _MULTI_STRING_CONDITIONS and isinstance(raw_val, list):
-                valid_items = [item.strip() for item in cast('list[object]', raw_val) if isinstance(item, str) and item.strip()]
+                valid_items = [
+                    cleaned
+                    for item in cast('list[object]', raw_val)
+                    if isinstance(item, str) and (cleaned := strip_lone_surrogates(item).strip())
+                ]
                 if valid_items:
                     conditions[effective_key] = valid_items if len(valid_items) > 1 else valid_items[0]
                     seen_effective_keys.add(effective_key)
                     seen_single_base_keys.add(base_key)
             elif base_key in NEGATABLE_CONDITIONS:
-                if isinstance(raw_val, str) and raw_val.strip():
+                if isinstance(raw_val, str) and (cleaned := strip_lone_surrogates(raw_val).strip()):
                     # Keep invalid IP ranges so the rule never matches instead of silently dropping the condition and broadening it.
-                    if base_key == 'ip_range' and not is_valid_ip_range_entry(raw_val.strip()):
-                        logger.warning('Invalid combo rule IP range %r: the rule will never match until it is fixed', raw_val.strip())
-                    conditions[effective_key] = raw_val.strip()
+                    if base_key == 'ip_range' and not is_valid_ip_range_entry(cleaned):
+                        logger.warning('Invalid combo rule IP range %r: the rule will never match until it is fixed', cleaned)
+                    conditions[effective_key] = cleaned
                     seen_effective_keys.add(effective_key)
                     seen_single_base_keys.add(base_key)
             elif base_key in _BOOL_CONDITIONS:

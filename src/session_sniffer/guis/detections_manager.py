@@ -402,9 +402,14 @@ class DetectionsManagerDialog(DetectionsManagerTabsMixin, QDialog):
             parsed = json.loads(raw_text)
             if isinstance(parsed, list):
                 imported_rules = TypeAdapter(list[ComboRule]).validate_python(parsed)
-                start_index = len(ComboRulesManager.rules)
+                previous_rules = list(ComboRulesManager.rules)
+                start_index = len(previous_rules)
                 ComboRulesManager.rules.extend(imported_rules)
-                ComboRulesManager.save_to_file(COMBO_RULES_PATH)
+                try:
+                    ComboRulesManager.save_to_file(COMBO_RULES_PATH)
+                except (OSError, ValueError):
+                    ComboRulesManager.rules = previous_rules
+                    raise
                 self.refresh_combo_rules_list(selected_rows=list(range(start_index, len(ComboRulesManager.rules))))
                 if any(rule.enabled for rule in imported_rules):
                     retrigger_detections_scan()
@@ -845,9 +850,15 @@ class DetectionsManagerDialog(DetectionsManagerTabsMixin, QDialog):
         if not imported:
             QMessageBox.information(self, TITLE, tr('No combo rules were found in the selected file.'))
             return
-        start_index = len(ComboRulesManager.rules)
+        previous_rules = list(ComboRulesManager.rules)
+        start_index = len(previous_rules)
         ComboRulesManager.rules.extend(imported)
-        ComboRulesManager.save_to_file(COMBO_RULES_PATH)
+        try:
+            ComboRulesManager.save_to_file(COMBO_RULES_PATH)
+        except (OSError, ValueError) as e:
+            ComboRulesManager.rules = previous_rules
+            QMessageBox.critical(self, tr('Import Error'), tr('Failed to import combo rules:\n{error}', error=e))
+            return
         self.refresh_combo_rules_list(selected_rows=list(range(start_index, len(ComboRulesManager.rules))))
         if any(rule.enabled for rule in imported):
             retrigger_detections_scan()

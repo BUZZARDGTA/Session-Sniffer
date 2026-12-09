@@ -1,8 +1,9 @@
 """Pydantic models for detection action settings and detections.json persistence."""
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from session_sniffer.models.combo_rules import ComboRule, DetectionActionBase
+from session_sniffer.text_utils import strip_lone_surrogates
 
 
 class DetectionActionSettings(DetectionActionBase):
@@ -17,6 +18,11 @@ class ListDetectionActionSettings(DetectionActionSettings):
     model_config = ConfigDict(extra='ignore', populate_by_name=True)
 
     target_list: list[str] = Field(default_factory=list, validation_alias='list', serialization_alias='list')
+
+    @field_validator('target_list', mode='after')
+    @classmethod
+    def _sanitize_target_list(cls, value: list[str]) -> list[str]:
+        return [sanitized for item in value if (sanitized := strip_lone_surrogates(item))]
 
 
 class DetectionsFile(BaseModel):
