@@ -35,6 +35,7 @@ RATE_UNIT_BYTES: Final[dict[str, float]] = {
 }
 
 _MAX_PORT_NUMBER: Final[int] = 65535
+_MAX_PORT_DIGITS: Final[int] = len(str(_MAX_PORT_NUMBER))
 _MAX_PORT_RANGE_SPAN: Final[int] = 1024
 _PLACEHOLDER_VALUES: Final[frozenset[str]] = frozenset({'', '...', 'N/A'})
 
@@ -172,8 +173,13 @@ def parse_geo_mode(value: str) -> GeoMatchMode:
 def _parse_single_port(token: str) -> int | None:
     if not token or not token.isascii() or not token.isdigit():
         return None
-    port_num = int(token)
-    return port_num if 0 <= port_num <= _MAX_PORT_NUMBER else None
+    trimmed = token.lstrip('0')
+    if not trimmed:
+        return 0
+    if len(trimmed) > _MAX_PORT_DIGITS:
+        return None
+    port_num = int(trimmed)
+    return port_num if port_num <= _MAX_PORT_NUMBER else None
 
 
 def parse_ports_filter_text(raw_text: str) -> frozenset[int]:
