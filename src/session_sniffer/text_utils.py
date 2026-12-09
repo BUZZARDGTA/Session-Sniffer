@@ -3,6 +3,7 @@
 Keep this module dependency-free and safe to import from anywhere.
 """
 
+import re
 import textwrap
 import unicodedata
 from datetime import timedelta
@@ -19,6 +20,12 @@ _STANDALONE_GLOBAL_HOTKEY_KEYS: Final[frozenset[str]] = frozenset({
     'pgup', 'pgdown', 'up', 'down', 'left', 'right', 'clear',
 })
 _MAX_FUNCTION_KEY_NUMBER: Final[int] = 24
+_LONE_SURROGATE_RE: Final[re.Pattern[str]] = re.compile(r'[\ud800-\udfff]')
+
+
+def strip_lone_surrogates(value: str) -> str:
+    """Remove lone UTF-16 surrogate code points that cannot be encoded as UTF-8."""
+    return _LONE_SURROGATE_RE.sub('', value)
 
 
 def is_bare_typing_hotkey(chord: str) -> bool:

@@ -28,7 +28,7 @@ from session_sniffer.constants.standalone import (
 from session_sniffer.i18n import SUPPORTED_LANGUAGE_CODES
 from session_sniffer.networking.ip_range import parse_ip_range
 from session_sniffer.networking.utils import format_mac_address, is_ipv4_address, is_mac_address
-from session_sniffer.text_utils import is_bare_typing_hotkey
+from session_sniffer.text_utils import is_bare_typing_hotkey, strip_lone_surrogates
 from session_sniffer.utils import (
     check_case_insensitive_and_exact_match,
     custom_str_to_bool,
@@ -57,7 +57,10 @@ def _parse_int_value(value: object) -> tuple[int | None, bool]:
 
 def _parse_float_value(value: object) -> tuple[float | None, bool]:
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        parsed = float(value)
+        try:
+            parsed = float(value)
+        except OverflowError:
+            return None, True
         return (parsed, not isinstance(value, float)) if math.isfinite(parsed) else (None, True)
     if isinstance(value, str):
         try:
@@ -511,7 +514,7 @@ class SettingsModel(BaseModel):
             valid_items: list[str] = []
             need_rewrite = False
             for item in cast('Sequence[object]', value):
-                if isinstance(item, str) and (stripped := item.strip()):
+                if isinstance(item, str) and (stripped := strip_lone_surrogates(item).strip()):
                     if stripped != item:
                         need_rewrite = True
                     valid_items.append(stripped)
@@ -566,45 +569,31 @@ class SettingsModel(BaseModel):
     @field_validator('CAPTURE_FILTER_PROCESS_NAME', mode='before')
     @classmethod
     def _parse_filter_process_name(cls, value: object, info: ValidationInfo) -> str | None:
-        if value is None:
+        sanitized = cls._parse_optional_string(value, info)
+        if sanitized is None:
             return None
-        if isinstance(value, str):
-            try:
-                none_value, _ = custom_str_to_nonetype(value)
-            except InvalidNoneTypeValueError:
-                stripped = value.strip()
-                if stripped != value:
-                    cls._set_flag(info)
-                return stripped or None
+        stripped = sanitized.strip()
+        if stripped != sanitized:
             cls._set_flag(info)
-            return none_value
-        cls._set_flag(info)
-        return cast('str | None', cls._get_default_for_field(info))
+        return stripped or None
 
     @field_validator('CAPTURE_PREPEND_CUSTOM_CAPTURE_FILTER', mode='before')
     @classmethod
     def _parse_custom_filter(cls, value: object, info: ValidationInfo) -> str | None:
-        if value is None:
+        sanitized = cls._parse_optional_string(value, info)
+        if sanitized is None:
             return None
-        if isinstance(value, str):
-            try:
-                none_value, _ = custom_str_to_nonetype(value)
-            except InvalidNoneTypeValueError:
-                try:
-                    stripped = validate_and_strip_balanced_outer_parens(value)
-                except ParenthesisMismatchError:
-                    cls._set_flag(info)
-                    return None
-                if not stripped:
-                    cls._set_flag(info)
-                    return None
-                if value != stripped:
-                    cls._set_flag(info)
-                return stripped
+        try:
+            stripped = validate_and_strip_balanced_outer_parens(sanitized)
+        except ParenthesisMismatchError:
             cls._set_flag(info)
-            return none_value
-        cls._set_flag(info)
-        return cast('str | None', cls._get_default_for_field(info))
+            return None
+        if not stripped:
+            cls._set_flag(info)
+            return None
+        if sanitized != stripped:
+            cls._set_flag(info)
+        return stripped
 
     @field_validator('WEBSERVER_HOST', mode='before')
     @classmethod
@@ -617,13 +606,12 @@ class SettingsModel(BaseModel):
         return default_str
 
     _LOOKY_API_KEY_RE: ClassVar[re.Pattern[str]] = re.compile(rf'^{LOOKY_API_KEY_CHAR_PATTERN}+$')
-    _LONE_SURROGATE_RE: ClassVar[re.Pattern[str]] = re.compile(r'[\ud800-\udfff]')
 
     @field_validator('DISCORD_PRESENCE_TITLE', mode='before')
     @classmethod
     def _parse_discord_presence_title(cls, value: object, info: ValidationInfo) -> str:
         if isinstance(value, str):
-            sanitized = cls._LONE_SURROGATE_RE.sub('', value)
+            sanitized = strip_lone_surrogates(value)
             if len(sanitized) != 1:
                 if sanitized != value:
                     cls._set_flag(info)
@@ -650,7 +638,7 @@ class SettingsModel(BaseModel):
         if value is None:
             return None
         if isinstance(value, str):
-            sanitized = cls._LONE_SURROGATE_RE.sub('', value)
+            sanitized = strip_lone_surrogates(value)
             if sanitized != value:
                 cls._set_flag(info)
             try:

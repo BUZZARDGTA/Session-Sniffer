@@ -3,7 +3,6 @@
 import functools
 import json
 import math
-import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, ClassVar, Literal, Self, cast
@@ -13,7 +12,7 @@ from PySide6.QtGui import QColor
 
 from session_sniffer.constants.standalone import MAX_SUSPEND_DURATION_SECONDS
 from session_sniffer.constants.standard import LOCAL_TZ
-from session_sniffer.text_utils import DEFAULT_MANUAL_SUSPEND_DURATION_SECONDS
+from session_sniffer.text_utils import DEFAULT_MANUAL_SUSPEND_DURATION_SECONDS, strip_lone_surrogates
 from session_sniffer.utils import check_case_insensitive_and_exact_match, custom_str_to_bool
 from session_sniffer.utils_exceptions import InvalidBooleanValueError, NoMatchFoundError
 
@@ -58,12 +57,6 @@ USERIP_ENTRY_KEYS: tuple[str, ...] = (
 
 MAX_DETECTIONS_COUNT: int = (1 << 63) - 1
 _MAX_DETECTIONS_COUNT_DIGITS: int = len(str(MAX_DETECTIONS_COUNT))
-_LONE_SURROGATE_RE: re.Pattern[str] = re.compile(r'[\ud800-\udfff]')
-
-
-def _strip_lone_surrogates(value: str) -> str:
-    """Remove lone UTF-16 surrogate code points that cannot be encoded as UTF-8."""
-    return _LONE_SURROGATE_RE.sub('', value)
 
 
 def _parse_detections_count(raw_detections: object) -> tuple[int, bool]:
@@ -362,7 +355,7 @@ class UserIPEntryModel(BaseModel):
     @field_validator('username', 'ip', 'notes', mode='after')
     @classmethod
     def _sanitize_utf8_text(cls, value: str) -> str:
-        return _strip_lone_surrogates(value)
+        return strip_lone_surrogates(value)
 
     @classmethod
     def from_raw_entry_dict(
@@ -411,8 +404,8 @@ class UserIPEntryModel(BaseModel):
         if not isinstance(raw_username, str) or not isinstance(raw_ip, str):
             return None
 
-        username = _strip_lone_surrogates(raw_username).strip()
-        ip = _strip_lone_surrogates(raw_ip).strip()
+        username = strip_lone_surrogates(raw_username).strip()
+        ip = strip_lone_surrogates(raw_ip).strip()
         if not username or not ip:
             return None
 
@@ -434,7 +427,7 @@ class UserIPEntryModel(BaseModel):
         notes = ''
         notes_clean = False
         if isinstance(raw_notes, str):
-            notes = _strip_lone_surrogates(raw_notes).strip()
+            notes = strip_lone_surrogates(raw_notes).strip()
             notes_clean = notes == raw_notes
 
         entry, meta_clean = cls.from_raw_entry_dict(
