@@ -13,6 +13,7 @@ SCRIPT_DIR: Path = get_working_directory_to_script_location()
 
 RESOURCES_DIR_PATH: Path = resource_path(Path('resources'))
 IMAGES_DIR_PATH: Path = RESOURCES_DIR_PATH / 'images'
+CHRISTMAS_SNOWFALL_GIF_PATH: Path = IMAGES_DIR_PATH / 'pure-css-snow-animation.gif'
 BUILTIN_SCRIPTS_DIR_PATH: Path = resource_path(Path('scripts'))
 TTS_DIR_PATH: Path = RESOURCES_DIR_PATH / 'tts'
 

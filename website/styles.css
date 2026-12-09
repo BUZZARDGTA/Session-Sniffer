@@ -446,11 +446,39 @@ summary:focus-visible {
 }
 
 .header-inner {
+    position: relative;
+    z-index: 1;
     height: 100%;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 16px;
+}
+
+/* Seasonal Christmas Snowfall (mirrors desktop top-bar snowfall using pure-css-snow-animation.gif) */
+.ss-snow-layer {
+    display: none;
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    overflow: hidden;
+}
+
+[data-christmas-snow='on'] .ss-snow-layer {
+    display: block;
+    background-image: url('/assets/pure-css-snow-animation.gif');
+    background-repeat: repeat;
+    background-position: 0 0;
+    filter: contrast(1.67);
+    mix-blend-mode: screen;
+    opacity: 0.9;
+}
+
+[data-christmas-snow='on'][data-scheme='light'] .ss-snow-layer {
+    filter: contrast(1.67) invert(1);
+    mix-blend-mode: multiply;
+    opacity: 0.45;
 }
 
 .brand {
@@ -807,6 +835,7 @@ summary:focus-visible {
     top: var(--ss-header-height);
     left: 0;
     right: 0;
+    z-index: 2;
     background: var(--ss-popup);
     border-bottom: 1px solid var(--ss-border);
     padding: 16px 22px 18px;

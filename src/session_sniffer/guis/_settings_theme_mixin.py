@@ -29,6 +29,7 @@ from session_sniffer.background.events import gui_closed__event
 from session_sniffer.capture.arp_spoofing import ArpSpoofingController
 from session_sniffer.constants.standalone import TITLE
 from session_sniffer.error_messages import format_invalid_datetime_columns_settings_message
+from session_sniffer.guis._christmas_snowfall import apply_runtime_christmas_snowfall
 from session_sniffer.guis._crashing_qthread import CrashingQThread
 from session_sniffer.guis._dialog_mixins import UnsavedChangesMixin
 from session_sniffer.guis._settings_widget_builders import (
@@ -202,6 +203,24 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         else:
             apply_runtime_theme(persisted_theme)
 
+    def _apply_selected_christmas_snowfall_live(self, *_args: object) -> None:
+        """Preview the selected Christmas snowfall mode live on the main window top bar."""
+        if self._loading_settings:
+            return
+        combo = self._widgets.get('gui_christmas_snowfall')
+        if isinstance(combo, QComboBox):
+            apply_runtime_christmas_snowfall(combo_canonical_value(combo))
+
+    def _apply_live_appearance_previews(self) -> None:
+        """Apply live theme, seasonal snowfall, and language previews after bulk widget repopulation."""
+        self._apply_selected_theme_live()
+        self._apply_selected_christmas_snowfall_live()
+        self._apply_selected_language_live()
+
+    def _revert_live_christmas_snowfall_to_persisted(self) -> None:
+        """Restore the runtime Christmas snowfall mode to the persisted setting when changes are discarded."""
+        apply_runtime_christmas_snowfall(None)
+
     def _save_dialog_layout_once(self) -> None:
         if not self._layout_saved:
             self._layout_saved = True
@@ -225,6 +244,7 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         if result == QDialog.DialogCode.Rejected and not gui_closed__event.is_set():
             self._revert_live_language_to_persisted()
             self._revert_live_theme_to_persisted()
+            self._revert_live_christmas_snowfall_to_persisted()
         else:
             self.cancel_pending_live_theme_switch()
         super().done(result)
@@ -238,6 +258,7 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
             if not self._saved and not gui_closed__event.is_set():
                 self._revert_live_language_to_persisted()
                 self._revert_live_theme_to_persisted()
+                self._revert_live_christmas_snowfall_to_persisted()
 
     def _update_restart_notice(self, *_args: object) -> None:
         """Update visibility of the packet capture restart notice banner."""
@@ -389,6 +410,9 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         outer_layout.addWidget(builtin_group)
         outer_layout.addWidget(self._custom_themes_group)
         self._rebuild_theme_preview_cards()
+        snowfall_widget = self._widgets.get('gui_christmas_snowfall')
+        if isinstance(snowfall_widget, QComboBox):
+            snowfall_widget.currentIndexChanged.connect(self._apply_selected_christmas_snowfall_live)
         QTimer.singleShot(0, prime_current_theme_icon_tags)
 
     def _fill_preview_grid(self, grid: QGridLayout, themes: Sequence[Theme], selected_cf: str) -> None:
@@ -758,8 +782,7 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
             QMessageBox.critical(self, TITLE, tr('Failed to import settings:\n\n{error}', error=e))
             return
         self._populate_widgets(lambda key: cast('SettingValue', getattr(validated, key.upper())))
-        self._apply_selected_theme_live()
-        self._apply_selected_language_live()
+        self._apply_live_appearance_previews()
         if 'invalid_datetime_columns_corrected' in flags:
             QMessageBox.warning(self, TITLE, format_triple_quoted_text(format_invalid_datetime_columns_settings_message()))
         self._update_restart_notice()

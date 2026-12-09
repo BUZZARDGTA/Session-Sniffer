@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Literal, override
 
 from PySide6.QtCore import Qt, QTimer, Slot
 from PySide6.QtGui import QAction, QCloseEvent, QIcon, QShowEvent
-from PySide6.QtWidgets import QHBoxLayout, QMainWindow, QMenuBar, QSplitter, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QMainWindow, QMenuBar, QSplitter, QVBoxLayout
 from shiboken6 import isValid
 
 from session_sniffer.background.cores import clear_resolution_queues, wake_all_player_cores
@@ -19,6 +19,7 @@ from session_sniffer.constants.local import COMBO_RULES_PATH, DETECTIONS_JSON_PA
 from session_sniffer.constants.standalone import TITLE
 from session_sniffer.core import terminate_script
 from session_sniffer.gta5.suspend_manager import GTASuspendManager
+from session_sniffer.guis._christmas_snowfall import ChristmasSnowfallController, SnowCentralWidget, SnowMenuBar
 from session_sniffer.guis._crashing_qthread import CrashingQThread
 from session_sniffer.guis._filter_sidebar import PlayerFilterSidebar
 from session_sniffer.guis._filter_widgets import ActiveFilterChipsBar
@@ -250,15 +251,13 @@ class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, 
         if initial_gui_state is not None and initial_gui_state.main_window.tables_merged is not None:
             TableMergeState.set_override(merged=initial_gui_state.main_window.tables_merged)
         self.setWindowFlags(self.windowFlags() | Qt.WindowType.WindowMinMaxButtonsHint | Qt.WindowType.WindowCloseButtonHint)
-        central_widget = QWidget()
+        central_widget = SnowCentralWidget()
         self.setCentralWidget(central_widget)
 
         main_layout = QVBoxLayout(central_widget)
 
-        menu_bar = self.menuBar()
-        if not menu_bar:
-            message = 'Failed to get menu bar'
-            raise RuntimeError(message)
+        menu_bar = SnowMenuBar(self)
+        self.setMenuBar(menu_bar)
 
         self._main_i18n_menus = []
         self._main_i18n_actions = []
@@ -273,6 +272,7 @@ class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, 
         self._build_help_menu(menu_bar)
 
         self._header = SessionHeader(self)
+        self._snowfall_controller = ChristmasSnowfallController(self, menu_bar, central_widget, self._header)
         self._header.search_changed.connect(self._on_global_search_changed)
         self._header.filter_panel_toggled.connect(self._on_filter_panel_toggled)
         self._header.visual_notifications_toggle_requested.connect(partial(self._toggle_notifications, 'visual'))
@@ -528,6 +528,7 @@ class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, 
         self._unregister_global_hotkeys()
         self._stats_timer.stop()
         self._config_watcher.stop()
+        self._snowfall_controller.stop()
         if should_save_window_layout(self):
             gui_state = GUIState.load()
             win_state = save_window_layout(self, 'main_window', gui_state=gui_state)
@@ -797,6 +798,7 @@ class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, 
 
     def _refresh_after_theme_change(self) -> None:
         """Refresh dynamic header, status bar, and session table views after a runtime theme switch."""
+        self._snowfall_controller.refresh_theme()
         self._header.set_capture_running(is_running=self.capture.is_running())
         self._header.sync_notification_buttons(visual_enabled=notifications_state.visual_enabled, voice_enabled=notifications_state.voice_enabled)
         self._sync_filter_ui_state()

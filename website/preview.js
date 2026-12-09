@@ -58,6 +58,14 @@
         }
     }
 
+    function syncMenubarSnowOffset() {
+        var liveWin = document.getElementById('ss-live-window');
+        var menubar = document.getElementById('ss-menubar');
+        if (liveWin && menubar) {
+            liveWin.style.setProperty('--ss-menubar-height', menubar.offsetHeight + 'px');
+        }
+    }
+
     function refreshRateCellColors() {
         var isLightScheme = document.documentElement.getAttribute('data-scheme') === 'light';
         var tableIsLight = Core.getThemeState().activeTableIsLight;
@@ -4020,9 +4028,13 @@
         syncFilterStaticTranslations();
         loadPreset('gta5');
         updateMetricsDisplay();
+        syncMenubarSnowOffset();
         updatePreviewStageLayout();
         if (typeof window.requestAnimationFrame === 'function') {
-            window.requestAnimationFrame(updatePreviewStageLayout);
+            window.requestAnimationFrame(function syncInitialLayout() {
+                syncMenubarSnowOffset();
+                updatePreviewStageLayout();
+            });
         }
         window.setInterval(tickSimulation, 1000);
     }
@@ -4061,6 +4073,7 @@
     window.addEventListener('resize', function onPreviewResize() {
         clearTouchLongPressTimer();
         closeContextMenu();
+        syncMenubarSnowOffset();
     });
 
     Core.onClosePopups(function closePreviewPopups() {
@@ -4088,6 +4101,7 @@
         syncColumnHeaderTooltips();
         renderPreviewTables();
         updateMetricsDisplay();
+        syncMenubarSnowOffset();
         updatePreviewStageLayout();
     });
 

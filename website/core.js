@@ -1911,8 +1911,25 @@
         onOutsideDismiss: onOutsideDismiss,
     };
 
+    function initChristmasSnowfall() {
+        var active = new Date().getMonth() === 11;
+        try {
+            var params = new URLSearchParams(window.location.search || '');
+            var snowParam = (params.get('snow') || '').trim().toLowerCase();
+            if (snowParam === '1' || snowParam === 'on' || snowParam === 'true') {
+                active = true;
+            } else if (snowParam === '0' || snowParam === 'off' || snowParam === 'false') {
+                active = false;
+            }
+        } catch (_err) {
+            /* URLSearchParams unavailable; keep automatic December detection. */
+        }
+        document.documentElement.setAttribute('data-christmas-snow', active ? 'on' : 'off');
+    }
+
     injectIconSprite();
     applyStaticMetadata();
+    initChristmasSnowfall();
     buildThemeDropdown();
     setBuiltinTheme(themeState.activeThemeSlug, { skipSave: true });
 

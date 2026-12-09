@@ -3,6 +3,7 @@
 from typing import TypedDict
 
 from session_sniffer.constants.standalone import (
+    DEFAULT_CHRISTMAS_SNOWFALL_MODE,
     DEFAULT_DETECTED_SERVER_COLOR,
     WEBSERVER_DEFAULT_HOST,
     WEBSERVER_DEFAULT_PORT,
@@ -40,6 +41,7 @@ class SettingDefaults(TypedDict):
     gui_language: str
     gui_theme_follow_system: bool
     gui_theme: str
+    gui_christmas_snowfall: str
     gui_always_on_top: bool
     gui_remember_window_layout: bool
     gui_servers_color_enabled: bool
@@ -195,6 +197,7 @@ SETTING_DEFAULTS: SettingDefaults = {
     'gui_language': DEFAULT_LANGUAGE,
     'gui_theme_follow_system': True,
     'gui_theme': DEFAULT_THEME_NAME,
+    'gui_christmas_snowfall': DEFAULT_CHRISTMAS_SNOWFALL_MODE,
     'gui_always_on_top': False,
     'gui_remember_window_layout': False,
     'gui_servers_color_enabled': True,

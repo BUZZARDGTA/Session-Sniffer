@@ -17,6 +17,7 @@ from session_sniffer.capture.process_monitor import ensure_process_monitor_runni
 from session_sniffer.constants.standalone import TITLE
 from session_sniffer.ctypes_windows import is_admin
 from session_sniffer.discord.webhook import is_valid_webhook_url
+from session_sniffer.guis._christmas_snowfall import apply_runtime_christmas_snowfall
 from session_sniffer.guis.live_language import apply_runtime_language
 from session_sniffer.guis.live_theme import apply_runtime_theme, resolve_effective_theme
 from session_sniffer.guis.loading_overlay import loading_overlay_scope, run_with_active_loading
@@ -203,6 +204,7 @@ def apply_runtime_settings_changes(
             apply_runtime_theme(selected_theme)
         if language_needs_apply:
             apply_runtime_language(wake_renderer=True)
+        apply_runtime_christmas_snowfall(None)
 
         run_with_active_loading(Settings.rebuild_blocked_ip_ranges)
         ensure_process_monitor_running()

@@ -137,7 +137,7 @@ _EXCLUDED_QT_BINARY_NAMES = {
     # Unused on Windows/macOS (kept on Linux because Wayland graphics plugins link libQt6OpenGL.so.6)
     'qt6opengl.dll',
     'qtopengl',
-    # Unused Qt imageformat plugins (Session Sniffer only uses PNG, SVG, and ICO/ICNS)
+    # Unused Qt imageformat plugins (Session Sniffer only uses PNG, GIF, SVG, and ICO/ICNS)
     'qpdf.dll',
     'libqpdf.so',
     'libqpdf.dylib',
@@ -150,9 +150,6 @@ _EXCLUDED_QT_BINARY_NAMES = {
     'qwebp.dll',
     'libqwebp.so',
     'libqwebp.dylib',
-    'qgif.dll',
-    'libqgif.so',
-    'libqgif.dylib',
     'qtga.dll',
     'libqtga.so',
     'libqtga.dylib',

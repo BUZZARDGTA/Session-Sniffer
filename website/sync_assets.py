@@ -44,6 +44,7 @@ SITE_TRANSLATIONS_DIR: Final = WEBSITE_DIR / 'translations'
 
 ICONS_SRC_DIR: Final = REPO_ROOT / 'resources' / 'icons'
 FLAGS_SRC_DIR: Final = REPO_ROOT / 'resources' / 'images' / 'country_flags'
+SNOWFALL_GIF_SRC: Final = REPO_ROOT / 'resources' / 'images' / 'pure-css-snow-animation.gif'
 APP_TRANSLATIONS_SRC_DIR: Final = REPO_ROOT / 'resources' / 'translations'
 PYPROJECT_PATH: Final = REPO_ROOT / 'pyproject.toml'
 
@@ -897,12 +898,17 @@ def _stamp_html_asset_versions(asset_version: str, *, display_version: str, app_
 
 
 def _sync_static_assets() -> None:
-    """Copy `app_icon.svg` and required country flag PNGs into `website/assets/`."""
+    """Copy `app_icon.svg`, snowfall GIF, and required country flag PNGs into `website/assets/`."""
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     FLAGS_OUT_DIR.mkdir(parents=True, exist_ok=True)
 
     app_icon_text = (ICONS_SRC_DIR / 'app_icon.svg').read_text(encoding='utf-8')
     _write_crlf_text(ASSETS_DIR / 'app_icon.svg', app_icon_text)
+
+    if not SNOWFALL_GIF_SRC.is_file():
+        message = f'Missing snowfall GIF asset: {SNOWFALL_GIF_SRC}'
+        raise FileNotFoundError(message)
+    shutil.copy2(SNOWFALL_GIF_SRC, ASSETS_DIR / SNOWFALL_GIF_SRC.name)
 
     expected_flags = {f'{country_code}.png' for country_code in SYNCED_COUNTRY_FLAGS}
     for existing_flag in FLAGS_OUT_DIR.glob('*.png'):

@@ -41,6 +41,14 @@ MAX_SUSPEND_DURATION_SECONDS: int = 3600
 # Default display color for detected server table rows.
 DEFAULT_DETECTED_SERVER_COLOR: str = 'purple'
 
+# Christmas snowfall display modes for the main window top bar.
+CHRISTMAS_SNOWFALL_MODES: tuple[str, ...] = (
+    'Auto (December)',
+    'Always On',
+    'Disabled',
+)
+DEFAULT_CHRISTMAS_SNOWFALL_MODE: str = 'Auto (December)'
+
 # UserIP database backup frequencies.
 USERIP_BACKUP_FREQUENCIES: tuple[str, ...] = (
     'Disabled',

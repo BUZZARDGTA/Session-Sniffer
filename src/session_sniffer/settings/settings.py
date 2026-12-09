@@ -66,6 +66,7 @@ class Settings:
     gui_language: str = SETTING_DEFAULTS['gui_language']
     gui_theme_follow_system: bool = SETTING_DEFAULTS['gui_theme_follow_system']
     gui_theme: str = SETTING_DEFAULTS['gui_theme']
+    gui_christmas_snowfall: str = SETTING_DEFAULTS['gui_christmas_snowfall']
     gui_always_on_top: bool = SETTING_DEFAULTS['gui_always_on_top']
     gui_remember_window_layout: bool = SETTING_DEFAULTS['gui_remember_window_layout']
     gui_servers_color_enabled: bool = SETTING_DEFAULTS['gui_servers_color_enabled']
@@ -216,6 +217,7 @@ class Settings:
         'GUI_LANGUAGE',
         'GUI_THEME_FOLLOW_SYSTEM',
         'GUI_THEME',
+        'GUI_CHRISTMAS_SNOWFALL',
         'GUI_ALWAYS_ON_TOP',
         'GUI_REMEMBER_WINDOW_LAYOUT',
         'GUI_SERVERS_COLOR_ENABLED',

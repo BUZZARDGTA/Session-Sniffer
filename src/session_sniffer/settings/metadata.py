@@ -1,6 +1,7 @@
 """Metadata definitions and category order for application settings."""
 
 from session_sniffer.constants.standalone import (
+    CHRISTMAS_SNOWFALL_MODES,
     CLASSICSTUN_PORT,
     LLMNR_PORT,
     LOOKY_API_KEY_CHAR_PATTERN,
@@ -35,6 +36,15 @@ SETTING_METADATA: dict[str, SettingMeta] = {
             'Color theme for the application interface when Follow System Theme is disabled.\n'
             'Click any preview card below or select from the dropdown to preview the theme live;\n'
             'click Save to persist it, or Cancel to revert to the previous theme.'
+        ),
+    ),
+    'gui_christmas_snowfall': SettingMeta(
+        category='Themes', group='Seasonal Effects', display_label='Christmas Snowfall', setting_type=SettingType.ENUM,
+        allowed_values=CHRISTMAS_SNOWFALL_MODES,
+        tooltip=(
+            'Display falling snow across the main window menu bar and dashboard header.\n'
+            'Auto (December) enables snowfall automatically during December. Changes preview live;\n'
+            'click Save to persist, or Cancel to revert to the previous setting.'
         ),
     ),
     'gui_language_follow_system': SettingMeta(

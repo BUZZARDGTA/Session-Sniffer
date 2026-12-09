@@ -853,8 +853,7 @@ class SettingsDialog(
         """Populate all widgets with default values without saving."""
         defaults_dict = cast('dict[str, SettingValue]', SETTING_DEFAULTS)
         self._populate_widgets(defaults_dict.get)
-        self._apply_selected_theme_live()
-        self._apply_selected_language_live()
+        self._apply_live_appearance_previews()
         self._update_restart_notice()
 
     def _connect_widget_change_signals(self) -> None:

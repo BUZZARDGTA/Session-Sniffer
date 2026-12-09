@@ -14,6 +14,7 @@ from PySide6.QtGui import QColor, QKeySequence
 
 from session_sniffer.constants.standalone import (
     CAPTURE_FILTER_BLOCK_SETTINGS,
+    CHRISTMAS_SNOWFALL_MODES,
     DEFAULT_DETECTED_SERVER_COLOR,
     LOOKY_API_KEY_CHAR_PATTERN,
     MAX_PORT,
@@ -130,6 +131,7 @@ class SettingsModel(BaseModel):
     GUI_LANGUAGE: str
     GUI_THEME_FOLLOW_SYSTEM: bool
     GUI_THEME: str
+    GUI_CHRISTMAS_SNOWFALL: str
     GUI_ALWAYS_ON_TOP: bool
     GUI_REMEMBER_WINDOW_LAYOUT: bool
     GUI_SERVERS_COLOR_ENABLED: bool
@@ -360,6 +362,7 @@ class SettingsModel(BaseModel):
 
     _ENUM_ALLOWED_VALUES: ClassVar[dict[str, tuple[str, ...]]] = {
         'GUI_LANGUAGE': SUPPORTED_LANGUAGE_CODES,
+        'GUI_CHRISTMAS_SNOWFALL': CHRISTMAS_SNOWFALL_MODES,
         'HIGH_RATE_MONITOR_MODE': ('Smart', 'Manual'),
         'HIGH_RATE_MONITOR_SPIKE_SOUND_MODE': SPIKE_SOUND_MODES,
         'HIGH_RATE_MONITOR_SPIKE_SOUND_PRESET': SPIKE_SOUND_PRESETS,

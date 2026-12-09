@@ -381,6 +381,11 @@ body.ss-preview-fullscreen-open {
     background: var(--ss-menubar);
     border-bottom: 1px solid var(--ss-accent);
     position: relative;
+    z-index: 20;
+}
+
+.ss-snow-layer--menubar {
+    inset: 0 0 1px 0;
 }
 
 [data-theme='dark'] .ss-menubar {
@@ -389,6 +394,7 @@ body.ss-preview-fullscreen-open {
 
 .ss-menu-wrap {
     position: relative;
+    z-index: 1;
 }
 
 .ss-menu-trigger {
@@ -517,14 +523,27 @@ body.ss-preview-fullscreen-open {
 
 /* 1:1 SessionHeader (mirrors _main_header.py & stylesheets/_main_header.py) */
 .ss-app-header {
+    position: relative;
+    z-index: 10;
     display: grid;
     grid-template-columns: 1fr auto 1fr;
     align-items: center;
     gap: 10px;
     min-height: 54px;
     padding: 6px 14px 4px;
-    background: transparent;
+    background: var(--ss-background);
     border: none;
+}
+
+.ss-app-header > .ss-brand-col,
+.ss-app-header > .ss-search-col,
+.ss-app-header > .ss-metrics-col {
+    position: relative;
+    z-index: 1;
+}
+
+[data-christmas-snow='on'] .ss-snow-layer--header {
+    background-position: 0 calc(-1 * var(--ss-menubar-height, 33px));
 }
 
 .ss-brand-col {
