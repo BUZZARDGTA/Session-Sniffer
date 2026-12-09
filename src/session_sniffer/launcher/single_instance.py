@@ -140,7 +140,7 @@ def _read_ipc_endpoint_file(ipc_path: Path) -> tuple[int, int, str] | None:
     try:
         raw_text = ipc_path.read_text(encoding='utf-8')
         parsed: object = json.loads(raw_text)
-    except OSError, ValueError:
+    except OSError, ValueError, RecursionError:
         return None
     if not isinstance(parsed, dict):
         return None

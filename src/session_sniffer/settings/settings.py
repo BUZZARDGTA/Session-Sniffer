@@ -480,7 +480,7 @@ class Settings:
         try:
             json_text = json_path.read_text('utf-8')
             parsed: object = json.loads(json_text)
-        except ValueError as e:
+        except (ValueError, RecursionError) as e:
             if strict:
                 raise
             logger.warning('Failed to parse settings file %s: %s; resetting to defaults.', json_path, e)

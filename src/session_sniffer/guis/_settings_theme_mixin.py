@@ -754,7 +754,7 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
             return
         try:
             validated, flags = Settings.validate_settings_file(Path(file_path))
-        except (OSError, ValueError, TypeError, InvalidFileError) as e:
+        except (OSError, ValueError, TypeError, RecursionError, InvalidFileError) as e:
             QMessageBox.critical(self, TITLE, tr('Failed to import settings:\n\n{error}', error=e))
             return
         self._populate_widgets(lambda key: cast('SettingValue', getattr(validated, key.upper())))
