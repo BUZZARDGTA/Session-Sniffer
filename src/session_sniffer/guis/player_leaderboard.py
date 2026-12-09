@@ -73,7 +73,6 @@ from session_sniffer.guis.utils import (
     copy_table_all_rows,
     copy_table_cells,
     format_player_display,
-    get_screen_size,
     popup_menu_at_table,
     resize_window_for_screen,
     scale_by_ui,
@@ -255,11 +254,10 @@ class PlayerLeaderboardWindow(ToggleAlwaysOnTopMixin):
         self._is_loading = False
         initial_gui_state = GUIState.load() if Settings.gui_remember_window_layout else None
         self.setMinimumSize(scale_by_ui(980), scale_by_ui(480))
-        screen_size = get_screen_size()
         win_state = restore_window_layout(
             self,
             'player_leaderboard',
-            fallback_resize=lambda: resize_window_for_screen(self, screen_size),
+            fallback_resize=lambda: resize_window_for_screen(self),
             gui_state=initial_gui_state,
         )
         effective_always_on_top = win_state.always_on_top if win_state is not None and win_state.always_on_top is not None else always_on_top

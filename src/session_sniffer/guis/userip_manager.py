@@ -60,7 +60,6 @@ from session_sniffer.guis.userip_manager_settings_mixin import SettingsPanelMixi
 from session_sniffer.guis.userip_manager_tree_ops import TreeOperationsMixin, UserIPDatabaseTreeDelegate, UserIPDatabaseTreeSortProxy
 from session_sniffer.guis.utils import (
     apply_search_icon,
-    get_screen_size,
     resize_window_for_screen,
     scale_by_ui,
     set_dialog_window_flags,
@@ -219,7 +218,7 @@ class UserIPDatabasesManager(
 
         stamp_window_layout_generation(self)
         if not restore_window_geometry_safely(self, UserIPDatabasesManager._cached_geometry, maximized=UserIPDatabasesManager._cached_maximized):
-            resize_window_for_screen(self, get_screen_size())
+            resize_window_for_screen(self)
 
         self._current_path: Path | None = None
         self._dirty, self._entries_dirty, self._settings_dirty = False, False, False
