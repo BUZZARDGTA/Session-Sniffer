@@ -898,15 +898,12 @@ def _stamp_html_asset_versions(asset_version: str, *, display_version: str, app_
 
 
 def _sync_static_assets() -> None:
-    """Copy `brand_ukraine.svg`, snowfall GIF, and required country flag PNGs into `website/assets/`."""
+    """Copy `app_icon.svg`, snowfall GIF, and required country flag PNGs into `website/assets/`."""
     ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     FLAGS_OUT_DIR.mkdir(parents=True, exist_ok=True)
 
-    brand_icon_text = (SITE_ICONS_DIR / 'brand_ukraine.svg').read_text(encoding='utf-8')
-    _write_crlf_text(ASSETS_DIR / 'brand_ukraine.svg', brand_icon_text)
-    stale_app_icon = ASSETS_DIR / 'app_icon.svg'
-    if stale_app_icon.is_file():
-        stale_app_icon.unlink()
+    app_icon_text = (ICONS_SRC_DIR / 'app_icon.svg').read_text(encoding='utf-8')
+    _write_crlf_text(ASSETS_DIR / 'app_icon.svg', app_icon_text)
 
     if not SNOWFALL_GIF_SRC.is_file():
         message = f'Missing snowfall GIF asset: {SNOWFALL_GIF_SRC}'
