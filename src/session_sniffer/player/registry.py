@@ -559,8 +559,10 @@ class SessionTracker:
                 carried_p2p_players = [player for player in carried_by_ip.values() if _is_session_activity_player(player)]
             for player in list(carried_by_ip.values()):
                 is_session_relay = player.is_gta5_relay or player.has_relay_mod_menus
-                is_inactive = not carried_p2p_players or (not player.packets.pps.is_first_calculation and not player.packets.pps.calculated_rate)
-                if player.session_id in (0, old_session_id) and is_session_relay and is_inactive:
+                is_non_p2p = not _is_session_activity_player(player)
+                is_pps_idle = not player.packets.pps.is_first_calculation and not player.packets.pps.calculated_rate
+                should_drop_inactive = (is_session_relay and (not carried_p2p_players or is_pps_idle)) or (is_non_p2p and is_pps_idle)
+                if player.session_id in (0, old_session_id) and should_drop_inactive:
                     del carried_by_ip[player.ip]
             old_disconnected = [
                 player
@@ -611,7 +613,7 @@ class SessionTracker:
                 transition_pending_ips = {
                     player.ip
                     for player in old_live_departing
-                    if not player.is_third_party_server
+                    if _is_session_activity_player(player)
                 }
                 if transition_pending_ips and not has_disconnected_excluded:
                     cls._session_transition_pending_ips[old_session_id] = transition_pending_ips

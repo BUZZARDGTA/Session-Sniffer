@@ -31,17 +31,11 @@ from session_sniffer.networking.geolite2 import extract_asn_info, extract_city_i
 from session_sniffer.networking.looky_system import LookyState
 from session_sniffer.networking.port_scanner import get_active_port_scan_threads
 from session_sniffer.player.registry import PlayersRegistry, SessionTracker
-from session_sniffer.player.session_host import (
-    MINIMUM_PACKETS_FOR_RELAY_SESSION_HOST,
-    SESSION_HOST_CANDIDATE_PLAYERS_COUNT,
-    SESSION_HOST_MAX_PACKETS_FOR_DETECTION,
-    SESSION_HOST_SEARCH_TIMEOUT_SECONDS,
-    SESSION_HOST_STARTUP_WINDOW_SECONDS,
-    SessionHost,
-)
+from session_sniffer.player.session_host import SessionHost
 from session_sniffer.player.userip import UserIPDatabases
 from session_sniffer.player.userip_loader import sync_userip_username_casing, update_userip_databases
 from session_sniffer.rdr2.suspend_manager import RDR2SuspendManager
+from session_sniffer.rendering_core._session_transitions import SessionTransitionState, update_session_transitions
 from session_sniffer.rendering_core.country_flags import get_country_flag
 from session_sniffer.rendering_core.events import rendering_wake_event
 from session_sniffer.rendering_core.modmenu_logs_parser import ModMenuLogsParser
@@ -63,7 +57,6 @@ from session_sniffer.rendering_core.types import (
     GUIRenderingState,
     GUIStatusTexts,
     GUITableData,
-    SessionFilterState,
     SessionTableSnapshot,
     TableMergeState,
 )
@@ -86,85 +79,6 @@ DISCORD_APPLICATION_ID = 1313304495958261781
 SESSIONS_LOGGING_PATH = get_session_log_path(SESSIONS_LOGGING_DIR_PATH, LOCAL_TZ)
 DISCORD_PRESENCE_UPDATE_INTERVAL_SECONDS = 3.0
 DISCORD_WEBHOOK_UPDATE_INTERVAL_SECONDS = 1.0
-
-
-def _prune_recovered_pending_disconnections(*, session_transitioned: bool) -> None:
-    """Remove recovered players from `SessionHost.players_pending_for_disconnection`."""
-    recovered_players = [
-        player
-        for player in SessionHost.players_pending_for_disconnection
-        if not player.left_event.is_set() and (player.packets.pps.is_first_calculation or player.packets.pps.calculated_rate)
-    ]
-    if not recovered_players:
-        return
-    if not session_transitioned:
-        had_departed_pending_player = any(player.left_event.is_set() for player in SessionHost.players_pending_for_disconnection)
-        SessionHost.players_pending_for_disconnection.clear()
-        if had_departed_pending_player and not SessionHost.has_player() and not SessionHost.is_manually_cleared() and not SessionHost.is_modmenu_lua_source_of_truth():
-            SessionHost.search_player = True
-            SessionHost.search_start_time = None
-        return
-    current_session_id = SessionTracker.get_current_session_id()
-    affected_session_ids: set[int] = set()
-    for player in recovered_players:
-        if player.session_id != current_session_id:
-            old_session_id = player.session_id
-            if SessionTracker.remove_session_player(old_session_id, player.ip, recovered=True):
-                affected_session_ids.add(old_session_id)
-        player.session_id = current_session_id
-    SessionHost.players_pending_for_disconnection = [player for player in SessionHost.players_pending_for_disconnection if player not in recovered_players]
-    for old_session_id in sorted(affected_session_ids):
-        pruned_or_collapsed = SessionTracker.prune_empty_past_session(old_session_id)
-        if pruned_or_collapsed is not None and pruned_or_collapsed != old_session_id:
-            SessionHost.prune_history_for_session(pruned_or_collapsed)
-            existing_history = SessionHost.get_history(session_id=old_session_id)
-            restored_host = PlayersRegistry.get_player_by_ip(existing_history[-1].ip) if existing_history else None
-            SessionHost.last_diagnostics = existing_history[-1].diagnostics if existing_history else None
-            if restored_host is not None and (
-                (not restored_host.left_event.is_set() and PlayersRegistry.is_player_connected(restored_host))
-                or (not SessionHost.is_modmenu_lua_source_of_truth() and SessionHost.is_relay_host_candidate(restored_host))
-            ):
-                SessionHost.set_player(restored_host)
-                SessionHost.search_player = False
-            else:
-                SessionHost.set_player(None)
-                SessionHost.search_player = not SessionHost.is_manually_cleared(old_session_id) and not SessionHost.is_modmenu_lua_source_of_truth()
-            SessionHost.search_start_time = None
-            if SessionFilterState.get_selected_session() in (old_session_id, pruned_or_collapsed):
-                SessionFilterState.set_selected_session(session_id=SessionFilterState.FILTER_ALL)
-        elif pruned_or_collapsed == old_session_id:
-            SessionHost.prune_history_for_session(old_session_id)
-            if SessionFilterState.get_selected_session() == old_session_id:
-                SessionFilterState.set_selected_session(session_id=SessionFilterState.FILTER_ALL)
-
-
-def _sync_modmenu_session_host(session_connected: list[Player], p2p_session_connected: list[Player]) -> None:
-    """Keep SessionHost synchronized with the active Mod Menu Lua session_host.txt state."""
-    SessionHost.search_player = False
-    SessionHost.search_start_time = None
-    if SessionHost.is_manually_cleared():
-        return
-
-    current_session_id = SessionTracker.get_current_session_id()
-    active_p2p_connected = [
-        player
-        for player in p2p_session_connected
-        if player.session_id in (0, current_session_id) and not player.left_event.is_set() and player not in SessionHost.players_pending_for_disconnection
-    ]
-    host_entry = ModMenuLogsParser.get_session_host_entry()
-    expected_host_ip = host_entry.ip if host_entry is not None else None
-    expected_host_username = host_entry.username if host_entry is not None else None
-    expected_menu_name = host_entry.menu_name if host_entry is not None else (ModMenuLogsParser.get_active_host_menu_name() or 'Mod Menu')
-    matched_lua_host = next((player for player in active_p2p_connected if player.ip == expected_host_ip), None) if expected_host_ip is not None else None
-    expected_detected_ip = matched_lua_host.ip if matched_lua_host is not None else None
-    last_diag = SessionHost.last_diagnostics
-    if (
-        SessionHost.get_player() is not matched_lua_host
-        or last_diag is None
-        or (last_diag.detected_host_ip, last_diag.modmenu_source, last_diag.modmenu_host_ip, last_diag.modmenu_host_username)
-        != (expected_detected_ip, expected_menu_name, expected_host_ip, expected_host_username)
-    ):
-        SessionHost.get_host_player(session_connected)
 
 
 def rendering_core(
@@ -428,10 +342,7 @@ def rendering_core(
     last_session_logging_processing_time = None
     last_modmenu_refresh_time: float | None = None
     _last_recorded_host_key: tuple[int, str] | None = None
-    _sniffer_just_started: bool = True
-    _sniffer_start_time: float = time.monotonic()
-    _session_host_was_active: bool = False
-    _session_transitioned_for_pending_disconnections: bool = False
+    _session_transition_state = SessionTransitionState()
     last_webhook_submit_time: float | None = None
     discord_rpc_manager: DiscordRPC | None = None
     discord_webhook_sender: DiscordWebhookSender | None = None
@@ -723,115 +634,7 @@ def rendering_core(
                 snapshot_looky_usernames = list(snapshot_player.looky_system.usernames) if _current_looky_active and snapshot_player.looky_system.is_initialized else ()
             snapshot_player.rebuild_usernames(looky_usernames=snapshot_looky_usernames)
 
-        if Settings.is_session_host_feature_set():
-            p2p_session_connected = SessionHost.filter_confirmed_p2p_players(session_connected)
-            if not Settings.gui_session_host_detection:
-                if SessionHost.has_player() or SessionHost.players_pending_for_disconnection or SessionHost.search_player or SessionHost.last_timing_gap_candidate is not None:
-                    SessionHost.clear_session_host_data()
-                    _session_transitioned_for_pending_disconnections = False
-                if _session_host_was_active and not p2p_session_connected:
-                    SessionTracker.advance_session(players=session_connected, p2p_players=())
-                    _session_host_was_active = False
-            else:
-                modmenu_lua_authoritative = SessionHost.is_modmenu_lua_source_of_truth()
-                current_session_host = SessionHost.get_player()
-                is_relay_host = not modmenu_lua_authoritative and current_session_host is not None and SessionHost.is_relay_host_candidate(current_session_host)
-                if current_session_host is not None and current_session_host.left_event.is_set() and not is_relay_host:
-                    SessionHost.set_player(None)
-                    SessionHost.search_player = not modmenu_lua_authoritative and any(
-                        player.packets.pps.is_first_calculation or player.packets.pps.calculated_rate
-                        for player in p2p_session_connected
-                        if player.ip != current_session_host.ip
-                    )
-                    SessionHost.search_start_time = None
-                if SessionHost.players_pending_for_disconnection:
-                    _prune_recovered_pending_disconnections(session_transitioned=_session_transitioned_for_pending_disconnections)
-                if not SessionHost.players_pending_for_disconnection:
-                    _session_transitioned_for_pending_disconnections = False
-
-                # Trigger search once every pending player has completed disconnection
-                if SessionHost.players_pending_for_disconnection and all(player.left_event.is_set() for player in SessionHost.players_pending_for_disconnection):
-                    new_p2p_connected = [player for player in p2p_session_connected if player not in SessionHost.players_pending_for_disconnection]
-                    if not _session_transitioned_for_pending_disconnections and new_p2p_connected:
-                        remaining_connected = [player for player in session_connected if player not in SessionHost.players_pending_for_disconnection]
-                        SessionTracker.advance_session(
-                            players=remaining_connected,
-                            p2p_players=new_p2p_connected,
-                            excluded_players=SessionHost.players_pending_for_disconnection,
-                        )
-                    if not _session_transitioned_for_pending_disconnections:
-                        SessionHost.set_player(None)
-                        SessionHost.search_player = not modmenu_lua_authoritative and not SessionHost.is_manually_cleared()
-                        SessionHost.search_start_time = None
-                    SessionHost.players_pending_for_disconnection.clear()
-                    _session_transitioned_for_pending_disconnections = False
-                elif SessionHost.players_pending_for_disconnection:
-                    new_active_players = [
-                        player
-                        for player in p2p_session_connected
-                        if player not in SessionHost.players_pending_for_disconnection and (player.packets.pps.is_first_calculation or player.packets.pps.calculated_rate)
-                    ]
-                    if new_active_players and not _session_transitioned_for_pending_disconnections:
-                        remaining_connected = [player for player in session_connected if player not in SessionHost.players_pending_for_disconnection]
-                        new_p2p_connected = [player for player in p2p_session_connected if player not in SessionHost.players_pending_for_disconnection]
-                        _session_transitioned_for_pending_disconnections = True
-                        SessionHost.set_player(None)
-                        SessionHost.search_player = not modmenu_lua_authoritative
-                        SessionHost.search_start_time = None
-                        SessionTracker.advance_session(
-                            players=remaining_connected,
-                            p2p_players=new_p2p_connected,
-                            excluded_players=SessionHost.players_pending_for_disconnection,
-                        )
-
-                # Sniffer startup: wait the full window before deciding.
-                # Players seen before the window expires suppress the search; once the window
-                # elapses we snapshot whoever is still connected and either skip or allow search.
-                if _sniffer_just_started:
-                    elapsed_seconds = time.monotonic() - _sniffer_start_time
-                    past_window = elapsed_seconds >= SESSION_HOST_STARTUP_WINDOW_SECONDS
-                    if past_window:
-                        _sniffer_just_started = False
-                    if p2p_session_connected:
-                        SessionHost.search_player = False
-
-                if p2p_session_connected:
-                    _session_host_was_active = True
-
-                if not p2p_session_connected:
-                    if _session_host_was_active:
-                        SessionTracker.advance_session(players=session_connected, p2p_players=())
-                    SessionHost.clear_session_host_data(
-                        clear_pending_disconnections=_session_host_was_active,
-                        clear_last_diagnostics=_session_host_was_active,
-                    )
-                    _session_host_was_active = False
-                    _session_transitioned_for_pending_disconnections = False
-                    SessionHost.search_player = not modmenu_lua_authoritative
-                elif all(not player.packets.pps.is_first_calculation and not player.packets.pps.calculated_rate for player in p2p_session_connected):
-                    if not SessionHost.players_pending_for_disconnection:
-                        SessionHost.players_pending_for_disconnection = list(p2p_session_connected)
-                        _session_transitioned_for_pending_disconnections = False
-                elif modmenu_lua_authoritative:
-                    _sync_modmenu_session_host(session_connected, p2p_session_connected)
-                elif SessionHost.search_player:
-                    if SessionHost.search_start_time is None:
-                        SessionHost.search_start_time = time.monotonic()
-                    if (time.monotonic() - SessionHost.search_start_time) >= SESSION_HOST_SEARCH_TIMEOUT_SECONDS:
-                        SessionHost.clear_session_host_data(clear_pending_disconnections=False, clear_last_diagnostics=False)
-                    elif len(p2p_session_connected) != 1 or p2p_session_connected[0].packets.sent >= MINIMUM_PACKETS_FOR_RELAY_SESSION_HOST:
-                        SessionHost.get_host_player(session_connected)
-                elif not SessionHost.has_player() and SessionHost.last_timing_gap_candidate is not None and len(p2p_session_connected) >= SESSION_HOST_CANDIDATE_PLAYERS_COUNT:
-                    top2 = sorted(p2p_session_connected, key=attrgetter('datetime.last_rejoin'))[:SESSION_HOST_CANDIDATE_PLAYERS_COUNT]
-                    current_pair = (top2[0].ip, top2[1].ip)
-                    if current_pair != SessionHost.last_timing_gap_candidate:
-                        SessionHost.last_timing_gap_candidate = None
-                        SessionHost.search_player = True
-                    elif top2[0].packets.exchanged > SESSION_HOST_MAX_PACKETS_FOR_DETECTION:
-                        SessionHost.last_timing_gap_candidate = None
-                    elif top2[0].packets.sent >= MINIMUM_PACKETS_FOR_RELAY_SESSION_HOST:
-                        SessionHost.last_timing_gap_candidate = None
-                        SessionHost.search_player = True
+        update_session_transitions(session_connected, _session_transition_state)
 
         current_session_host = SessionHost.get_player()
         if current_session_host is not None:
