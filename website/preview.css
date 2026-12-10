@@ -2258,6 +2258,25 @@ body.ss-is-resizing-splitter * {
     font-weight: 600;
 }
 
+/* Multi-session boundary dividers and alternating session band tinting (tables.py & delegates.py) */
+.ss-table tbody tr.ss-row-session-alt:not(.ss-row-server):not(.is-selected) td {
+    background-image: linear-gradient(rgba(var(--ss-accent-rgb), 0.11), rgba(var(--ss-accent-rgb), 0.11));
+}
+
+[data-theme='dark'] .ss-table tbody tr.ss-row-session-alt:not(.ss-row-server):not(.is-selected) td {
+    background-image: linear-gradient(rgba(136, 192, 208, 0.11), rgba(136, 192, 208, 0.11));
+}
+
+.ss-table tbody tr.ss-row-session-boundary td {
+    border-top: 1px solid rgba(var(--ss-accent-rgb), 0.92);
+    box-shadow: inset 0 2px 0 rgba(var(--ss-accent-rgb), 0.92), inset 0 3px 0 rgba(var(--ss-background-rgb), 0.65);
+}
+
+[data-theme='dark'] .ss-table tbody tr.ss-row-session-boundary td {
+    border-top-color: rgba(136, 192, 208, 0.92);
+    box-shadow: inset 0 2px 0 rgba(136, 192, 208, 0.92), inset 0 3px 0 rgba(11, 15, 20, 0.65);
+}
+
 /* Signature Session Sniffer detected game/cloud server row (DEFAULT_DETECTED_SERVER_COLOR = 'purple') */
 .ss-table tbody tr.ss-row-server,
 .ss-table tbody tr.ss-row-server:nth-child(even) {

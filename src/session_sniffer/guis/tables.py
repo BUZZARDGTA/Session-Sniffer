@@ -112,6 +112,7 @@ class SessionTableView(TableHeaderMenuMixin, TableContextMenuMixin, QTableView):
         vertical_header.setSectionResizeMode(QHeaderView.ResizeMode.Fixed)  # Fixed row heights for faster layout
         self.setVerticalScrollMode(QTableView.ScrollMode.ScrollPerPixel)  # Smooth pixel-based scrolling
         self.setHorizontalScrollMode(QTableView.ScrollMode.ScrollPerPixel)
+        self.verticalScrollBar().valueChanged.connect(self._on_vertical_scroll_changed)
         self.setAlternatingRowColors(True)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
 
@@ -376,6 +377,11 @@ class SessionTableView(TableHeaderMenuMixin, TableContextMenuMixin, QTableView):
         super().showEvent(event)
         self.check_initial_data_column_sizing()
 
+    def _on_vertical_scroll_changed(self, _value: int) -> None:
+        """Repaint viewport cleanly during pixel scrolling when session separators are visible."""
+        if self.model().session_bands.boundaries:
+            self.viewport().update()
+
     @override
     def paintEvent(self, event: QPaintEvent) -> None:
         """Paint table contents, session separator lines, or empty-state placeholder."""
@@ -402,9 +408,11 @@ class SessionTableView(TableHeaderMenuMixin, TableContextMenuMixin, QTableView):
         start_row = max(1, first_row)
         end_row = min(row_count - 1, (last_row if last_row >= 0 else row_count - 1) + 1)
         boundary_ys = [
-            self.rowViewportPosition(row)
+            boundary_y
             for row in range(start_row, end_row + 1)
-            if row < len(boundaries) and boundaries[row]
+            if row < len(boundaries)
+            and boundaries[row]
+            and 0 < (boundary_y := self.rowViewportPosition(row)) < viewport_rect.height()
         ]
         if not boundary_ys:
             return

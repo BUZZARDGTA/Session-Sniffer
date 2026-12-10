@@ -202,8 +202,8 @@ class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, 
             return
         TableMergeState.toggle()
         self._update_splitter_visibility()
-        self._connected.table_view.viewport().update()
-        self._disconnected.table_view.viewport().update()
+        self._connected.table_model.refresh_view()
+        self._disconnected.table_model.refresh_view()
 
     def __init__(
         self, screen_size: tuple[int, int], capture_holder: CaptureHolder,

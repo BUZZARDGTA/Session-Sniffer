@@ -100,6 +100,9 @@ class SessionBandState:
 
 _EMPTY_SESSION_BANDS: Final[SessionBandState] = SessionBandState()
 _MIN_ROWS_FOR_SESSION_BANDS: Final[int] = 2
+_SESSION_BAND_SORT_COLUMNS: Final[frozenset[str]] = frozenset({'First Seen', 'Last Rejoin', 'Last Seen'})
+_SESSION_GROUPED_SORT_COLUMNS: Final[frozenset[str]] = frozenset({'Last Rejoin', 'Last Seen'})
+_UNMATCHED_SESSION_SORT_SENTINEL: Final[int] = 1 << 30
 
 
 def _build_sort_players_map() -> dict[str, Player]:
@@ -163,27 +166,54 @@ def sort_table_rows[T: Sequence[str], C: Sequence[CellColor]](
             default_datetime = datetime.min.replace(tzinfo=UTC) if effective_reverse else datetime.max.replace(tzinfo=UTC)
             players_map = _build_sort_players_map()
             ip_index = ip_column_index
-
-            if resolved_column_name == 'First Seen':
-
-                def _datetime_sort_key(row: tuple[T, C]) -> datetime:
-                    matched_player = players_map.get(row[0][ip_index])
-                    return matched_player.datetime.first_seen if matched_player is not None else default_datetime
-            elif resolved_column_name == 'Last Rejoin':
-
-                def _datetime_sort_key(row: tuple[T, C]) -> datetime:
-                    matched_player = players_map.get(row[0][ip_index])
-                    return matched_player.datetime.last_rejoin if matched_player is not None else default_datetime
-            else:
-
-                def _datetime_sort_key(row: tuple[T, C]) -> datetime:
-                    matched_player = players_map.get(row[0][ip_index])
-                    return matched_player.datetime.last_seen if matched_player is not None else default_datetime
-
-            sorted_rows.sort(
-                key=_datetime_sort_key,
-                reverse=effective_reverse,
+            group_by_session = (
+                resolved_column_name in _SESSION_GROUPED_SORT_COLUMNS
+                and Settings.is_session_host_feature_set()
+                and SessionFilterState.get_selected_session() == SessionFilterState.FILTER_ALL
             )
+
+            if group_by_session:
+                default_session_id = 0 if effective_reverse else _UNMATCHED_SESSION_SORT_SENTINEL
+                if resolved_column_name == 'Last Rejoin':
+
+                    def _session_datetime_sort_key(row: tuple[T, C]) -> tuple[int, datetime]:
+                        matched_player = players_map.get(row[0][ip_index])
+                        if matched_player is None:
+                            return default_session_id, default_datetime
+                        return max(1, matched_player.session_id), matched_player.datetime.last_rejoin
+                else:
+
+                    def _session_datetime_sort_key(row: tuple[T, C]) -> tuple[int, datetime]:
+                        matched_player = players_map.get(row[0][ip_index])
+                        if matched_player is None:
+                            return default_session_id, default_datetime
+                        return max(1, matched_player.session_id), matched_player.datetime.last_seen
+
+                sorted_rows.sort(
+                    key=_session_datetime_sort_key,
+                    reverse=effective_reverse,
+                )
+            else:
+                if resolved_column_name == 'First Seen':
+
+                    def _datetime_sort_key(row: tuple[T, C]) -> datetime:
+                        matched_player = players_map.get(row[0][ip_index])
+                        return matched_player.datetime.first_seen if matched_player is not None else default_datetime
+                elif resolved_column_name == 'Last Rejoin':
+
+                    def _datetime_sort_key(row: tuple[T, C]) -> datetime:
+                        matched_player = players_map.get(row[0][ip_index])
+                        return matched_player.datetime.last_rejoin if matched_player is not None else default_datetime
+                else:
+
+                    def _datetime_sort_key(row: tuple[T, C]) -> datetime:
+                        matched_player = players_map.get(row[0][ip_index])
+                        return matched_player.datetime.last_seen if matched_player is not None else default_datetime
+
+                sorted_rows.sort(
+                    key=_datetime_sort_key,
+                    reverse=effective_reverse,
+                )
     elif resolved_column_name in {'T. Session Time', 'Biggest Session Time', 'Lowest Session Time'}:
         if ip_column_index >= 0:
             ip_index = ip_column_index
@@ -589,21 +619,33 @@ class SessionTableModel(QAbstractTableModel):
             return _EMPTY_SESSION_BANDS
         if (self._view.is_connected_table and not TableMergeState.is_merged()) or SessionFilterState.get_selected_session() != SessionFilterState.FILTER_ALL:
             return _EMPTY_SESSION_BANDS
+        sort_section = self._view.horizontalHeader().sortIndicatorSection()
+        sort_column = self._headers[sort_section] if 0 <= sort_section < len(self._headers) else ''
+        if sort_column not in _SESSION_BAND_SORT_COLUMNS:
+            return _EMPTY_SESSION_BANDS
 
         players_map = PlayersRegistry.get_players_map()
-        session_ids = [
-            max(1, matched.session_id) if (matched := players_map.get(self._get_ip_from_data_safely(row))) is not None else 0
-            for row in self._data
-        ]
+        session_ids: list[int] = []
+        for row in self._data:
+            ip = self._get_ip_from_data_safely(row)
+            matched = players_map.get(ip) or (self.resolve_row_player(ip) if ip else None)
+            session_ids.append(max(1, matched.session_id) if matched is not None else 0)
         boundaries: list[bool] = [False] * len(session_ids)
         alt_bands: list[bool] = [False] * len(session_ids)
         has_boundary = False
         current_alt = False
-        for i in range(1, len(session_ids)):
-            if session_ids[i] > 0 and session_ids[i - 1] > 0 and session_ids[i] != session_ids[i - 1]:
-                boundaries[i] = True
-                current_alt = not current_alt
-                has_boundary = True
+        prev_sid = 0
+        closed_sessions: set[int] = set()
+        for i, sid in enumerate(session_ids):
+            if sid > 0:
+                if prev_sid > 0 and sid != prev_sid:
+                    if sid in closed_sessions:
+                        return _EMPTY_SESSION_BANDS
+                    closed_sessions.add(prev_sid)
+                    boundaries[i] = True
+                    current_alt = not current_alt
+                    has_boundary = True
+                prev_sid = sid
             alt_bands[i] = current_alt
         if not has_boundary:
             return _EMPTY_SESSION_BANDS
@@ -611,17 +653,22 @@ class SessionTableModel(QAbstractTableModel):
 
     def _rebuild_ip_index(self) -> None:
         """Rebuild the IP-to-row-index cache and per-row session band metadata from current data."""
+        previous_bands = self.session_bands
         self._ip_to_row_index = {self._get_ip_from_data_safely(row): i for i, row in enumerate(self._data)}
         self.session_bands = self._compute_session_bands()
+        if self.session_bands != previous_bands and self._view is not None and isValid(self._view):
+            self._view.viewport().update()
 
     def _refresh_session_bands(self) -> bool:
-        """Recompute session boundary and alternating band flags, emitting `dataChanged` if updated."""
+        """Recompute session boundary and alternating band flags, repainting the view if updated."""
         updated = self._compute_session_bands()
         if updated == self.session_bands:
             return False
         self.session_bands = updated
         if self._data and self._headers:
             self.dataChanged.emit(self.index(0, 0), self.index(len(self._data) - 1, len(self._headers) - 1))
+        if self._view is not None and isValid(self._view):
+            self._view.viewport().update()
         return True
 
     def get_column_index(self, column_name: str, /) -> int | None:
@@ -808,3 +855,5 @@ class SessionTableModel(QAbstractTableModel):
         self.session_bands = self._compute_session_bands()
         self.layoutAboutToBeChanged.emit()
         self.layoutChanged.emit()
+        if self._view is not None and isValid(self._view):
+            self._view.viewport().update()
