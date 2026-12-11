@@ -25,9 +25,11 @@
     var COVERS_DIR = 'assets/covers/';
 
     var SUPPORTED_CATALOG = [
-        /* ---- 57 Officially Tested Video Games (from GitHub Wiki) ---- */
+        /* ---- 56 Officially Tested Video Games (from GitHub Wiki) ---- */
         {
             id: 'borderlands-2',
+            series: 'borderlands',
+            year: 2012,
             category: 'game',
             name: 'Borderlands 2',
             platforms: ['PC'],
@@ -37,6 +39,8 @@
         },
         {
             id: 'borderlands-3',
+            series: 'borderlands',
+            year: 2019,
             category: 'game',
             name: 'Borderlands 3',
             platforms: ['PC'],
@@ -46,6 +50,8 @@
         },
         {
             id: 'borderlands-4',
+            series: 'borderlands',
+            year: 2025,
             category: 'game',
             name: 'Borderlands 4',
             platforms: ['PC'],
@@ -56,6 +62,8 @@
         },
         {
             id: 'borderlands-tps',
+            series: 'borderlands',
+            year: 2014,
             category: 'game',
             name: 'Borderlands: The Pre-Sequel',
             platforms: ['PC'],
@@ -65,6 +73,8 @@
         },
         {
             id: 'cod-aw',
+            series: 'call-of-duty',
+            year: 2014,
             category: 'game',
             name: 'Call of Duty®: Advanced Warfare',
             platforms: ['PC', 'PS3'],
@@ -74,6 +84,8 @@
         },
         {
             id: 'cod-bo',
+            series: 'call-of-duty',
+            year: 2010,
             category: 'game',
             name: 'Call of Duty®: Black Ops',
             platforms: ['PC', 'PS3'],
@@ -85,6 +97,8 @@
         },
         {
             id: 'cod-bocw',
+            series: 'call-of-duty',
+            year: 2020,
             category: 'game',
             name: 'Call of Duty®: Black Ops Cold War',
             platforms: ['PC'],
@@ -96,6 +110,8 @@
         },
         {
             id: 'cod-bo2',
+            series: 'call-of-duty',
+            year: 2012,
             category: 'game',
             name: 'Call of Duty®: Black Ops II',
             platforms: ['PC', 'PS3'],
@@ -107,6 +123,8 @@
         },
         {
             id: 'cod-bo3',
+            series: 'call-of-duty',
+            year: 2015,
             category: 'game',
             name: 'Call of Duty®: Black Ops III',
             platforms: ['PC', 'PS5', 'PS3'],
@@ -117,6 +135,8 @@
         },
         {
             id: 'cod-ghosts',
+            series: 'call-of-duty',
+            year: 2013,
             category: 'game',
             name: 'Call of Duty®: Ghosts',
             platforms: ['PC', 'PS3'],
@@ -126,6 +146,8 @@
         },
         {
             id: 'cod-iw',
+            series: 'call-of-duty',
+            year: 2016,
             category: 'game',
             name: 'Call of Duty®: Infinite Warfare',
             platforms: ['PC'],
@@ -135,6 +157,8 @@
         },
         {
             id: 'cod-mw2-2009',
+            series: 'call-of-duty',
+            year: 2009,
             category: 'game',
             name: 'Call of Duty®: Modern Warfare® 2 (2009)',
             platforms: ['PC', 'PS3'],
@@ -145,6 +169,8 @@
         },
         {
             id: 'cod-mw3-2011',
+            series: 'call-of-duty',
+            year: 2011,
             category: 'game',
             name: 'Call of Duty®: Modern Warfare® 3 (2011)',
             platforms: ['PC', 'PS3'],
@@ -154,6 +180,8 @@
         },
         {
             id: 'cod-vanguard',
+            series: 'call-of-duty',
+            year: 2021,
             category: 'game',
             name: 'Call of Duty®: Vanguard',
             platforms: ['PC'],
@@ -164,6 +192,8 @@
         },
         {
             id: 'cod-wwii',
+            series: 'call-of-duty',
+            year: 2017,
             category: 'game',
             name: 'Call of Duty®: WWII',
             platforms: ['PC'],
@@ -204,6 +234,8 @@
         },
         {
             id: 'dying-light',
+            series: 'dying-light',
+            year: 2015,
             category: 'game',
             name: 'Dying Light',
             platforms: ['PC'],
@@ -213,6 +245,8 @@
         },
         {
             id: 'dying-light-2',
+            series: 'dying-light',
+            year: 2022,
             category: 'game',
             name: 'Dying Light 2',
             platforms: ['PC'],
@@ -223,6 +257,8 @@
         },
         {
             id: 'elden-ring',
+            series: 'elden-ring',
+            year: 2022,
             category: 'game',
             name: 'ELDEN RING',
             platforms: ['PS4'],
@@ -233,6 +269,8 @@
         },
         {
             id: 'elden-ring-nightreign',
+            series: 'elden-ring',
+            year: 2025,
             category: 'game',
             name: 'ELDEN RING NIGHTREIGN',
             platforms: ['PC', 'PS4'],
@@ -262,6 +300,8 @@
         },
         {
             id: 'gta-iv',
+            series: 'gta',
+            year: 2008,
             category: 'game',
             name: 'Grand Theft Auto IV',
             platforms: ['PS3'],
@@ -272,6 +312,8 @@
         },
         {
             id: 'gta-online',
+            series: 'gta',
+            year: 2013,
             category: 'game',
             name: 'Grand Theft Auto Online',
             platforms: ['PC', 'Xbox Series X|S', 'Xbox One', 'PS5', 'PS4'],
@@ -284,6 +326,8 @@
         },
         {
             id: 'gta-vi-online',
+            series: 'gta',
+            year: 2026,
             category: 'game',
             name: 'Grand Theft Auto VI Online',
             platforms: ['PC'],
@@ -293,6 +337,8 @@
         },
         {
             id: 'minecraft-bedrock',
+            series: 'minecraft',
+            year: 2017,
             category: 'game',
             name: 'Minecraft: Bedrock Edition',
             platforms: ['PC', 'PS4'],
@@ -304,6 +350,8 @@
         },
         {
             id: 'minecraft-ps3',
+            series: 'minecraft',
+            year: 2014,
             category: 'game',
             name: 'Minecraft: PlayStation®3 Edition',
             platforms: ['PS3'],
@@ -314,6 +362,7 @@
         },
         {
             id: 'monopoly-madness',
+            series: 'monopoly',
             category: 'game',
             name: 'Monopoly Madness',
             platforms: ['PC'],
@@ -334,6 +383,8 @@
         },
         {
             id: 'mortal-kombat-11',
+            series: 'mortal-kombat',
+            year: 2019,
             category: 'game',
             name: 'Mortal Kombat 11',
             platforms: ['PC', 'PS4'],
@@ -344,6 +395,8 @@
         },
         {
             id: 'mortal-kombat-x',
+            series: 'mortal-kombat',
+            year: 2015,
             category: 'game',
             name: 'Mortal Kombat X',
             platforms: ['PC', 'PS4'],
@@ -353,6 +406,8 @@
         },
         {
             id: 'naruto-storm-4',
+            series: 'naruto-storm',
+            year: 2016,
             category: 'game',
             name: 'NARUTO SHIPPUDEN: Ultimate Ninja STORM 4',
             platforms: ['PS4'],
@@ -362,6 +417,8 @@
         },
         {
             id: 'naruto-storm-revolution',
+            series: 'naruto-storm',
+            year: 2014,
             category: 'game',
             name: 'NARUTO SHIPPUDEN: Ultimate Ninja STORM Revolution',
             platforms: ['PC'],
@@ -380,6 +437,7 @@
         },
         {
             id: 'new-monopoly',
+            series: 'monopoly',
             category: 'game',
             name: 'NEW MONOPOLY®',
             platforms: ['PC'],
@@ -399,19 +457,6 @@
             showcaseRank: 20,
         },
         {
-            id: 'playstation-party-chat',
-            category: 'game',
-            name: 'PlayStation Party Chat',
-            platforms: ['PS5', 'PS4'],
-            p2p: 'partial',
-            resolver: 'no',
-            noteKey: 'games.note_ps_party',
-            brandA: '#0070d1',
-            brandB: '#002c77',
-            logo: COVERS_DIR + 'playstation-party-chat.svg',
-            shortLabel: 'PARTY CHAT',
-        },
-        {
             id: 'ready-or-not',
             category: 'game',
             name: 'Ready or Not',
@@ -423,6 +468,8 @@
         },
         {
             id: 'red-dead-online',
+            series: 'red-dead',
+            year: 2018,
             category: 'game',
             name: 'Red Dead Online',
             platforms: ['PC', 'Xbox Series X|S', 'Xbox One', 'PS5', 'PS4'],
@@ -434,6 +481,8 @@
         },
         {
             id: 'red-dead-redemption',
+            series: 'red-dead',
+            year: 2010,
             category: 'game',
             name: 'Red Dead Redemption',
             platforms: ['PS3'],
@@ -484,6 +533,8 @@
         },
         {
             id: 'sf-30th',
+            series: 'street-fighter',
+            year: 2018,
             category: 'game',
             name: 'Street Fighter 30th Anniversary Collection',
             platforms: ['PC'],
@@ -513,6 +564,8 @@
         },
         {
             id: 'thehunter-cotw',
+            series: 'thehunter',
+            year: 2017,
             category: 'game',
             name: 'theHunter Call of the Wild™',
             platforms: ['PC'],
@@ -522,6 +575,8 @@
         },
         {
             id: 'thehunter-classic',
+            series: 'thehunter',
+            year: 2015,
             category: 'game',
             name: 'theHunter Classic',
             platforms: ['PC'],
@@ -550,6 +605,8 @@
         },
         {
             id: 'ultra-sf-iv',
+            series: 'street-fighter',
+            year: 2014,
             category: 'game',
             name: 'Ultra Street Fighter IV',
             platforms: ['PC'],
@@ -586,7 +643,7 @@
             cover: COVERS_DIR + 'watch-dogs-2.webp',
         },
 
-        /* ---- 12 Officially Tested Softwares (from GitHub Wiki) ---- */
+        /* ---- 13 Officially Tested Softwares (from GitHub Wiki) ---- */
         {
             id: 'sw-torrents',
             category: 'software',
@@ -739,6 +796,19 @@
             brandB: '#14532d',
             logo: COVERS_DIR + 'sw-whatsapp.svg',
             shortLabel: 'WhatsApp',
+        },
+        {
+            id: 'playstation-party-chat',
+            category: 'software',
+            name: 'PlayStation Party Chat',
+            platforms: ['PS5', 'PS4'],
+            p2p: 'partial',
+            resolver: 'no',
+            noteKey: 'games.note_ps_party',
+            brandA: '#0070d1',
+            brandB: '#002c77',
+            logo: COVERS_DIR + 'playstation-party-chat.svg',
+            shortLabel: 'PARTY CHAT',
         },
     ];
 
@@ -1153,10 +1223,33 @@
             return;
         }
 
-        /* Put iconic hits near the front while still showcasing all 57 tested games */
+        /* Put iconic hits near the front while still showcasing all 56 tested games.
+           Games of the same series stay adjacent; a series is ranked by its best-ranked member. */
+        function getShowcaseRank(item) {
+            return typeof item.showcaseRank === 'number' ? item.showcaseRank : 999;
+        }
+        function getSeriesKey(item) {
+            return item.series || item.id;
+        }
+        var seriesRank = {};
+        GAMES_ONLY_LIST.forEach(function rankSeries(item) {
+            var key = getSeriesKey(item);
+            seriesRank[key] = Math.min(seriesRank[key] === undefined ? 999 : seriesRank[key], getShowcaseRank(item));
+        });
         var ordered = GAMES_ONLY_LIST.slice().sort(function sortShowcase(a, b) {
-            var ra = typeof a.showcaseRank === 'number' ? a.showcaseRank : 999;
-            var rb = typeof b.showcaseRank === 'number' ? b.showcaseRank : 999;
+            var keyA = getSeriesKey(a);
+            var keyB = getSeriesKey(b);
+            if (keyA !== keyB) {
+                if (seriesRank[keyA] !== seriesRank[keyB]) {
+                    return seriesRank[keyA] - seriesRank[keyB];
+                }
+                return keyA.localeCompare(keyB);
+            }
+            if (typeof a.year === 'number' && typeof b.year === 'number' && a.year !== b.year) {
+                return b.year - a.year;
+            }
+            var ra = getShowcaseRank(a);
+            var rb = getShowcaseRank(b);
             if (ra !== rb) {
                 return ra - rb;
             }
