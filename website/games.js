@@ -25,7 +25,7 @@
     var COVERS_DIR = 'assets/covers/';
 
     var SUPPORTED_CATALOG = [
-        /* ---- 56 Officially Tested Video Games (from GitHub Wiki) ---- */
+        /* ---- 57 Officially Tested Video Games (from GitHub Wiki) ---- */
         {
             id: 'borderlands-2',
             category: 'game',
@@ -281,6 +281,15 @@
             noteKey: 'games.note_gtao',
             cover: COVERS_DIR + 'gta-online.webp',
             showcaseRank: 1,
+        },
+        {
+            id: 'gta-vi-online',
+            category: 'game',
+            name: 'Grand Theft Auto VI Online',
+            platforms: ['PC'],
+            p2p: 'verified',
+            resolver: 'no',
+            cover: COVERS_DIR + 'gta-vi-online.webp',
         },
         {
             id: 'minecraft-bedrock',
@@ -1144,7 +1153,7 @@
             return;
         }
 
-        /* Put iconic hits near the front while still showcasing all 56 tested games */
+        /* Put iconic hits near the front while still showcasing all 57 tested games */
         var ordered = GAMES_ONLY_LIST.slice().sort(function sortShowcase(a, b) {
             var ra = typeof a.showcaseRank === 'number' ? a.showcaseRank : 999;
             var rb = typeof b.showcaseRank === 'number' ? b.showcaseRank : 999;
