@@ -643,7 +643,7 @@
             cover: COVERS_DIR + 'watch-dogs-2.webp',
         },
 
-        /* ---- 13 Officially Tested Softwares (from GitHub Wiki) ---- */
+        /* ---- 14 Officially Tested Softwares (from GitHub Wiki) ---- */
         {
             id: 'sw-torrents',
             category: 'software',
@@ -719,6 +719,19 @@
             brandB: '#6d28d9',
             logo: COVERS_DIR + 'sw-messenger.svg',
             shortLabel: 'Messenger',
+        },
+        {
+            id: 'sw-phone-link',
+            category: 'software',
+            name: 'Microsoft Phone Link',
+            platforms: ['PC'],
+            p2p: 'full',
+            resolver: 'no',
+            brandA: '#1b9de2',
+            brandB: '#0c3b6e',
+            logo: COVERS_DIR + 'sw-phone-link.svg',
+            logoLightBg: true,
+            shortLabel: 'Phone Link',
         },
         {
             id: 'sw-ometv',

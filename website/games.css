@@ -1073,6 +1073,10 @@
     border-radius: 0;
 }
 
+.games-thumb .jacket-poster-emblem--light-bg {
+    background: rgba(255, 255, 255, 0.94);
+}
+
 .games-thumb .jacket-poster-emblem img {
     width: 20px;
     height: 20px;
