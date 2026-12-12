@@ -37,6 +37,7 @@ from session_sniffer.utils import format_project_version
 REPO_ROOT: Final = Path(__file__).resolve().parent.parent
 WEBSITE_DIR: Final = REPO_ROOT / 'website'
 ASSETS_DIR: Final = WEBSITE_DIR / 'assets'
+COVERS_DIR: Final = ASSETS_DIR / 'covers'
 FLAGS_OUT_DIR: Final = ASSETS_DIR / 'flags'
 I18N_OUT_DIR: Final = ASSETS_DIR / 'i18n'
 SITE_ICONS_DIR: Final = WEBSITE_DIR / 'icons'
@@ -834,6 +835,7 @@ def _build_app_data_payload(en_catalog: dict[str, str], icon_sprite: str) -> tup
             for theme in BUILTIN_THEMES
         ],
         'history': history,
+        'coverVersions': _compute_cover_versions(),
         'iconSprite': icon_sprite,
     }
     return payload, display_version, app_version
@@ -860,6 +862,23 @@ def _render_app_data_js(payload: dict[str, object]) -> str:
         ' */\n'
         f'window.SESSION_SNIFFER_DATA = {serialized};\n'
     )
+
+
+def _compute_cover_versions() -> dict[str, str]:
+    """Compute a deterministic 8-char SHA-256 version token for each game/software cover asset."""
+    if not COVERS_DIR.is_dir():
+        return {}
+    versions: dict[str, str] = {}
+    for cover_path in sorted(COVERS_DIR.iterdir()):
+        if not cover_path.is_file():
+            continue
+        if cover_path.suffix.lower() == '.svg':
+            normalized = cover_path.read_text(encoding='utf-8').replace('\r\n', '\n').replace('\r', '\n')
+            digest = hashlib.sha256(normalized.encode('utf-8')).hexdigest()[:8]
+        else:
+            digest = hashlib.sha256(cover_path.read_bytes()).hexdigest()[:8]
+        versions[cover_path.name] = digest
+    return versions
 
 
 def _compute_static_asset_versions() -> dict[str, str]:

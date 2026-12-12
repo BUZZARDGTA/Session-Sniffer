@@ -23,6 +23,16 @@
        ---------------------------------------------------------------------- */
 
     var COVERS_DIR = 'assets/covers/';
+    var COVER_VERSIONS = (window.SESSION_SNIFFER_DATA && window.SESSION_SNIFFER_DATA.coverVersions) || {};
+
+    function resolveCoverUrl(path) {
+        if (!path || path.indexOf(COVERS_DIR) !== 0) {
+            return path;
+        }
+        var fileName = path.slice(COVERS_DIR.length);
+        var ver = COVER_VERSIONS[fileName];
+        return ver ? path + '?v=' + encodeURIComponent(ver) : path;
+    }
 
     var SUPPORTED_CATALOG = [
         /* ---- 56 Officially Tested Video Games (from GitHub Wiki) ---- */
@@ -1042,7 +1052,7 @@
             logoImg.loading = 'lazy';
             logoImg.decoding = 'async';
             logoImg.draggable = false;
-            logoImg.src = item.logo;
+            logoImg.src = resolveCoverUrl(item.logo);
             logoImg.addEventListener('error', function onLogoFallback() {
                 emblem.innerHTML = '';
                 emblem.appendChild(createIconSvg(item.category === 'software' ? 'monitor-smartphone' : 'gamepad-2', 'icon-sm'));
@@ -1071,7 +1081,7 @@
         img.loading = 'lazy';
         img.decoding = 'async';
         img.draggable = false;
-        img.src = item.cover;
+        img.src = resolveCoverUrl(item.cover);
         img.addEventListener('error', function onCoverErr() {
             if (img.parentNode === container) {
                 container.replaceChild(buildBrandedPosterArt(item), img);
@@ -2599,7 +2609,7 @@
         var ambientEl = document.getElementById('game-modal-ambient');
         if (ambientEl) {
             if (item.cover) {
-                ambientEl.style.backgroundImage = 'url("' + item.cover + '")';
+                ambientEl.style.backgroundImage = 'url("' + resolveCoverUrl(item.cover) + '")';
             } else {
                 ambientEl.style.backgroundImage = 'radial-gradient(circle at 30% 30%, ' + (item.brandA || '#3b82f6') + ', ' + (item.brandB || '#0f172a') + ')';
             }
