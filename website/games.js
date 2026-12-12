@@ -363,6 +363,7 @@
         {
             id: 'monopoly-madness',
             series: 'monopoly',
+            year: 2021,
             category: 'game',
             name: 'Monopoly Madness',
             platforms: ['PC'],
@@ -438,6 +439,7 @@
         {
             id: 'new-monopoly',
             series: 'monopoly',
+            year: 2024,
             category: 'game',
             name: 'NEW MONOPOLY®',
             platforms: ['PC'],
@@ -586,6 +588,8 @@
         },
         {
             id: 'ghost-recon-breakpoint',
+            series: 'ghost-recon',
+            year: 2019,
             category: 'game',
             name: "Tom Clancy's Ghost Recon® Breakpoint",
             platforms: ['PC'],
@@ -596,6 +600,8 @@
         },
         {
             id: 'ghost-recon-wildlands',
+            series: 'ghost-recon',
+            year: 2017,
             category: 'game',
             name: "Tom Clancy's Ghost Recon® Wildlands",
             platforms: ['PC'],
@@ -1269,14 +1275,25 @@
             return a.name.localeCompare(b.name);
         });
 
+        /* Assign each whole series to the shorter row so franchise titles stay adjacent on the same track */
+        var grouped = [];
+        ordered.forEach(function collectSeriesGroup(item) {
+            var key = getSeriesKey(item);
+            var lastGroup = grouped.length > 0 ? grouped[grouped.length - 1] : null;
+            if (lastGroup && lastGroup.key === key) {
+                lastGroup.items.push(item);
+            } else {
+                grouped.push({ key: key, items: [item] });
+            }
+        });
+
         var firstHalf = [];
         var secondHalf = [];
-        ordered.forEach(function splitRows(item, idx) {
-            if (idx % 2 === 0) {
-                firstHalf.push(item);
-            } else {
-                secondHalf.push(item);
-            }
+        grouped.forEach(function splitSeriesRows(group) {
+            var target = firstHalf.length <= secondHalf.length ? firstHalf : secondHalf;
+            group.items.forEach(function pushMember(item) {
+                target.push(item);
+            });
         });
 
         function populateRow(trackEl, list) {
