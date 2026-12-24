@@ -561,14 +561,21 @@ class UserIPEntriesOperationsMixin(QDialog):
         insert_before = QPersistentModelIndex(self._model.index(source_row + 1, 0))
         self._insert_usernames_single_db(ip_text or range_text, insert_before=insert_before, anchor_username=self._get_row_username(source_row))
 
-    def _move_rows(self, proxy_index: QModelIndex, direction: int) -> None:
+    def _move_rows(self, fallback_source_index: QPersistentModelIndex, direction: int) -> None:
         """Move selected rows up (direction=-1) or down (direction=+1) in the source model."""
         selection = self._entries_table.selectionModel()
         if not selection:
             return
 
-        selected_proxy_rows = selection.selectedRows() or [proxy_index]
-        source_rows = sorted({self._proxy.mapToSource(i).row() for i in selected_proxy_rows})
+        selected_proxy_rows = selection.selectedRows()
+        if selected_proxy_rows:
+            source_rows = sorted({source_index.row() for proxy_idx in selected_proxy_rows if (source_index := self._proxy.mapToSource(proxy_idx)).isValid()})
+        elif fallback_source_index.isValid():
+            source_rows = [fallback_source_index.row()]
+        else:
+            return
+        if not source_rows:
+            return
 
         if direction < 0:
             if source_rows[0] <= 0:

@@ -9,7 +9,7 @@ from ipaddress import IPv4Address
 from pathlib import Path
 from typing import TYPE_CHECKING, override
 
-from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPoint, QSignalBlocker, Qt, Signal
+from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPersistentModelIndex, QPoint, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QAction, QIcon, QKeySequence, QResizeEvent, QShortcut, QShowEvent, QStandardItem, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -899,20 +899,19 @@ class CsvLogTab(QWidget):
         self._show_status(tr('Exported to {path}', path=path))
 
     def _delete_selected_rows(self) -> None:
-        selection_model = self._table.selectionModel()
-        if not selection_model:
+        if not (selection_model := self._table.selectionModel()) or not (indexes := selection_model.selectedRows()):
             return
-        indexes = selection_model.selectedRows()
-        if not indexes:
+        # Map to persistent source indexes before the modal prompt so disk reloads cannot invalidate them.
+        persistent_indexes = [QPersistentModelIndex(source_index) for proxy_index in indexes if (source_index := self._proxy.mapToSource(proxy_index)).isValid()]
+        if not persistent_indexes:
             return
-        count = len(indexes)
         reply = QMessageBox.question(
             self,
             TITLE,
             tr_plural(
                 'Delete {count} selected row from {filename}?\n\nThis cannot be undone.',
                 'Delete {count} selected rows from {filename}?\n\nThis cannot be undone.',
-                count,
+                len(persistent_indexes),
                 filename=self._file_path.name,
             ),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -920,7 +919,9 @@ class CsvLogTab(QWidget):
         if reply != QMessageBox.StandardButton.Yes:
             return
 
-        source_rows = sorted((self._proxy.mapToSource(i).row() for i in indexes), reverse=True)
+        source_rows = sorted({persistent_index.row() for persistent_index in persistent_indexes if persistent_index.isValid()}, reverse=True)
+        if not source_rows:
+            return
         dynamic_sort_filter = self._proxy.dynamicSortFilter()
         self._proxy.setDynamicSortFilter(False)
         try:

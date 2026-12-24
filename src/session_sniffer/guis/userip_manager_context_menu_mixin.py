@@ -5,7 +5,7 @@ from ipaddress import IPv4Address
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPoint, QSignalBlocker, Qt, QUrl
+from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPersistentModelIndex, QPoint, QSignalBlocker, Qt, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QIcon, QStandardItemModel
 from PySide6.QtWidgets import QAbstractItemView, QCheckBox, QDialog, QLineEdit, QMenu, QMessageBox, QPushButton, QTreeView
 
@@ -110,8 +110,8 @@ class EntriesContextMenuMixin(QDialog):
         def _add_username(self, source_row: int) -> None:
             del source_row
 
-        def _move_rows(self, proxy_index: QModelIndex, direction: int) -> None:
-            del proxy_index, direction
+        def _move_rows(self, fallback_source_index: QPersistentModelIndex, direction: int) -> None:
+            del fallback_source_index, direction
 
         def _load_database(self, path: Path) -> None:
             del path
@@ -473,13 +473,14 @@ class EntriesContextMenuMixin(QDialog):
         is_single_ip, selected_ips = self._collect_selected_ips(context.ip_or_range)
         can_reorder_rows = not self._proxy.group_sort_enabled and not self._proxy.sortColumn() and self._proxy.sortOrder() == Qt.SortOrder.AscendingOrder
 
+        persistent_source_index = QPersistentModelIndex(self._model.index(context.row, 0))
         if can_reorder_rows and context.row > 0:
             move_up_action = QAction(QIcon(str(ICONS_DIR_PATH / 'arrow-up.svg')), tr('Move Up'), self)
-            move_up_action.triggered.connect(lambda: self._move_rows(index, -1))
+            move_up_action.triggered.connect(lambda: self._move_rows(persistent_source_index, -1))
             menu.addAction(move_up_action)
         if can_reorder_rows and context.row < self._model.rowCount() - 1:
             move_down_action = QAction(QIcon(str(ICONS_DIR_PATH / 'arrow-down.svg')), tr('Move Down'), self)
-            move_down_action.triggered.connect(lambda: self._move_rows(index, 1))
+            move_down_action.triggered.connect(lambda: self._move_rows(persistent_source_index, 1))
             menu.addAction(move_down_action)
 
         if can_reorder_rows and (context.row > 0 or context.row < self._model.rowCount() - 1):
