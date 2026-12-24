@@ -740,8 +740,9 @@ class SettingsDialog(
         process_selector = cast('ProcessSelectorWidget', self._widgets['capture_filter_process_pid']) if 'capture_filter_process_pid' in self._widgets else None
         process_pid_modified = process_selector is not None and self._is_setting_modified('capture_filter_process_pid', process_selector)
 
-        for key, value in new_values.items():
-            normalized_value = normalize_setting_value(key, value)
+        # Apply True datetime flags before False ones so rendering_core never sees all three False simultaneously.
+        for key in sorted(new_values, key=lambda name: name.startswith('gui_columns_datetime_show_') and not bool(new_values[name])):
+            normalized_value = normalize_setting_value(key, new_values[key])
             new_values[key] = normalized_value
             setattr(Settings, key, normalized_value)
 
