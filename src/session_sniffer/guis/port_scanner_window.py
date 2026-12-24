@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from session_sniffer.constants.standalone import TITLE
 from session_sniffer.constants.tables import PORT_SCANNER_TABLE_MIN_COLUMN_WIDTHS
@@ -532,21 +533,24 @@ class PortScannerTabWidget(QWidget):
         self._set_scanning_ui(scanning=True)
 
         port_count = len(parsed_ports)
+        worker = PortScannerWorkerThread(configuration)
+        self._worker_thread = worker
 
         def _on_target_resolved(resolved_ip: str) -> None:
+            if not isValid(self) or worker is not self._worker_thread:
+                return
             self._metrics_state = 'resolved'
             self._metrics_target_host = target_host
             self._metrics_port_count = port_count
             self._metrics_resolved_ip = resolved_ip
             self._update_metrics_label()
 
-        self._worker_thread = PortScannerWorkerThread(configuration)
-        self._worker_thread.target_resolved.connect(_on_target_resolved)
-        self._worker_thread.scan_failed.connect(self._on_scan_failed)
-        self._worker_thread.result_found.connect(self._on_result_received)
-        self._worker_thread.scan_progress.connect(self._on_progress_updated)
-        self._worker_thread.scan_complete.connect(self._on_worker_finished)
-        self._worker_thread.start()
+        worker.target_resolved.connect(_on_target_resolved)
+        worker.scan_failed.connect(self._on_scan_failed)
+        worker.result_found.connect(self._on_result_received)
+        worker.scan_progress.connect(self._on_progress_updated)
+        worker.scan_complete.connect(self._on_worker_finished)
+        worker.start()
 
     def _on_scan_failed(self, error_message: str) -> None:
         """Restore controls and report a DNS resolution failure on the GUI thread."""
@@ -978,6 +982,7 @@ class PortScannerWindow(QWidget):
     @override
     def closeEvent(self, event: QCloseEvent) -> None:
         """Stop all workers and persist window and table layouts before closing."""
+        self.stop_all_tabs()
         if should_save_window_layout(self):
             gui_state = GUIState.load()
             if save_window_layout(self, 'port_scanner', gui_state=gui_state) is not None:
@@ -991,5 +996,4 @@ class PortScannerWindow(QWidget):
                             tab.save_column_layout(gui_state)
                             break
                 gui_state.save()
-        self.stop_all_tabs()
         super().closeEvent(event)

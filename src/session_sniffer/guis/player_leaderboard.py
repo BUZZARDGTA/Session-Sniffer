@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from session_sniffer.constants.local import SESSIONS_LOGGING_DIR_PATH
 from session_sniffer.constants.standard import LOCAL_TZ
@@ -619,6 +620,8 @@ class PlayerLeaderboardWindow(ToggleAlwaysOnTopMixin):
         worker.progress.connect(self._loading_widget.update_progress)
 
         def _on_finished_ok(baseline: LeaderboardBaseline) -> None:
+            if not isValid(self) or worker is not self._baseline_worker:
+                return
             self._apply_baseline(baseline)
             self._stacked_widget.setCurrentWidget(self._table)
             self._set_controls_enabled(enabled=True)
@@ -966,7 +969,14 @@ class PlayerLeaderboardWindow(ToggleAlwaysOnTopMixin):
 
     @override
     def closeEvent(self, event: QCloseEvent) -> None:
-        """Persist window/table layout, stop live refresh, and cancel in-flight workers before destruction."""
+        """Stop live refresh, cancel in-flight workers, and persist window/table layout before destruction."""
+        self._scan_cooldown.stop()
+        self._live_timer.stop()
+        self._sessions_watcher.stop()
+        for worker in (self._scan_worker, self._baseline_worker, self._overlay_worker):
+            if worker is not None and worker.isRunning():
+                worker.cancel()
+        self._scan_worker = self._baseline_worker = self._overlay_worker = None
         if should_save_window_layout(self):
             gui_state = GUIState.load()
             save_window_layout_with_always_on_top(self, 'player_leaderboard', gui_state=gui_state)
@@ -979,11 +989,4 @@ class PlayerLeaderboardWindow(ToggleAlwaysOnTopMixin):
                 if table_state.sort_column == 'Sessions':
                     table_state.sort_column = 'Days'
             gui_state.save()
-        self._scan_cooldown.stop()
-        self._live_timer.stop()
-        self._sessions_watcher.stop()
-        for worker in (self._scan_worker, self._baseline_worker, self._overlay_worker):
-            if worker is not None and worker.isRunning():
-                worker.cancel()
-        self._scan_worker = self._baseline_worker = self._overlay_worker = None
         super().closeEvent(event)

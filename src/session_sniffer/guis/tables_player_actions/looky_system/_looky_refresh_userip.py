@@ -886,8 +886,11 @@ def looky_refresh_userip_entries(parent: QWidget, entries: list[tuple[Path, list
         return
 
     worker, loading_dialog = LookyRefreshWorker(all_ips, all_usernames, api_key, Settings.looky_game_version.lower()), LookyRefreshLoadingDialog(parent)
+    cancelled = False
 
     def _on_finished_ok(results: dict[str, list[LookyPlayer]], discovered_ips_by_cf: dict[str, list[str]]) -> None:
+        if cancelled or not isValid(loading_dialog) or not isValid(parent):
+            return
         loading_dialog.accept()
         results = {ip: [lp for lp in lps if not lp.name or lp.name.strip().casefold() not in get_excluded_looky_usernames_cf(ip)] for ip, lps in results.items()}
         discovered_ips_by_cf = {u_cf: [ip for ip in ips if u_cf not in get_excluded_looky_usernames_cf(ip)] for u_cf, ips in discovered_ips_by_cf.items()}
@@ -972,6 +975,8 @@ def looky_refresh_userip_entries(parent: QWidget, entries: list[tuple[Path, list
         sig.connect(slot)
 
     def _on_rejected() -> None:
+        nonlocal cancelled
+        cancelled = True
         for sig, slot in worker_links:
             with contextlib.suppress(TypeError):
                 sig.disconnect(slot)

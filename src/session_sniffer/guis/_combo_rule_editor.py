@@ -706,7 +706,13 @@ class ComboRuleEditorDialog(QDialog):
         self._sync_available_condition_types()
 
         def remove_row() -> None:
-            self._condition_rows.remove((type_combo, operator_combo, value_stack))
+            row_tuple = (type_combo, operator_combo, value_stack)
+            if row_tuple not in self._condition_rows:
+                return
+            remove_button.setEnabled(False)
+            self._condition_rows.remove(row_tuple)
+            row_widget.hide()
+            row_widget.setParent(None)
             row_widget.deleteLater()
             self._sync_available_condition_types()
 
