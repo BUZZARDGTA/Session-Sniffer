@@ -39,14 +39,17 @@ def _get_player_from_session(
 
 
 def _parse_iso_datetime(player_info: dict[str, Any], key: str) -> datetime | None:
-    """Extract and parse an ISO datetime field from a player entry."""
+    """Extract and parse an ISO datetime field from a player entry, normalized with local timezone info."""
     raw = player_info.get(key)
     if not isinstance(raw, str):
         return None
     try:
-        return datetime.fromisoformat(raw)
+        parsed = datetime.fromisoformat(raw)
     except ValueError:
         return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=LOCAL_TZ)
+    return parsed
 
 
 def _parse_first_seen(player_info: dict[str, Any]) -> datetime | None:
