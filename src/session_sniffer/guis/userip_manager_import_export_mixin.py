@@ -5,6 +5,7 @@ import lzma
 import shutil
 import zipfile
 import zlib
+from compression import zstd
 from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
@@ -565,7 +566,7 @@ class UserIPImportExportMixin(QDialog):
                         overlay.set_status(tr('Extracting "{name}"\u2026', name=member.filename))
                         try:
                             member_bytes = run_with_active_loading(zf.read, member.filename)
-                        except (RuntimeError, zlib.error, lzma.LZMAError, zipfile.BadZipFile, EOFError, OSError) as e:
+                        except (RuntimeError, zlib.error, lzma.LZMAError, zstd.ZstdError, zipfile.BadZipFile, EOFError, OSError) as e:
                             logger.warning('Failed to extract "%s" from ZIP "%s": %s', member.filename, zip_path, e)
                             with overlay.suspended():
                                 QMessageBox.critical(self, tr('Import Error'), tr('Failed to import "{name}":\n{error}', name=member.filename, error=e))
@@ -719,8 +720,11 @@ class UserIPImportExportMixin(QDialog):
             with userip_databases_lock():
                 for json_path in json_files:
                     if json_path.parent == USERIP_DATABASES_DIR_PATH and json_path.name in default_db_names:
-                        save_userip_database_model(json_path, UserIPDatabaseFile(settings=DEFAULT_USERIP_FILES_SETTINGS[json_path.name]))
-                        restored_count += 1
+                        try:
+                            save_userip_database_model(json_path, UserIPDatabaseFile(settings=DEFAULT_USERIP_FILES_SETTINGS[json_path.name]))
+                            restored_count += 1
+                        except OSError as e:
+                            logger.warning('Failed to restore default database file %s: %s', json_path, e)
                     else:
                         try:
                             json_path.unlink()

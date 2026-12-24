@@ -529,7 +529,7 @@ def export_json_databases_to_zip(
 
     def _write_zip() -> str | None:
         try:
-            with zipfile.ZipFile(dest_path, 'w', compression=zipfile.ZIP_DEFLATED) as zf:
+            with zipfile.ZipFile(dest_path, 'w', compression=zipfile.ZIP_DEFLATED, strict_timestamps=False) as zf:
                 for json_path in json_files:
                     arcname = json_path.relative_to(USERIP_DATABASES_DIR_PATH)
                     zf.write(str(json_path), str(arcname))
