@@ -12,18 +12,6 @@ class PlayerAlreadyExistsError(ValueError):
         super().__init__(f'Player with IP "{ip}" already exists.')
 
 
-class PlayerNotFoundInRegistryError(Exception):
-    """Raised when a player with the specified IP address is not found in the players registry."""
-
-    def __init__(self, ip: str) -> None:
-        """Initialize the exception with the missing player IP.
-
-        Args:
-            ip: The IP address that was not found.
-        """
-        super().__init__(f'Player with IP "{ip}" not found in the players registry.')
-
-
 class UnexpectedPlayerCountError(Exception):
     """Raised when an unexpected number of connected players is encountered in session host detection."""
 

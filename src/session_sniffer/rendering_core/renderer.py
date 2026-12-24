@@ -384,8 +384,9 @@ def rendering_core(
         for i, player in enumerate(connected):
             if player.left_event.is_set() or (now - player.datetime.last_seen).total_seconds() < Settings.gui_disconnected_players_timer:
                 continue
-            player.mark_as_left()
             to_disconnect.append(i)
+            if not player.mark_as_left():
+                continue
             disconnected.append(player)
 
             if player.userip_detection and player.userip_detection.as_processed_task:

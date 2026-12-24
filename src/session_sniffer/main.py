@@ -370,15 +370,28 @@ def main() -> None:
         is_rdr2_packet = Settings.is_rdr2_feature_set() and is_local_capture and local_port in CaptureState.rdr2_udp_ports
 
         matched_player = PlayersRegistry.get_player_by_ip(target_ip)
+        rejoined = False
+        if matched_player is not None and not PlayersRegistry.is_player_connected(matched_player):
+            matched_player.mark_as_rejoined(
+                port=target_port, packet_datetime=packet.datetime, packet_length=packet.length,
+                sent_by_local_host=sent_by_local_host, session_id=SessionTracker.get_current_session_id(),
+            )
+            if is_gta5_packet:
+                matched_player.is_gta5_process = True
+            if is_rdr2_packet:
+                matched_player.is_rdr2_process = True
+            if PlayersRegistry.move_player_to_connected(matched_player):
+                rejoined = True
+                wake_rendering_core()
+                handle_detection_notification(matched_player, 'player_rejoined_session')
+                enqueue_player_for_resolution(matched_player)
+            else:
+                matched_player = None
+
         if matched_player is None:
             player = Player(
                 ip=target_ip,
-                packet=PacketInfo(
-                    datetime=packet.datetime,
-                    length=packet.length,
-                    port=target_port,
-                    sent_by_local_host=sent_by_local_host,
-                ),
+                packet=PacketInfo(datetime=packet.datetime, length=packet.length, port=target_port, sent_by_local_host=sent_by_local_host),
                 session_id=SessionTracker.get_current_session_id(),
             )
             if is_gta5_packet:
@@ -387,33 +400,11 @@ def main() -> None:
                 player.is_rdr2_process = True
             matched_player = PlayersRegistry.add_connected_player(player)
             wake_rendering_core()
-
             handle_detection_notification(matched_player, 'player_joined_session')
             enqueue_player_for_resolution(matched_player)
-
-        elif not PlayersRegistry.is_player_connected(matched_player):
-            matched_player.mark_as_rejoined(
-                port=target_port,
-                packet_datetime=packet.datetime,
-                packet_length=packet.length,
-                sent_by_local_host=sent_by_local_host,
-                session_id=SessionTracker.get_current_session_id(),
-            )
-            if is_gta5_packet:
-                matched_player.is_gta5_process = True
-            if is_rdr2_packet:
-                matched_player.is_rdr2_process = True
-            PlayersRegistry.move_player_to_connected(matched_player)
-            wake_rendering_core()
-
-            handle_detection_notification(matched_player, 'player_rejoined_session')
-            enqueue_player_for_resolution(matched_player)
-        else:
+        elif not rejoined:
             matched_player.mark_as_seen(
-                port=target_port,
-                packet_datetime=packet.datetime,
-                packet_length=packet.length,
-                sent_by_local_host=sent_by_local_host,
+                port=target_port, packet_datetime=packet.datetime, packet_length=packet.length, sent_by_local_host=sent_by_local_host,
             )
             if is_gta5_packet and not matched_player.is_gta5_process:
                 matched_player.is_gta5_process = True

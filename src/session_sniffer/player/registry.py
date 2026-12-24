@@ -9,7 +9,7 @@ from threading import RLock
 from typing import TYPE_CHECKING, ClassVar
 
 from session_sniffer.constants.standard import LOCAL_TZ
-from session_sniffer.exceptions import PlayerAlreadyExistsError, PlayerNotFoundInRegistryError
+from session_sniffer.exceptions import PlayerAlreadyExistsError
 from session_sniffer.models.player_lookup import PlayerModMenus
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings import Settings
@@ -106,18 +106,14 @@ class PlayersRegistry:
         return player
 
     @classmethod
-    def move_player_to_connected(cls, player: Player) -> None:
+    def move_player_to_connected(cls, player: Player) -> bool:
         """Move a player from the disconnected registry to the connected registry.
 
-        Args:
-            player: The player object to move.
-
-        Raises:
-            PlayerNotFoundError: If the player is not found in the disconnected registry.
+        Returns `False` if the player was concurrently removed or evicted before transitioning.
         """
         with cls._registry_lock:
-            if player.ip not in cls._disconnected_players_registry:
-                raise PlayerNotFoundInRegistryError(player.ip)
+            if cls._disconnected_players_registry.get(player.ip) is not player:
+                return False
 
             cls._disconnected_players_registry.pop(player.ip)
             cls._connected_players_registry[player.ip] = player
@@ -128,20 +124,17 @@ class PlayersRegistry:
             last_rejoin = player.datetime.last_rejoin
         if should_record_activity:
             SessionTracker.record_session_player_activity(session_id, last_rejoin)
+        return True
 
     @classmethod
-    def move_player_to_disconnected(cls, player: Player) -> None:
+    def move_player_to_disconnected(cls, player: Player) -> bool:
         """Move a player from the connected registry to the disconnected registry.
 
-        Args:
-            player: The player object to move.
-
-        Raises:
-            PlayerNotFoundError: If the player is not found in the connected registry.
+        Returns `False` if the player was concurrently removed before transitioning.
         """
         with cls._registry_lock:
-            if player.ip not in cls._connected_players_registry:
-                raise PlayerNotFoundInRegistryError(player.ip)
+            if cls._connected_players_registry.get(player.ip) is not player:
+                return False
 
             snapshot_player = (
                 player.snapshot(session_id=player.session_id)
@@ -155,6 +148,7 @@ class PlayersRegistry:
             cls._evict_excess_disconnected_players()
         if snapshot_player is not None:
             SessionTracker.update_session_player_snapshot(snapshot_player)
+        return True
 
     @classmethod
     def get_player_by_ip(cls, ip: str, /) -> Player | None:
@@ -285,8 +279,7 @@ class PlayersRegistry:
             cls._connected_players_registry.clear()
             for player in players:
                 cls._all_players_by_ip.pop(player.ip, None)
-        for player in players:
-            player.left_event.set()
+                player.left_event.set()
 
     @classmethod
     def clear_disconnected_players(cls) -> None:
@@ -296,8 +289,7 @@ class PlayersRegistry:
             cls._disconnected_players_registry.clear()
             for player in players:
                 cls._all_players_by_ip.pop(player.ip, None)
-        for player in players:
-            player.left_event.set()
+                player.left_event.set()
 
     @classmethod
     def remove_connected_player(cls, ip: str) -> Player | None:
@@ -313,8 +305,7 @@ class PlayersRegistry:
             player = cls._connected_players_registry.pop(ip, None)
             if player is not None:
                 cls._all_players_by_ip.pop(ip, None)
-        if player is not None:
-            player.left_event.set()
+                player.left_event.set()
         return player
 
     @classmethod
@@ -331,8 +322,7 @@ class PlayersRegistry:
             player = cls._disconnected_players_registry.pop(ip, None)
             if player is not None:
                 cls._all_players_by_ip.pop(ip, None)
-        if player is not None:
-            player.left_event.set()
+                player.left_event.set()
         return player
 
     @classmethod
@@ -350,8 +340,7 @@ class PlayersRegistry:
                 if include_connected:
                     cls._connected_players_registry.pop(player.ip, None)
                 cls._all_players_by_ip.pop(player.ip, None)
-        for player in players_to_remove:
-            player.left_event.set()
+                player.left_event.set()
         return players_to_remove
 
 

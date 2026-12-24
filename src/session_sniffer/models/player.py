@@ -225,8 +225,11 @@ class Player:
         )
         self.joins.append(new_join)
 
-    def mark_as_left(self) -> None:
-        """Mark the player as disconnected and move it to the disconnected registry."""
+    def mark_as_left(self) -> bool:
+        """Mark the player as disconnected and move it to the disconnected registry.
+
+        Returns `False` if the player was concurrently removed from the connected registry.
+        """
         self.left_event.set()
         self.detection_checked = False
         self.relay_monitor_started = False
@@ -241,7 +244,7 @@ class Player:
         if self.joins:
             self.joins[-1].mark_as_left()
 
-        PlayersRegistry.move_player_to_disconnected(self)
+        return PlayersRegistry.move_player_to_disconnected(self)
 
     def get_authoritative_username_casing_map(
         self,
