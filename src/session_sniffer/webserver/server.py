@@ -2,7 +2,6 @@
 
 import asyncio
 import base64
-import binascii
 import errno
 import hmac
 import ipaddress
@@ -250,7 +249,7 @@ class WebServer:
 
         try:
             decoded = base64.b64decode(auth_value, validate=True).decode('utf-8')
-        except binascii.Error, UnicodeDecodeError:
+        except ValueError:
             logger.debug('Authorization rejected for %s: malformed Basic token.', request.path)
             return False
 
