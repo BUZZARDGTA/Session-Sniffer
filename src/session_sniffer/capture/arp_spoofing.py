@@ -108,9 +108,8 @@ class ArpSpoofingController:
             return
         cls._stop_event.set()
         with cls._handle_lock:
-            active_handle = cls._active_handle
-        if active_handle is not None:
-            active_handle.break_loop()
+            if cls._active_handle is not None:
+                cls._active_handle.break_loop()
         cls._thread.join()
         cls._thread = None
 
