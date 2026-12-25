@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, cast, override
 from PySide6.QtCore import (
     QEvent,
     QItemSelectionModel,
+    QMimeData,
     QModelIndex,
     QObject,
     QPersistentModelIndex,
@@ -49,6 +50,8 @@ from session_sniffer.guis._userip_tree_batch_ops import (
     format_multi_tree_selection_info,
     get_selected_tree_paths,
     is_default_userip_db,
+    is_reserved_default_userip_db_path,
+    is_valid_userip_tree_drop,
     move_single_tree_item,
     partition_selected_tree_paths,
     populate_multi_tree_context_menu,
@@ -108,6 +111,29 @@ class UserIPDatabaseTreeSortProxy(QSortFilterProxyModel):
     def lessThan(self, source_left: QModelIndex | QPersistentModelIndex, source_right: QModelIndex | QPersistentModelIndex) -> bool:
         """Order folders first, then enabled databases, then disabled databases, alphabetically within each group."""
         return self._sort_key(source_left) < self._sort_key(source_right)
+
+    @override
+    def flags(self, index: QModelIndex | QPersistentModelIndex) -> Qt.ItemFlag:
+        """Disable drag-and-drop moves for root factory-default databases."""
+        item_flags = super().flags(index)
+        source_index = self.mapToSource(index)
+        if source_index.isValid() and is_default_userip_db(Path(self._fs_model.filePath(source_index))):
+            item_flags &= ~Qt.ItemFlag.ItemIsDragEnabled
+        return item_flags
+
+    @override
+    def canDropMimeData(self, data: QMimeData, action: Qt.DropAction, row: int, column: int, parent: QModelIndex | QPersistentModelIndex) -> bool:
+        """Reject drops that move factory-default databases or drop directories onto reserved default database paths."""
+        if not is_valid_userip_tree_drop(self._fs_model, data, self.mapToSource(parent)):
+            return False
+        return super().canDropMimeData(data, action, row, column, parent)
+
+    @override
+    def dropMimeData(self, data: QMimeData, action: Qt.DropAction, row: int, column: int, parent: QModelIndex | QPersistentModelIndex) -> bool:
+        """Guard tree drops against moving factory-default databases or colliding directories."""
+        if not is_valid_userip_tree_drop(self._fs_model, data, self.mapToSource(parent)):
+            return False
+        return super().dropMimeData(data, action, row, column, parent)
 
 
 class UserIPDatabaseTreeDelegate(ElidedTextTooltipDelegate):
@@ -470,44 +496,27 @@ class TreeOperationsMixin(QDialog):
     def _tree_batch_hooks(self) -> TreeBatchHooks:
         """Build the `TreeBatchHooks` bundle for multi-selection tree operations."""
         return TreeBatchHooks(
-            dialog=self,
-            fs_watcher=self._fs_watcher,
-            is_db_enabled=self._is_database_path_enabled,
-            unwatch_path=self._unwatch_path,
-            refresh_databases_looky=self._refresh_databases_looky,
-            rebind_open_path=self._rebind_open_path_only,
-            clear_if_open_deleted=self._clear_if_open_deleted,
-            set_status=self._set_status,
-            on_mutated=self._finish_batch_tree_mutation,
+            dialog=self, fs_watcher=self._fs_watcher, is_db_enabled=self._is_database_path_enabled, unwatch_path=self._unwatch_path,
+            refresh_databases_looky=self._refresh_databases_looky, rebind_open_path=self._rebind_open_path_only,
+            clear_if_open_deleted=self._clear_if_open_deleted, set_status=self._set_status, on_mutated=self._finish_batch_tree_mutation,
         )
 
     def _configure_delete_tree_button(self, *, enabled: bool, is_reset: bool = False, count: int = 1, tooltip: str | None = None) -> None:
         """Configure the tree toolbar Delete/Reset button state, icon, text, tooltip, and click handler."""
         self._delete_tree_button.setEnabled(enabled)
         if is_reset:
-            default_tip = (
-                tr('Reset selected default databases to factory content')
-                if count > 1
-                else tr('Reset this default database to factory content')
-            )
+            default_tip = tr('Reset selected default databases to factory content') if count > 1 else tr('Reset this default database to factory content')
             button_text = f" {tr('Reset ({count})', count=count)}" if count > 1 else f" {tr('Reset')}"
-            self._delete_tree_button.setIcon(QIcon(str(ICONS_DIR_PATH / 'refresh-cw.svg')))
-            self._delete_tree_button.setText(button_text)
-            self._delete_tree_button.setToolTip(tooltip or default_tip)
-            self._delete_tree_button.clicked.disconnect()
-            self._delete_tree_button.clicked.connect(self._reset_tree_item)
+            icon_name, slot = 'refresh-cw.svg', self._reset_tree_item
         else:
-            default_tip = (
-                tr('Delete the selected databases or folders')
-                if count > 1
-                else tr('Delete the selected database or folder')
-            )
+            default_tip = tr('Delete the selected databases or folders') if count > 1 else tr('Delete the selected database or folder')
             button_text = f" {tr('Delete ({count})', count=count)}" if count > 1 else f" {tr('Delete')}"
-            self._delete_tree_button.setIcon(QIcon(str(ICONS_DIR_PATH / 'trash.svg')))
-            self._delete_tree_button.setText(button_text)
-            self._delete_tree_button.setToolTip(tooltip or default_tip)
-            self._delete_tree_button.clicked.disconnect()
-            self._delete_tree_button.clicked.connect(self._delete_tree_item)
+            icon_name, slot = 'trash.svg', self._delete_tree_item
+        self._delete_tree_button.setIcon(QIcon(str(ICONS_DIR_PATH / icon_name)))
+        self._delete_tree_button.setText(button_text)
+        self._delete_tree_button.setToolTip(tooltip or default_tip)
+        self._delete_tree_button.clicked.disconnect()
+        self._delete_tree_button.clicked.connect(slot)
 
     def _apply_multi_selection_tree_controls(self, selected_paths: list[Path]) -> None:
         """Update tree delete/reset button and export action text for a multi-path tree selection."""
@@ -593,16 +602,9 @@ class TreeOperationsMixin(QDialog):
 
     def _confirm_discard(self) -> bool:
         """Prompt the user to save or discard unsaved changes before switching views."""
-        result = QMessageBox.warning(
-            self,
-            TITLE,
-            tr('You have unsaved changes. Save before switching?'),
-            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
-            QMessageBox.StandardButton.Save,
-        )
-        if result == QMessageBox.StandardButton.Save:
-            return self._save_on_close()
-        return result == QMessageBox.StandardButton.Discard
+        buttons = QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel
+        result = QMessageBox.warning(self, TITLE, tr('You have unsaved changes. Save before switching?'), buttons, QMessageBox.StandardButton.Save)
+        return self._save_on_close() if result == QMessageBox.StandardButton.Save else result == QMessageBox.StandardButton.Discard
 
     # ------------------------------------------------------------------
     # Tree: context menu
@@ -620,13 +622,7 @@ class TreeOperationsMixin(QDialog):
 
         if not entries:
             QMessageBox.information(
-                self,
-                TITLE,
-                tr_plural(
-                    'No entries found in the selected database.',
-                    'No entries found in the selected databases.',
-                    len(db_paths),
-                ),
+                self, TITLE, tr_plural('No entries found in the selected database.', 'No entries found in the selected databases.', len(db_paths)),
             )
             return
 
@@ -747,15 +743,14 @@ class TreeOperationsMixin(QDialog):
 
                 menu.addSeparator()
 
-            move_action = QAction(QIcon(str(ICONS_DIR_PATH / 'box.svg')), tr('Move to...'), self)
-            move_action.triggered.connect(lambda: self._move_tree_item(file_path))
-            menu.addAction(move_action)
-
-            rename_action = QAction(QIcon(str(ICONS_DIR_PATH / 'square-pen.svg')), tr('Rename'), self)
-            rename_action.triggered.connect(lambda: self._rename_tree_item(file_path))
-            menu.addAction(rename_action)
-
-            menu.addSeparator()
+            if not is_default_userip_db(file_path):
+                move_action = QAction(QIcon(str(ICONS_DIR_PATH / 'box.svg')), tr('Move to...'), self)
+                move_action.triggered.connect(lambda: self._move_tree_item(file_path))
+                menu.addAction(move_action)
+                rename_action = QAction(QIcon(str(ICONS_DIR_PATH / 'square-pen.svg')), tr('Rename'), self)
+                rename_action.triggered.connect(lambda: self._rename_tree_item(file_path))
+                menu.addAction(rename_action)
+                menu.addSeparator()
 
             explorer_target = file_path
             open_explorer_action = QAction(QIcon(str(ICONS_DIR_PATH / 'folder.svg')), tr('Open in File Manager'), self)
@@ -766,9 +761,7 @@ class TreeOperationsMixin(QDialog):
                 open_editor_action = QAction(QIcon(str(ICONS_DIR_PATH / 'file-text.svg')), tr('Open in Text Editor'), self)
                 open_editor_action.triggered.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(file_path))))
                 menu.addAction(open_editor_action)
-
                 menu.addSeparator()
-
                 if file_path.suffix.lower() == '.json' and Settings.is_gta5_feature_set() and CaptureState.is_local_capture():
                     _file_path = file_path
                     is_searchlist = file_path.stem.casefold() == 'searchlist'
@@ -783,13 +776,11 @@ class TreeOperationsMixin(QDialog):
                     configure_looky_action(refresh_action, refresh_tooltip)
                     menu.addAction(refresh_action)
                     menu.addSeparator()
-
                 export_action = QAction(QIcon(str(ICONS_DIR_PATH / 'upload.svg')), tr('Export Database\u2026'), self)
                 export_action.triggered.connect(lambda: self._export_database_file(file_path))
                 menu.addAction(export_action)
 
             menu.addSeparator()
-
             if is_default_userip_db(file_path):
                 reset_default_action = QAction(QIcon(str(ICONS_DIR_PATH / 'refresh-cw.svg')), tr('Reset'), self)
                 reset_default_action.triggered.connect(lambda: reset_selected_default_databases(self._tree_batch_hooks(), [file_path]))
@@ -802,11 +793,9 @@ class TreeOperationsMixin(QDialog):
             new_db_action = QAction(QIcon(str(ICONS_DIR_PATH / 'file-plus.svg')), tr('New Database'), self)
             new_db_action.triggered.connect(self._new_database)
             menu.addAction(new_db_action)
-
             new_folder_action = QAction(QIcon(str(ICONS_DIR_PATH / 'folder.svg')), tr('New Folder'), self)
             new_folder_action.triggered.connect(self._new_folder)
             menu.addAction(new_folder_action)
-
             if Settings.is_gta5_feature_set() and CaptureState.is_local_capture():
                 menu.addSeparator()
                 refresh_all_action = QAction(QIcon(str(ICONS_DIR_PATH / 'eye.svg')), tr('Refresh All Databases (Looky)'), self)
@@ -816,19 +805,14 @@ class TreeOperationsMixin(QDialog):
                     tr('Scan all IPs and usernames across all UserIP databases via Looky System to confirm existing entries and discover new IPs or usernames.'),
                 )
                 menu.addAction(refresh_all_action)
-
             menu.addSeparator()
-
             import_action = QAction(QIcon(str(ICONS_DIR_PATH / 'import.svg')), tr('Import Database Files\u2026'), self)
             import_action.triggered.connect(self._import_database_files)
             menu.addAction(import_action)
-
             menu.addSeparator()
-
             backup_now_action = QAction(QIcon(str(ICONS_DIR_PATH / 'upload.svg')), tr('Backup Databases Now'), self)
             backup_now_action.triggered.connect(self._backup_databases_now)
             menu.addAction(backup_now_action)
-
             open_backups_action = QAction(QIcon(str(ICONS_DIR_PATH / 'folder.svg')), tr('Open Backups Folder'), self)
             open_backups_action.triggered.connect(self._open_backups_folder)
             menu.addAction(open_backups_action)
@@ -893,6 +877,9 @@ class TreeOperationsMixin(QDialog):
         if not validate_tree_item_name(self, folder_name):
             return
         new_path = target_dir / folder_name
+        if is_reserved_default_userip_db_path(new_path):
+            QMessageBox.warning(self, TITLE, tr('"{name}" is reserved for a factory-default database in the root folder.', name=folder_name))
+            return
         if new_path.exists():
             QMessageBox.warning(self, TITLE, tr('"{name}" already exists in that location.', name=folder_name))
             return
@@ -956,6 +943,8 @@ class TreeOperationsMixin(QDialog):
 
     def _rename_tree_item(self, path: Path) -> None:
         """Rename a file or folder via an input dialog."""
+        if is_default_userip_db(path):
+            return
         old_name = path.stem if path.is_file() else path.name
         label = tr('New name:') if path.is_file() else tr('New folder name:')
 
@@ -974,8 +963,13 @@ class TreeOperationsMixin(QDialog):
             return
 
         new_path = path.parent / new_name
-        if new_path.exists():
-            QMessageBox.warning(self, TITLE, tr('"{name}" already exists.', name=new_name))
+        conflict_warning = (
+            tr('"{name}" is reserved for a factory-default database in the root folder.', name=new_name)
+            if path.is_dir() and is_reserved_default_userip_db_path(new_path)
+            else (tr('"{name}" already exists.', name=new_name) if new_path.exists() else None)
+        )
+        if conflict_warning is not None:
+            QMessageBox.warning(self, TITLE, conflict_warning)
             return
 
         # Use the model's rename to avoid file-watcher handle conflicts on Windows

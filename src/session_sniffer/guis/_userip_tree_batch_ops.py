@@ -10,9 +10,9 @@ from ipaddress import IPv4Address
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from PySide6.QtCore import QModelIndex, QSignalBlocker, Qt, QUrl
+from PySide6.QtCore import QMimeData, QModelIndex, QSignalBlocker, Qt, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QIcon
-from PySide6.QtWidgets import QDialog, QFileDialog, QHBoxLayout, QMenu, QMessageBox, QPushButton, QTreeView, QTreeWidget, QWidget
+from PySide6.QtWidgets import QDialog, QFileDialog, QFileSystemModel, QHBoxLayout, QMenu, QMessageBox, QPushButton, QTreeView, QTreeWidget, QWidget
 
 from session_sniffer.constants.local import USERIP_DATABASES_DIR_PATH
 from session_sniffer.constants.standalone import TITLE
@@ -21,14 +21,10 @@ from session_sniffer.guis.looky_text import configure_looky_action
 from session_sniffer.guis.stylesheets import DIALOG_BUTTON_STYLESHEET, DIALOG_DANGER_BUTTON_STYLESHEET
 from session_sniffer.guis.tables_player_actions import create_ping_menu, scan_ports_ip, show_detailed_ip_lookup
 from session_sniffer.guis.theming import ICONS_DIR_PATH, themed_qss
-from session_sniffer.guis.userip_manager_helpers import (
-    load_userip_database_model,
-    refresh_userip_and_wake_renderer,
-    save_userip_database_model,
-)
+from session_sniffer.guis.userip_manager_helpers import load_userip_database_model, refresh_userip_and_wake_renderer, save_userip_database_model
 from session_sniffer.guis.utils import add_icon_menu_action, find_main_window, open_file_location, set_clipboard_text
 from session_sniffer.i18n import tr, tr_plural
-from session_sniffer.models.userip_settings_model import DEFAULT_USERIP_FILES_SETTINGS, EntrySource, UserIPDatabaseFile
+from session_sniffer.models.userip_settings_model import DEFAULT_USERIP_FILES_SETTINGS, EntrySource, UserIPDatabaseFile, UserIPSettingsModel
 from session_sniffer.player.userip_loader import rebind_in_app_userip_db_path, userip_databases_lock
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings.settings import Settings
@@ -75,9 +71,47 @@ class TreeBatchHooks:
     on_mutated: Callable[[str], None]
 
 
+_DEFAULT_USERIP_SETTINGS_BY_CASEFOLD_NAME: dict[str, UserIPSettingsModel] = {name.casefold(): settings for name, settings in DEFAULT_USERIP_FILES_SETTINGS.items()}
+
+
+def is_reserved_default_userip_db_path(path: Path) -> bool:
+    """Return `True` when *path* targets a root factory-default UserIP database location."""
+    if path.parent != USERIP_DATABASES_DIR_PATH:
+        try:
+            if path.parent.resolve() != USERIP_DATABASES_DIR_PATH.resolve():
+                return False
+        except OSError:
+            return False
+    if sys.platform in ('win32', 'darwin'):
+        return path.name.casefold() in _DEFAULT_USERIP_SETTINGS_BY_CASEFOLD_NAME
+    return path.name in DEFAULT_USERIP_FILES_SETTINGS
+
+
 def is_default_userip_db(path: Path) -> bool:
     """Return `True` when *path* is one of the root factory-default UserIP database files."""
-    return path.parent == USERIP_DATABASES_DIR_PATH and path.name in DEFAULT_USERIP_FILES_SETTINGS
+    return not path.is_dir() and is_reserved_default_userip_db_path(path)
+
+
+def is_valid_userip_tree_drop(fs_model: QFileSystemModel, data: QMimeData, source_parent: QModelIndex) -> bool:
+    """Return `True` when dropping *data* onto *source_parent* preserves root factory-default databases."""
+    if not source_parent.isValid() or not fs_model.isDir(source_parent):
+        return False
+    dest_dir = Path(fs_model.filePath(source_parent))
+    try:
+        in_root = dest_dir.resolve().is_relative_to(USERIP_DATABASES_DIR_PATH.resolve())
+    except OSError:
+        return False
+    urls = data.urls()
+    return (
+        in_root
+        and bool(urls)
+        and all(
+            url.isLocalFile()
+            and not is_default_userip_db(source_path := Path(url.toLocalFile()))
+            and not (source_path.is_dir() and is_reserved_default_userip_db_path(dest_dir / source_path.name))
+            for url in urls
+        )
+    )
 
 
 def get_selected_tree_paths(
@@ -259,6 +293,9 @@ def _plan_batch_move(dialog: QDialog, movable: Sequence[Path], dest: Path) -> li
             continue
         seen_dest_names.add(dest_key)
         new_path = dest / path.name
+        if path.is_dir() and is_reserved_default_userip_db_path(new_path):
+            QMessageBox.warning(dialog, TITLE, tr('"{name}" is reserved for a factory-default database in the root folder.', name=path.name))
+            return None
         if new_path.exists():
             collisions.append(path.name)
         else:
@@ -389,21 +426,28 @@ def move_selected_tree_items(hooks: TreeBatchHooks, selected_paths: Sequence[Pat
 
 def move_single_tree_item(hooks: TreeBatchHooks, path: Path) -> None:
     """Move a single file or folder to a user-chosen destination inside the UserIP root."""
+    if is_default_userip_db(path):
+        QMessageBox.information(hooks.dialog, TITLE, tr('Default factory databases must remain in the root UserIP Databases folder.'))
+        return
     target_dir = QFileDialog.getExistingDirectory(hooks.dialog, tr('Move "{name}" to...', name=path.name), str(USERIP_DATABASES_DIR_PATH))
     if not target_dir:
         return
     dest = Path(target_dir)
+    new_path = dest / path.name
     try:
         rel_dest = dest.relative_to(USERIP_DATABASES_DIR_PATH)
     except ValueError:
         QMessageBox.warning(hooks.dialog, TITLE, tr('Destination must be within the UserIP Databases directory.'))
         return
+    validation_warning: str | None = None
     if dest == path or path in dest.parents:
-        QMessageBox.warning(hooks.dialog, TITLE, tr('Cannot move "{name}" into itself.', name=path.name))
-        return
-    new_path = dest / path.name
-    if new_path.exists():
-        QMessageBox.warning(hooks.dialog, TITLE, tr('"{name}" already exists in the destination folder.', name=path.name))
+        validation_warning = tr('Cannot move "{name}" into itself.', name=path.name)
+    elif path.is_dir() and is_reserved_default_userip_db_path(new_path):
+        validation_warning = tr('"{name}" is reserved for a factory-default database in the root folder.', name=path.name)
+    elif new_path.exists():
+        validation_warning = tr('"{name}" already exists in the destination folder.', name=path.name)
+    if validation_warning is not None:
+        QMessageBox.warning(hooks.dialog, TITLE, validation_warning)
         return
 
     hooks.unwatch_path(path)
@@ -685,16 +729,16 @@ def reset_selected_default_databases(hooks: TreeBatchHooks, default_paths: Seque
     def _reset_work() -> None:
         with userip_databases_lock():
             for path in targets:
-                save_userip_database_model(path, UserIPDatabaseFile(settings=DEFAULT_USERIP_FILES_SETTINGS[path.name]))
+                default_settings = (
+                    _DEFAULT_USERIP_SETTINGS_BY_CASEFOLD_NAME[path.name.casefold()]
+                    if sys.platform in ('win32', 'darwin')
+                    else DEFAULT_USERIP_FILES_SETTINGS[path.name]
+                )
+                save_userip_database_model(path, UserIPDatabaseFile(settings=default_settings))
             refresh_userip_and_wake_renderer()
 
     if hooks.dialog.isVisible():
-        run_blocking_with_loading(
-            hooks.dialog,
-            tr('Resetting Databases\u2026'),
-            tr('Restoring factory defaults\u2026'),
-            _reset_work,
-        )
+        run_blocking_with_loading(hooks.dialog, tr('Resetting Databases\u2026'), tr('Restoring factory defaults\u2026'), _reset_work)
     else:
         _reset_work()
 
@@ -735,11 +779,7 @@ def populate_multi_tree_context_menu(
 
     if all_dbs and Settings.is_gta5_feature_set() and CaptureState.is_local_capture():
         menu.addSeparator()
-        refresh_act = QAction(
-            QIcon(str(ICONS_DIR_PATH / 'eye.svg')),
-            tr('Refresh Selected ({count}) (Looky System)', count=len(all_dbs)),
-            hooks.dialog,
-        )
+        refresh_act = QAction(QIcon(str(ICONS_DIR_PATH / 'eye.svg')), tr('Refresh Selected ({count}) (Looky System)', count=len(all_dbs)), hooks.dialog)
         refresh_act.triggered.connect(lambda: hooks.refresh_databases_looky(list(all_dbs)))
         configure_looky_action(
             refresh_act,
@@ -942,17 +982,9 @@ def is_valid_tree_item_name(name: str, *, suffix: str = '') -> bool:
 def validate_tree_item_name(parent: QWidget, name: str, *, suffix: str = '') -> bool:
     """Validate a single UserIP tree file/folder name, showing a warning dialog when invalid."""
     if len(f'{name}{suffix}'.encode()) > _MAX_FILENAME_BYTES:
-        QMessageBox.warning(
-            parent,
-            TITLE,
-            tr('Name is too long. Please choose a shorter name.'),
-        )
+        QMessageBox.warning(parent, TITLE, tr('Name is too long. Please choose a shorter name.'))
         return False
     is_valid = is_valid_tree_item_name(name, suffix=suffix)
     if not is_valid:
-        QMessageBox.warning(
-            parent,
-            TITLE,
-            tr('Invalid name "{name}". Avoid path separators and invalid filename characters.', name=name),
-        )
+        QMessageBox.warning(parent, TITLE, tr('Invalid name "{name}". Avoid path separators and invalid filename characters.', name=name))
     return is_valid

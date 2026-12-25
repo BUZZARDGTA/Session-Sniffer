@@ -61,6 +61,7 @@ _parsed_userip_settings_models: dict[Path, UserIPSettingsModel] = {}
 _pending_in_app_prev_entries: dict[Path, list[UserIPEntryModel] | None] = {}
 _in_app_rebuild_pending: list[bool] = [False]
 _db_username_variants_cache: list[dict[str, set[str]] | None] = [None]
+_warned_default_db_dir_collisions: set[Path] = set()
 
 
 def _invalidate_db_username_variants_cache() -> None:
@@ -88,16 +89,11 @@ DEFAULT_USERIP_FILES_SETTINGS_BY_PATH: dict[Path, UserIPSettingsModel] = {
 
 def _to_runtime_settings(validated_settings: UserIPSettingsModel) -> UserIPSettings:
     """Convert a persisted `UserIPSettingsModel` into a runtime `UserIPSettings` tuple."""
+    protection = ProtectionSettings(enabled=validated_settings.PROTECTION, suspend_process_mode=validated_settings.PROTECTION_SUSPEND_PROCESS_MODE)
+    color = QColor(validated_settings.COLOR) if validated_settings.COLOR else QColor('WHITE')
     return UserIPSettings(
-        enabled=validated_settings.ENABLED,
-        color=QColor(validated_settings.COLOR) if validated_settings.COLOR else QColor('WHITE'),
-        log=validated_settings.LOG,
-        notifications=validated_settings.NOTIFICATIONS,
-        voice_notifications=validated_settings.VOICE_NOTIFICATIONS,
-        protection=ProtectionSettings(
-            enabled=validated_settings.PROTECTION,
-            suspend_process_mode=validated_settings.PROTECTION_SUSPEND_PROCESS_MODE,
-        ),
+        enabled=validated_settings.ENABLED, color=color, log=validated_settings.LOG,
+        notifications=validated_settings.NOTIFICATIONS, voice_notifications=validated_settings.VOICE_NOTIFICATIONS, protection=protection,
     )
 
 
@@ -162,24 +158,24 @@ def _ensure_default_userip_files() -> None:
     """Ensure the UserIP databases directory and default `.json` files exist."""
     USERIP_DATABASES_DIR_PATH.mkdir(parents=True, exist_ok=True)
     for json_path, default_settings in DEFAULT_USERIP_FILES_SETTINGS_BY_PATH.items():
-        if not json_path.is_file():
-            serialized = UserIPDatabaseFile(settings=default_settings, entries=[]).serialize_to_json()
-            atomic_write_text(json_path, serialized)
-            _record_in_app_db_write(json_path, serialized)
+        if json_path.is_file():
+            _warned_default_db_dir_collisions.discard(json_path)
+            continue
+        if json_path.is_dir():
+            if json_path not in _warned_default_db_dir_collisions:
+                _warned_default_db_dir_collisions.add(json_path)
+                logger.warning('Cannot create default UserIP database "%s" because a directory with the same name exists.', json_path)
+            continue
+        _warned_default_db_dir_collisions.discard(json_path)
+        serialized = UserIPDatabaseFile(settings=default_settings, entries=[]).serialize_to_json()
+        atomic_write_text(json_path, serialized)
+        _record_in_app_db_write(json_path, serialized)
 
 
 def _parse_and_repair_single_raw_entry(
-    raw_entry: object,
-    json_name: str,
-    repaired_entries: list[UserIPEntryModel],
-    seen_pairs: dict[tuple[str, str], int],
+    raw_entry: object, json_name: str, repaired_entries: list[UserIPEntryModel], seen_pairs: dict[tuple[str, str], int],
 ) -> tuple[bool, bool]:
-    """Validate and repair one raw entry dict from a UserIP `.json` database file.
-
-    Returns:
-        A tuple of (whether the entry required a genuine auto-repair,
-        whether the entry was updated from log history). Either one means the file should be rewritten.
-    """
+    """Validate and repair one raw entry dict; return `(required_repair, updated_from_logs)`."""
     parsed = UserIPEntryModel.parse_raw_entry(raw_entry)
     if parsed is None:
         return True, False

@@ -10,6 +10,7 @@
     "\"{name}\" is currently active.": "A(z) „{name}” jelenleg aktív.",
     "\"{name}\" is not a valid ZIP archive.": "A(z) „{name}” nem érvényes ZIP-archívum.",
     "\"{name}\" is reserved by a built-in theme. Choose a different name.": "A(z) „{name}” név egy beépített téma számára van fenntartva. Válasszon másik nevet.",
+    "\"{name}\" is reserved for a factory-default database in the root folder.": "A(z) „{name}” egy alapértelmezett gyári adatbázis számára van fenntartva a gyökérmappában.",
     "\"{name}\" was removed on disk.": "A(z) „{name}” el lett távolítva a lemezről.",
     "\"{username}\" is tracked in \"{source}\", and Looky resolved their real IP as {ip}!\n\n• Checked: Saves \"{username} = {ip}\" (Source = Looky) in \"{target}\".\n• Tip: Change \"Target Database\" on the right to move this player directly to another database.": "A(z) „{username}” felhasználó a(z) „{source}” adatbázisban szerepel, és a Looky feloldotta a valódi IP-címét: {ip}!\n\n• Bejelölve: Elmenti a(z) „{username} = {ip}” bejegyzést (Forrás = Looky) a(z) „{target}” adatbázisba.\n• Tipp: Módosítsa jobb oldalon a „Céladatbázis” mezőt, ha ezt a játékost közvetlenül másik adatbázisba szeretné áthelyezni.",
     "#": "#",

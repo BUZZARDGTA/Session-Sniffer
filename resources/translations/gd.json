@@ -10,6 +10,7 @@
     "\"{name}\" is currently active.": "Tha \"{name}\" gnìomhach an-dràsta.",
     "\"{name}\" is not a valid ZIP archive.": "Chan e tasglann ZIP dligheach a th' ann an \"{name}\".",
     "\"{name}\" is reserved by a built-in theme. Choose a different name.": "Tha \"{name}\" glèidhte le cuspair togte a-staigh. Tagh ainm eile.",
+    "\"{name}\" is reserved for a factory-default database in the root folder.": "Tha \"{name}\" glèidhte airson stòr-dàta bun-roghainn factaraidh sa phrìomh phasgan.",
     "\"{name}\" was removed on disk.": "Chaidh \"{name}\" a thoirt air falbh air an diosga.",
     "\"{username}\" is tracked in \"{source}\", and Looky resolved their real IP as {ip}!\n\n• Checked: Saves \"{username} = {ip}\" (Source = Looky) in \"{target}\".\n• Tip: Change \"Target Database\" on the right to move this player directly to another database.": "Tha \"{username}\" air a lorg ann an \"{source}\", agus fhuair Looky am fìor IP aca mar {ip}!\n\n• Le cromag: Sàbhailidh e \"{username} = {ip}\" (Tùs = Looky) ann an \"{target}\".\n• Gliocas: Atharraich \"Stòr-dàta targaid\" air an taobh dheas gus an cluicheadair seo a ghluasad gu dìreach gu stòr-dàta eile.",
     "#": "#",

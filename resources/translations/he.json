@@ -10,6 +10,7 @@
     "\"{name}\" is currently active.": "\"{name}\" פעילה כעת.",
     "\"{name}\" is not a valid ZIP archive.": "\"{name}\" אינו ארכיון ZIP תקין.",
     "\"{name}\" is reserved by a built-in theme. Choose a different name.": "\"{name}\" שמור עבור ערכת נושא מובנית. בחר שם אחר.",
+    "\"{name}\" is reserved for a factory-default database in the root folder.": "\"{name}\" שמור עבור מסד נתונים מובנה בתיקיית השורש.",
     "\"{name}\" was removed on disk.": "\"{name}\" הוסר מהדיסק.",
     "\"{username}\" is tracked in \"{source}\", and Looky resolved their real IP as {ip}!\n\n• Checked: Saves \"{username} = {ip}\" (Source = Looky) in \"{target}\".\n• Tip: Change \"Target Database\" on the right to move this player directly to another database.": "\"{username}\" נמצא במעקב תחת \"{source}\", ו-Looky פענח את כתובת ה-IP האמיתית שלו כ-{ip}!\n\n• מסומן: שומר \"{username} = {ip}\" (מקור = Looky) בתוך \"{target}\".\n• טיפ: שנה את \"מסד נתוני היעד\" מימין כדי להעביר שחקן זה ישירות למסד נתונים אחר.",
     "#": "#",

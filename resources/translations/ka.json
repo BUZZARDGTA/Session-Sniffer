@@ -10,6 +10,7 @@
     "\"{name}\" is currently active.": "„{name}“ ამჟამად აქტიურია.",
     "\"{name}\" is not a valid ZIP archive.": "\"{name}\" არ არის სწორი ZIP არქივი.",
     "\"{name}\" is reserved by a built-in theme. Choose a different name.": "\"{name}\" დაჯავშნილია ჩაშენებული თემის მიერ. აირჩიეთ სხვა სახელი.",
+    "\"{name}\" is reserved for a factory-default database in the root folder.": "\"{name}\" დაჯავშნილია ქარხნული ნაგულისხმევი მონაცემთა ბაზისთვის ძირეულ საქაღალდეში.",
     "\"{name}\" was removed on disk.": "\"{name}\" დისკიდან წაიშალა.",
     "\"{username}\" is tracked in \"{source}\", and Looky resolved their real IP as {ip}!\n\n• Checked: Saves \"{username} = {ip}\" (Source = Looky) in \"{target}\".\n• Tip: Change \"Target Database\" on the right to move this player directly to another database.": "\"{username}\" თვალყურდადებულია \"{source}\"-ში და Looky-მ დაადგინა მისი რეალური IP: {ip}!\n\n• მონიშნული: ინახავს \"{username} = {ip}\" (წყარო = Looky) \"{target}\"-ში.\n• რჩევა: შეცვალეთ \"სამიზნე მონაცემთა ბაზა\" მარჯვნივ, რათა ეს მოთამაშე პირდაპირ სხვა მონაცემთა ბაზაში გადაიტანოთ.",
     "#": "#",

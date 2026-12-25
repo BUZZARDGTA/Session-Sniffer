@@ -10,6 +10,7 @@
     "\"{name}\" is currently active.": "\"{name}\" ekola kati.",
     "\"{name}\" is not a valid ZIP archive.": "\"{name}\" si fayiro ya ZIP ntuufu.",
     "\"{name}\" is reserved by a built-in theme. Choose a different name.": "\"{name}\" yakuumibwa endabika erimu. Londa erinnya eddala.",
+    "\"{name}\" is reserved for a factory-default database in the root folder.": "\"{name}\" kyaterekebwa okuba eterekero ly'ensibuko ery'ekkolero mu fooluda enkulu.",
     "\"{name}\" was removed on disk.": "\"{name}\" yaggyibwa ku disiki.",
     "\"{username}\" is tracked in \"{source}\", and Looky resolved their real IP as {ip}!\n\n• Checked: Saves \"{username} = {ip}\" (Source = Looky) in \"{target}\".\n• Tip: Change \"Target Database\" on the right to move this player directly to another database.": "\"{username}\" anoonyerezebwako mu \"{source}\", era Looky yazuula IP ye entuufu nga {ip}!\n\n• Kiteekeddwako akabonero: Kitereka \"{username} = {ip}\" (Ensibuko = Looky) mu \"{target}\".\n• Amagezi: Kyusa \"Etterekero Erigendererwa\" ku ddyo okusengula omuzannyi ono butereevu mu tterekero eddala.",
     "#": "#",

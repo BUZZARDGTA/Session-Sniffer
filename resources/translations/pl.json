@@ -10,6 +10,7 @@
     "\"{name}\" is currently active.": "Motyw „{name}” jest obecnie aktywny.",
     "\"{name}\" is not a valid ZIP archive.": "„{name}” nie jest prawidłowym archiwum ZIP.",
     "\"{name}\" is reserved by a built-in theme. Choose a different name.": "Nazwa „{name}” jest zarezerwowana dla wbudowanego motywu. Wybierz inną nazwę.",
+    "\"{name}\" is reserved for a factory-default database in the root folder.": "Element „{name}” jest zarezerwowany dla domyślnej fabrycznej bazy danych w folderze głównym.",
     "\"{name}\" was removed on disk.": "Plik „{name}” został usunięty z dysku.",
     "\"{username}\" is tracked in \"{source}\", and Looky resolved their real IP as {ip}!\n\n• Checked: Saves \"{username} = {ip}\" (Source = Looky) in \"{target}\".\n• Tip: Change \"Target Database\" on the right to move this player directly to another database.": "Gracz „{username}” jest śledzony w bazie „{source}”, a Looky ustaliło jego prawdziwy adres IP jako {ip}!\n\n• Zaznaczone: Zapisuje „{username} = {ip}” (Źródło = Looky) w bazie „{target}”.\n• Wskazówka: Zmień „Docelowa baza danych” po prawej stronie, aby przenieść tego gracza bezpośrednio do innej bazy danych.",
     "#": "#",

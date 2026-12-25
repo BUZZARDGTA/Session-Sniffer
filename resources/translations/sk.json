@@ -10,6 +10,7 @@
     "\"{name}\" is currently active.": "Motív \"{name}\" je aktuálne aktívny.",
     "\"{name}\" is not a valid ZIP archive.": "\"{name}\" nie je platný ZIP archív.",
     "\"{name}\" is reserved by a built-in theme. Choose a different name.": "Názov \"{name}\" je vyhradený pre vstavaný motív. Vyberte iný názov.",
+    "\"{name}\" is reserved for a factory-default database in the root folder.": "\"{name}\" je vyhradené pre predvolenú továrenskú databázu v koreňovom priečinku.",
     "\"{name}\" was removed on disk.": "Položka \"{name}\" bola z disku odstránená.",
     "\"{username}\" is tracked in \"{source}\", and Looky resolved their real IP as {ip}!\n\n• Checked: Saves \"{username} = {ip}\" (Source = Looky) in \"{target}\".\n• Tip: Change \"Target Database\" on the right to move this player directly to another database.": "Používateľ \"{username}\" je sledovaný v \"{source}\" a Looky určil jeho skutočnú IP adresu ako {ip}!\n\n• Zaškrtnuté: Uloží \"{username} = {ip}\" (Zdroj = Looky) do \"{target}\".\n• Tip: Zmeňte položku \"Cieľová databáza\" vpravo, ak chcete tohto hráča priamo presunúť do inej databázy.",
     "#": "#",

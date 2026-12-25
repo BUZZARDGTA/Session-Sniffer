@@ -10,6 +10,7 @@
     "\"{name}\" is currently active.": "「{name}」目前正在使用中。",
     "\"{name}\" is not a valid ZIP archive.": "「{name}」不是有效的 ZIP 壓縮檔。",
     "\"{name}\" is reserved by a built-in theme. Choose a different name.": "「{name}」為內建佈景主題的保留名稱，請改用其他名稱。",
+    "\"{name}\" is reserved for a factory-default database in the root folder.": "「{name}」已保留給根資料夾中的出廠預設資料庫。",
     "\"{name}\" was removed on disk.": "「{name}」已從磁碟上移除。",
     "\"{username}\" is tracked in \"{source}\", and Looky resolved their real IP as {ip}!\n\n• Checked: Saves \"{username} = {ip}\" (Source = Looky) in \"{target}\".\n• Tip: Change \"Target Database\" on the right to move this player directly to another database.": "「{username}」已在「{source}」中追蹤，且 Looky 已將其真實 IP 解析為 {ip}！\n\n• 已勾選：將「{username} = {ip}」（來源 = Looky）儲存至「{target}」。\n• 提示：變更右側的「目標資料庫」，即可直接將此玩家移至其他資料庫。",
     "#": "#",

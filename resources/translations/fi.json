@@ -10,6 +10,7 @@
     "\"{name}\" is currently active.": "\"{name}\" on tällä hetkellä käytössä.",
     "\"{name}\" is not a valid ZIP archive.": "\"{name}\" ei ole kelvollinen ZIP-arkisto.",
     "\"{name}\" is reserved by a built-in theme. Choose a different name.": "\"{name}\" on varattu sisäänrakennetulle teemalle. Valitse toinen nimi.",
+    "\"{name}\" is reserved for a factory-default database in the root folder.": "\"{name}\" on varattu oletustietokannalle juurikansiossa.",
     "\"{name}\" was removed on disk.": "\"{name}\" poistettiin levyltä.",
     "\"{username}\" is tracked in \"{source}\", and Looky resolved their real IP as {ip}!\n\n• Checked: Saves \"{username} = {ip}\" (Source = Looky) in \"{target}\".\n• Tip: Change \"Target Database\" on the right to move this player directly to another database.": "\"{username}\" on seurannassa kohteessa \"{source}\", ja Looky selvitti hänen todelliseksi IP:kseen {ip}!\n\n• Valittu: Tallentaa \"{username} = {ip}\" (Lähde = Looky) kohteeseen \"{target}\".\n• Vinkki: Vaihda oikealla \"Kohdetietokanta\" siirtääksesi tämän pelaajan suoraan toiseen tietokantaan.",
     "#": "#",

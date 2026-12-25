@@ -10,6 +10,7 @@
     "\"{name}\" is currently active.": "\"{name}\" 테마가 현재 사용 중입니다.",
     "\"{name}\" is not a valid ZIP archive.": "\"{name}\"은(는) 올바른 ZIP 아카이브가 아닙니다.",
     "\"{name}\" is reserved by a built-in theme. Choose a different name.": "\"{name}\"은(는) 기본 제공 테마용으로 예약된 이름입니다. 다른 이름을 선택하세요.",
+    "\"{name}\" is reserved for a factory-default database in the root folder.": "\"{name}\"은(는) 루트 폴더의 기본 제공 데이터베이스용으로 예약되어 있습니다.",
     "\"{name}\" was removed on disk.": "\"{name}\"이(가) 디스크에서 제거되었습니다.",
     "\"{username}\" is tracked in \"{source}\", and Looky resolved their real IP as {ip}!\n\n• Checked: Saves \"{username} = {ip}\" (Source = Looky) in \"{target}\".\n• Tip: Change \"Target Database\" on the right to move this player directly to another database.": "\"{username}\"은(는) \"{source}\"에서 추적 중이며, Looky가 실제 IP를 {ip}(으)로 확인했습니다!\n\n• 선택 시: \"{target}\"에 \"{username} = {ip}\" (출처 = Looky)를 저장합니다.\n• 팁: 오른쪽의 \"대상 데이터베이스\"를 변경하면 이 플레이어를 다른 데이터베이스로 바로 이동할 수 있습니다.",
     "#": "#",

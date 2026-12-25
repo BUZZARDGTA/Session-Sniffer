@@ -10,6 +10,7 @@
     "\"{name}\" is currently active.": "\"{name}\" şu anda etkin.",
     "\"{name}\" is not a valid ZIP archive.": "\"{name}\" geçerli bir ZIP arşivi değil.",
     "\"{name}\" is reserved by a built-in theme. Choose a different name.": "\"{name}\" adı yerleşik bir tema için ayrılmıştır. Farklı bir ad seçin.",
+    "\"{name}\" is reserved for a factory-default database in the root folder.": "\"{name}\", kök klasördeki varsayılan bir fabrika veritabanı için ayrılmıştır.",
     "\"{name}\" was removed on disk.": "\"{name}\" diskten kaldırıldı.",
     "\"{username}\" is tracked in \"{source}\", and Looky resolved their real IP as {ip}!\n\n• Checked: Saves \"{username} = {ip}\" (Source = Looky) in \"{target}\".\n• Tip: Change \"Target Database\" on the right to move this player directly to another database.": "\"{username}\" adlı oyuncu \"{source}\" içinde izleniyor ve Looky gerçek IP adresini {ip} olarak çözümledi!\n\n• İşaretli: \"{username} = {ip}\" kaydını (Kaynak = Looky) \"{target}\" içine kaydeder.\n• İpucu: Bu oyuncuyu doğrudan başka bir veritabanına taşımak için sağdaki \"Hedef Veritabanı\" seçeneğini değiştirin.",
     "#": "#",

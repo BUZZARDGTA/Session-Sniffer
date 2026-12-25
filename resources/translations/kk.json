@@ -10,6 +10,7 @@
     "\"{name}\" is currently active.": "«{name}» қазір белсенді.",
     "\"{name}\" is not a valid ZIP archive.": "«{name}» жарамды ZIP мұрағаты емес.",
     "\"{name}\" is reserved by a built-in theme. Choose a different name.": "«{name}» атауын кіріктірілген тақырып пайдаланады. Басқа атау таңдаңыз.",
+    "\"{name}\" is reserved for a factory-default database in the root folder.": "«{name}» түбірлік қалтадағы зауыттық әдепкі дерекқор үшін сақталған.",
     "\"{name}\" was removed on disk.": "«{name}» дискіден жойылды.",
     "\"{username}\" is tracked in \"{source}\", and Looky resolved their real IP as {ip}!\n\n• Checked: Saves \"{username} = {ip}\" (Source = Looky) in \"{target}\".\n• Tip: Change \"Target Database\" on the right to move this player directly to another database.": "«{username}» «{source}» дерекқорында бақылауда, ал Looky оның нақты IP мекенжайын {ip} деп анықтады!\n\n• Белгіленген: «{target}» ішінде «{username} = {ip}» (Көзі = Looky) түрінде сақтайды.\n• Кеңес: Бұл ойыншыны бірден басқа дерекқорға көшіру үшін оң жақтағы «Мақсатты дерекқор» баптауын өзгертіңіз.",
     "#": "#",

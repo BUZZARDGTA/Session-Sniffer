@@ -10,6 +10,7 @@
     "\"{name}\" is currently active.": "\"{name}\" está ativo no momento.",
     "\"{name}\" is not a valid ZIP archive.": "\"{name}\" não é um arquivo ZIP válido.",
     "\"{name}\" is reserved by a built-in theme. Choose a different name.": "\"{name}\" é reservado por um tema integrado. Escolha um nome diferente.",
+    "\"{name}\" is reserved for a factory-default database in the root folder.": "\"{name}\" é reservado para um banco de dados padrão de fábrica na pasta raiz.",
     "\"{name}\" was removed on disk.": "\"{name}\" foi removido do disco.",
     "\"{username}\" is tracked in \"{source}\", and Looky resolved their real IP as {ip}!\n\n• Checked: Saves \"{username} = {ip}\" (Source = Looky) in \"{target}\".\n• Tip: Change \"Target Database\" on the right to move this player directly to another database.": "\"{username}\" é monitorado em \"{source}\", e o Looky resolveu o IP real dele como {ip}!\n\n• Marcado: salva \"{username} = {ip}\" (Origem = Looky) em \"{target}\".\n• Dica: altere o \"Banco de dados de destino\" à direita para mover este jogador diretamente para outro banco de dados.",
     "#": "#",

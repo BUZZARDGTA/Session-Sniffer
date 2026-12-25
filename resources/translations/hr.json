@@ -10,6 +10,7 @@
     "\"{name}\" is currently active.": "Tema \"{name}\" trenutačno je aktivna.",
     "\"{name}\" is not a valid ZIP archive.": "\"{name}\" nije valjana ZIP arhiva.",
     "\"{name}\" is reserved by a built-in theme. Choose a different name.": "Naziv \"{name}\" rezerviran je za ugrađenu temu. Odaberite drugi naziv.",
+    "\"{name}\" is reserved for a factory-default database in the root folder.": "\"{name}\" je rezervirano za zadanu tvorničku bazu podataka u korijenskoj mapi.",
     "\"{name}\" was removed on disk.": "\"{name}\" je uklonjen s diska.",
     "\"{username}\" is tracked in \"{source}\", and Looky resolved their real IP as {ip}!\n\n• Checked: Saves \"{username} = {ip}\" (Source = Looky) in \"{target}\".\n• Tip: Change \"Target Database\" on the right to move this player directly to another database.": "\"{username}\" se prati u \"{source}\", a Looky je razriješio njegovu stvarnu IP adresu kao {ip}!\n\n• Označeno: Sprema \"{username} = {ip}\" (Izvor = Looky) u \"{target}\".\n• Savjet: Promijenite \"Ciljna baza podataka\" s desne strane kako biste ovog igrača izravno premjestili u drugu bazu.",
     "#": "#",

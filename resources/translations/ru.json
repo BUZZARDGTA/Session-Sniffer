@@ -10,6 +10,7 @@
     "\"{name}\" is currently active.": "Тема «{name}» активна сейчас.",
     "\"{name}\" is not a valid ZIP archive.": "«{name}» не является корректным ZIP-архивом.",
     "\"{name}\" is reserved by a built-in theme. Choose a different name.": "Имя «{name}» зарезервировано для встроенной темы. Выберите другое имя.",
+    "\"{name}\" is reserved for a factory-default database in the root folder.": "«{name}» зарезервировано для стандартной предустановленной базы данных в корневой папке.",
     "\"{name}\" was removed on disk.": "«{name}» был удалён с диска.",
     "\"{username}\" is tracked in \"{source}\", and Looky resolved their real IP as {ip}!\n\n• Checked: Saves \"{username} = {ip}\" (Source = Looky) in \"{target}\".\n• Tip: Change \"Target Database\" on the right to move this player directly to another database.": "Игрок «{username}» отслеживается в «{source}», и Looky определил его реальный IP: {ip}!\n\n• Отмечено: сохраняет «{username} = {ip}» (Источник = Looky) в «{target}».\n• Совет: измените «Целевую базу данных» справа, чтобы сразу переместить этого игрока в другую базу.",
     "#": "#",

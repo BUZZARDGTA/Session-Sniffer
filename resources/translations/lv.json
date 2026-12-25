@@ -10,6 +10,7 @@
     "\"{name}\" is currently active.": "\"{name}\" pašlaik ir aktīvs.",
     "\"{name}\" is not a valid ZIP archive.": "\"{name}\" nav derīgs ZIP arhīvs.",
     "\"{name}\" is reserved by a built-in theme. Choose a different name.": "\"{name}\" ir rezervēts iebūvētajai tēmai. Izvēlieties citu nosaukumu.",
+    "\"{name}\" is reserved for a factory-default database in the root folder.": "\"{name}\" ir rezervēts noklusējuma rūpnīcas datubāzei saknes mapē.",
     "\"{name}\" was removed on disk.": "\"{name}\" tika noņemts no diska.",
     "\"{username}\" is tracked in \"{source}\", and Looky resolved their real IP as {ip}!\n\n• Checked: Saves \"{username} = {ip}\" (Source = Looky) in \"{target}\".\n• Tip: Change \"Target Database\" on the right to move this player directly to another database.": "\"{username}\" tiek izsekots datubāzē \"{source}\", un Looky noteica viņa īsto IP adresi kā {ip}!\n\n• Atzīmēts: saglabā \"{username} = {ip}\" (Avots = Looky) datubāzē \"{target}\".\n• Padoms: labajā pusē mainiet \"Mērķa datubāze\", lai pārvietotu šo spēlētāju tieši uz citu datubāzi.",
     "#": "#",

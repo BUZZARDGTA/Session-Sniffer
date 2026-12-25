@@ -691,7 +691,7 @@ class UserIPImportExportMixin(QDialog):
         rather than deleted. User-created .json files and subdirectories are removed entirely.
         """
         USERIP_DATABASES_DIR_PATH.mkdir(parents=True, exist_ok=True)
-        json_files = sorted(USERIP_DATABASES_DIR_PATH.rglob('*.json'))
+        json_files = sorted(path for path in USERIP_DATABASES_DIR_PATH.rglob('*.json') if path.is_file())
         if not json_files:
             QMessageBox.information(self, TITLE, tr('There are no database files to reset.'))
             return

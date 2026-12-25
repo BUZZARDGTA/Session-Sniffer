@@ -10,6 +10,7 @@
     "\"{name}\" is currently active.": "“{name}”当前正在使用中。",
     "\"{name}\" is not a valid ZIP archive.": "“{name}”不是有效的 ZIP 压缩包。",
     "\"{name}\" is reserved by a built-in theme. Choose a different name.": "“{name}”为内置主题保留名称，请改用其他名称。",
+    "\"{name}\" is reserved for a factory-default database in the root folder.": "“{name}”已保留给根目录中的出厂默认数据库。",
     "\"{name}\" was removed on disk.": "“{name}”已在磁盘上被移除。",
     "\"{username}\" is tracked in \"{source}\", and Looky resolved their real IP as {ip}!\n\n• Checked: Saves \"{username} = {ip}\" (Source = Looky) in \"{target}\".\n• Tip: Change \"Target Database\" on the right to move this player directly to another database.": "“{username}”已在“{source}”中追踪，且 Looky 已解析其真实 IP 为 {ip}！\n\n• 勾选：将“{username} = {ip}”（来源 = Looky）保存至“{target}”。\n• 提示：更改右侧的“目标数据库”即可直接将该玩家移至其他数据库。",
     "#": "#",
