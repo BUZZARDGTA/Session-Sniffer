@@ -33,13 +33,13 @@ from session_sniffer.guis.stylesheets import (
 from session_sniffer.guis.theming import ICONS_DIR_PATH
 from session_sniffer.guis.utils import apply_search_icon, scale_by_ui
 from session_sniffer.i18n import tr, tr_plural
-from session_sniffer.networking.looky_system import get_cached_looky_usernames
 from session_sniffer.player.registry import PlayersRegistry, SessionTracker
 from session_sniffer.player.userip_loader import get_cached_userip_usernames
 from session_sniffer.rendering_core.modmenu_logs_parser import ModMenuLogsParser
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings import Settings
 from session_sniffer.utils import dedup_usernames_preserve_order
+lazy from session_sniffer.networking.looky_system import get_cached_looky_usernames
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence

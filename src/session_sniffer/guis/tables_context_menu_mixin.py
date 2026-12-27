@@ -13,7 +13,6 @@ from session_sniffer.constants.standard import LOCAL_TZ
 from session_sniffer.error_messages import ensure_instance
 from session_sniffer.guis._session_info_format import format_session_label
 from session_sniffer.guis.table_model import SessionTableModel
-from session_sniffer.guis.tables_userip_mixin import resolve_usernames_for_player
 from session_sniffer.guis.theming import ICONS_DIR_PATH
 from session_sniffer.guis.utils import set_clipboard_text
 from session_sniffer.i18n import tr, tr_plural
@@ -40,6 +39,7 @@ lazy from session_sniffer.guis.tables_player_actions import (
     show_seen_stats,
 )
 lazy from session_sniffer.guis.tables_userip_menu import add_action, add_menu, build_userip_menu, build_userip_menu_multi
+lazy from session_sniffer.guis.tables_userip_mixin import resolve_usernames_for_player
 
 if TYPE_CHECKING:
     from collections.abc import Callable

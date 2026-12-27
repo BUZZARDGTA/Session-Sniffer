@@ -55,7 +55,6 @@ from session_sniffer.rendering_core.types import (
     SessionTableSnapshot,
     TableMergeState,
 )
-from session_sniffer.rendering_core.webhook_text_renderer import build_webhook_mobile_text, build_webhook_table_text
 from session_sniffer.settings import Settings
 from session_sniffer.text_utils import format_elapsed_time, pluralize
 from session_sniffer.utils import atomic_write_text, get_session_log_path
@@ -64,6 +63,7 @@ lazy from session_sniffer.discord.webhook import DiscordWebhookPayload, DiscordW
 lazy from session_sniffer.models import SessionLogFile
 lazy from session_sniffer.networking.geolite2 import extract_asn_info, extract_city_info, extract_country_info
 lazy from session_sniffer.networking.looky_system import LookyState
+lazy from session_sniffer.rendering_core.webhook_text_renderer import build_webhook_mobile_text, build_webhook_table_text
 
 if TYPE_CHECKING:
     from session_sniffer.capture.packet_capture import CaptureHolder

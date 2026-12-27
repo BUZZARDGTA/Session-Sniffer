@@ -10,7 +10,6 @@ from PySide6.QtWidgets import QMessageBox
 
 from session_sniffer.background.cores import ensure_looky_core_running, wake_looky_core
 from session_sniffer.background.tasks import retrigger_detections_scan
-from session_sniffer.background.voice_notifications import clear_voice_notification_queue
 from session_sniffer.capture.filters import build_capture_filters
 from session_sniffer.capture.pcap import validate_bpf_filter
 from session_sniffer.capture.process_monitor import ensure_process_monitor_running
@@ -20,21 +19,22 @@ from session_sniffer.guis._christmas_snowfall import apply_runtime_christmas_sno
 from session_sniffer.guis.live_language import apply_runtime_language
 from session_sniffer.guis.live_theme import apply_runtime_theme, resolve_effective_theme
 from session_sniffer.guis.loading_overlay import loading_overlay_scope, run_with_active_loading
-from session_sniffer.guis.relay_conflict import prompt_to_disable_gta5_relay_if_filtered
 from session_sniffer.guis.theming import get_active_theme
 from session_sniffer.i18n import get_active_language, resolve_effective_language, tr
 from session_sniffer.networking.utils import format_mac_address, is_ipv4_address, is_mac_address
 from session_sniffer.notifications_state import notifications_state
-from session_sniffer.player import prune_old_backups, run_userip_backup_async
 from session_sniffer.player.registry import PlayersRegistry
 from session_sniffer.rendering_core.events import wake_rendering_core
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings import SETTING_METADATA, Settings, SettingType
 from session_sniffer.utils import parse_version, validate_and_strip_balanced_outer_parens
 from session_sniffer.utils_exceptions import ParenthesisMismatchError
+lazy from session_sniffer.background.voice_notifications import clear_voice_notification_queue
 lazy from session_sniffer.discord.webhook import is_valid_webhook_url
+lazy from session_sniffer.guis.relay_conflict import prompt_to_disable_gta5_relay_if_filtered
 lazy from session_sniffer.guis.tables_player_actions._detection_dialogs import close_all_detection_notification_dialogs
 lazy from session_sniffer.guis.tables_player_actions._userip_dialog import close_all_userip_detected_dialogs
+lazy from session_sniffer.player import prune_old_backups, run_userip_backup_async
 lazy from session_sniffer.webserver import (
     WEBSERVER_LAN_HOST,
     WebServer,

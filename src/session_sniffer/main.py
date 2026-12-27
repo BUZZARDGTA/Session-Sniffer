@@ -33,8 +33,6 @@ from session_sniffer.background.tasks import (
     spawn_connected_userip_detection,
     submit_global_detections_check,
 )
-from session_sniffer.capture.arp_spoofing import ArpSpoofingController
-from session_sniffer.capture.filters import build_capture_filters
 from session_sniffer.capture.interface_setup import (
     get_filtered_capture_interfaces,
     populate_network_interfaces_info,
@@ -44,7 +42,6 @@ from session_sniffer.capture.interface_setup import (
 )
 from session_sniffer.capture.packet_capture import CaptureConfig, CaptureHolder, Packet, PacketCapture
 from session_sniffer.capture.process_monitor import ensure_process_monitor_running
-from session_sniffer.capture.utils.check_capture_filters import check_broadcast_multicast_support
 from session_sniffer.capture.utils.npcap_checker import ensure_npcap_installed, is_npcap_adapter_bound, reset_npcap_binding_repair_attempts
 from session_sniffer.constants.local import (
     APP_DIR_LOCAL,
@@ -65,19 +62,13 @@ from session_sniffer.exceptions import UnsupportedPlatformError
 from session_sniffer.guis._crashing_qthread import CrashingQThread
 from session_sniffer.guis.app import app, focus_active_application_window
 from session_sniffer.guis.exceptions import UnsupportedScreenResolutionError
-from session_sniffer.guis.interface_selection import select_interface
 from session_sniffer.guis.live_language import install_system_language_watcher
 from session_sniffer.guis.live_theme import install_system_theme_watcher
-from session_sniffer.guis.loading_overlay import loading_overlay_scope, run_with_active_loading
-from session_sniffer.guis.main_window import MainWindow
-from session_sniffer.guis.relay_conflict import prompt_to_disable_gta5_relay_if_filtered
 from session_sniffer.guis.splash_screen import SplashScreen
 from session_sniffer.guis.theme import get_stylesheet
 from session_sniffer.guis.theming import log_theme_startup_warnings
 from session_sniffer.guis.utils import compute_ui_scale, get_screen_size, initialize_ui_scale
 from session_sniffer.i18n import tr
-from session_sniffer.launcher.cache_preloader import preload_application_caches, warm_table_gui_assets
-from session_sniffer.launcher.package_checker import check_packages_version, get_dependencies_from_pyproject
 from session_sniffer.launcher.single_instance import acquire_single_instance, register_activation_handler, release_single_instance
 from session_sniffer.logging_setup import register_secret_provider, setup_logging
 from session_sniffer.models.player import Player
@@ -93,15 +84,24 @@ from session_sniffer.player.combo_rules import ComboRulesManager
 from session_sniffer.player.detections import GUIDetectionSettings
 from session_sniffer.player.registry import PlayersRegistry, SessionTracker
 from session_sniffer.player.userip import UserIPDatabases, gui_dispatcher
-from session_sniffer.player.userip_backup import run_userip_backup_async
 from session_sniffer.rendering_core.events import wake_rendering_core
 from session_sniffer.rendering_core.renderer import SESSIONS_LOGGING_PATH, rendering_core
 from session_sniffer.rendering_core.types import CaptureState, CaptureStats, GeoIP2Readers, GUIRenderingState
 from session_sniffer.settings import Settings
 from session_sniffer.utils import cleanup_session_logs, ensure_app_dir_ownership, is_pyinstaller_compiled
+lazy from session_sniffer.capture.arp_spoofing import ArpSpoofingController
+lazy from session_sniffer.capture.filters import build_capture_filters
+lazy from session_sniffer.capture.utils.check_capture_filters import check_broadcast_multicast_support
+lazy from session_sniffer.guis.interface_selection import select_interface
 lazy from session_sniffer.guis.interface_selection_dialog import InterfaceSelectionDialog
+lazy from session_sniffer.guis.loading_overlay import loading_overlay_scope, run_with_active_loading
+lazy from session_sniffer.guis.main_window import MainWindow
+lazy from session_sniffer.guis.relay_conflict import prompt_to_disable_gta5_relay_if_filtered
+lazy from session_sniffer.launcher.cache_preloader import preload_application_caches, warm_table_gui_assets
+lazy from session_sniffer.launcher.package_checker import check_packages_version, get_dependencies_from_pyproject
 lazy from session_sniffer.launcher.smoke_test import run_smoke_test
 lazy from session_sniffer.networking.geolite2.service import update_and_initialize_geolite2_readers
+lazy from session_sniffer.player.userip_backup import run_userip_backup_async
 lazy from session_sniffer.updater import UpdateCheckOutcome, check_for_updates
 lazy from session_sniffer.webserver import WebServer, start_webserver_from_settings
 

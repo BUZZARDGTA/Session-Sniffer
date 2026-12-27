@@ -14,7 +14,6 @@ from PySide6.QtWidgets import QMessageBox
 from session_sniffer.constants.local import USERIP_DATABASES_DIR_PATH
 from session_sniffer.error_messages import format_userip_ip_conflict_message
 from session_sniffer.gta5.suspend_manager import GTASuspendManager
-from session_sniffer.guis.dialogs import create_nonmodal_warning
 from session_sniffer.guis.utils import find_main_window
 from session_sniffer.i18n import tr
 from session_sniffer.models.userip_settings_model import EntrySource, UserIPEntryModel, pick_earliest_iso, pick_latest_iso
@@ -25,6 +24,7 @@ from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings import Settings
 from session_sniffer.text_utils import format_triple_quoted_text, split_usernames
 from session_sniffer.utils import dedup_preserve_order, dedup_usernames_preserve_order
+lazy from session_sniffer.guis.dialogs import create_nonmodal_warning
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence

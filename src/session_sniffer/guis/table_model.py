@@ -26,10 +26,10 @@ from session_sniffer.constants.tables import (
     STATUS_COLUMNS,
 )
 from session_sniffer.error_messages import format_type_error
+from session_sniffer.guis._high_rate_monitor_core import HighRateTracker
 from session_sniffer.guis._player_identifier_core import PlayerIdentifierTracker
 from session_sniffer.guis._session_info_format import format_session_tooltip_lines
 from session_sniffer.guis.exceptions import TableDataConsistencyError, UnsupportedSortColumnError
-from session_sniffer.guis.high_rate_monitor import HighRateTracker
 from session_sniffer.guis.live_language import CANONICAL_HEADER_ROLE, CANONICAL_HEADER_TOOLTIP_ROLE
 from session_sniffer.guis.table_icons import get_ip_column_composite_icon
 from session_sniffer.guis.theming import get_themed_icon

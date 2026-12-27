@@ -15,7 +15,6 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
-from session_sniffer.background.voice_notifications import play_spike_sound
 from session_sniffer.guis._high_rate_monitor_core import (
     GEIGER_OPEN_GRAPH_MIN_PROXIMITY,
     KBS_TO_BYTES,
@@ -51,6 +50,7 @@ from session_sniffer.i18n import tr, tr_plural
 from session_sniffer.models.player_traffic import PlayerBandwidth
 from session_sniffer.player.registry import PlayersRegistry
 from session_sniffer.settings import Settings
+lazy from session_sniffer.background.voice_notifications import play_spike_sound
 
 __all__ = ['HighRateMonitorWidget', 'HighRateTracker']
 

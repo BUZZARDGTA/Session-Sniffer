@@ -7,17 +7,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QInputDialog, QLineEdit, QMessageBox, QWidget
 
 from session_sniffer.constants.standalone import TITLE
-from session_sniffer.guis.select_usernames_dialog import SelectUsernamesDialog, prompt_username_input, prompt_usernames_and_notes_input
-from session_sniffer.guis.userip_manager_helpers import (
-    IPRangeBuilderDialog,
-    format_userip_db_display_name,
-    load_userip_database_model,
-    refresh_userip_and_wake_renderer,
-    rewrite_db_edit_entry_ip,
-    rewrite_db_edit_ip_notes,
-    rewrite_db_rename_entries,
-    save_userip_database_model,
-)
 from session_sniffer.i18n import tr, tr_plural
 from session_sniffer.models.userip_settings_model import UserIPDatabaseFile, UserIPEntryModel
 from session_sniffer.networking.ip_range import entry_ip_covers_ip
@@ -37,6 +26,17 @@ from session_sniffer.player.userip_loader import (
 from session_sniffer.rendering_core.types import CaptureState, SessionFilterState
 from session_sniffer.settings import Settings
 from session_sniffer.utils import build_canonical_username_map, dedup_usernames_preserve_order
+lazy from session_sniffer.guis.select_usernames_dialog import SelectUsernamesDialog, prompt_username_input, prompt_usernames_and_notes_input
+lazy from session_sniffer.guis.userip_manager_helpers import (
+    IPRangeBuilderDialog,
+    format_userip_db_display_name,
+    load_userip_database_model,
+    refresh_userip_and_wake_renderer,
+    rewrite_db_edit_entry_ip,
+    rewrite_db_edit_ip_notes,
+    rewrite_db_rename_entries,
+    save_userip_database_model,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence

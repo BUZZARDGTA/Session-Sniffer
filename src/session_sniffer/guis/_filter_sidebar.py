@@ -20,7 +20,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from session_sniffer.guis._combo_rule_editor import ContinentSelectionDialog, CountrySelectionDialog
 from session_sniffer.guis._filter_widgets import FilterAccordionSection, RangeFilterRow, SegmentedToggle
 from session_sniffer.guis._session_info_format import format_session_label
 from session_sniffer.guis.country_data import (
@@ -60,6 +59,7 @@ from session_sniffer.rendering_core.player_filter import (
 )
 from session_sniffer.rendering_core.types import SessionFilterState
 from session_sniffer.settings import Settings
+lazy from session_sniffer.guis._combo_rule_editor import ContinentSelectionDialog, CountrySelectionDialog
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QKeyEvent

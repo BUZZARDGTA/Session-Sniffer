@@ -4,7 +4,7 @@ This package contains all the QSS (Qt Style Sheets) used throughout the applicat
 Centralizing stylesheets here makes them easier to maintain and modify.
 """
 
-from session_sniffer.guis.stylesheets._buttons import (
+lazy from session_sniffer.guis.stylesheets._buttons import (
     COMPACT_BUTTON_STYLESHEET,
     COMPACT_DANGER_BUTTON_STYLESHEET,
     DIALOG_BUTTON_STYLESHEET,
@@ -14,7 +14,7 @@ from session_sniffer.guis.stylesheets._buttons import (
     GRAPH_LATENCY_POPOUT_BUTTON_STYLESHEET,
     GRAPH_PPS_POPOUT_BUTTON_STYLESHEET,
 )
-from session_sniffer.guis.stylesheets._combo_detections import (
+lazy from session_sniffer.guis.stylesheets._combo_detections import (
     COMBO_RULES_LIST_STYLE,
     DESC_LABEL_STYLESHEET,
     DETECTIONS_MANAGER_HEADER_STYLESHEET,
@@ -25,7 +25,7 @@ from session_sniffer.guis.stylesheets._combo_detections import (
     WARNING_ICON_LABEL_STYLESHEET,
     WARNING_TEXT_LABEL_STYLESHEET,
 )
-from session_sniffer.guis.stylesheets._filter_sidebar import (
+lazy from session_sniffer.guis.stylesheets._filter_sidebar import (
     ACTIVE_FILTER_BAR_STYLESHEET,
     ACTIVE_FILTER_CHIP_CLOSE_STYLESHEET,
     ACTIVE_FILTER_CHIP_STYLESHEET,
@@ -48,7 +48,7 @@ from session_sniffer.guis.stylesheets._filter_sidebar import (
     FILTER_SIDEBAR_ICON_BUTTON_STYLESHEET,
     FILTER_SIDEBAR_TITLE_STYLESHEET,
 )
-from session_sniffer.guis.stylesheets._host_diagnostics import (
+lazy from session_sniffer.guis.stylesheets._host_diagnostics import (
     HOST_BADGE_DANGER_STYLESHEET,
     HOST_BADGE_INFO_STYLESHEET,
     HOST_BADGE_MUTED_STYLESHEET,
@@ -62,7 +62,7 @@ from session_sniffer.guis.stylesheets._host_diagnostics import (
     HOST_DIAGNOSTICS_SECTION_CARD_STYLESHEET,
     HOST_DIAGNOSTICS_STAT_BOX_STYLESHEET,
 )
-from session_sniffer.guis.stylesheets._hotspot import (
+lazy from session_sniffer.guis.stylesheets._hotspot import (
     HOTSPOT_BADGE_ACTIVE_STYLESHEET,
     HOTSPOT_BADGE_INACTIVE_STYLESHEET,
     HOTSPOT_BADGE_TRANSITION_STYLESHEET,
@@ -77,7 +77,7 @@ from session_sniffer.guis.stylesheets._hotspot import (
     HOTSPOT_PILL_INFO_STYLESHEET,
     HOTSPOT_STEP_NUMBER_STYLESHEET,
 )
-from session_sniffer.guis.stylesheets._interface import (
+lazy from session_sniffer.guis.stylesheets._interface import (
     INTERFACE_BOTTOM_CONTAINER_STYLESHEET,
     INTERFACE_BOTTOM_SEPARATOR_STYLESHEET,
     INTERFACE_TABLE_CONTAINER_STYLESHEET,
@@ -92,7 +92,7 @@ from session_sniffer.guis.stylesheets._interface import (
     interface_tab_container_stylesheet,
     interface_table_stylesheet,
 )
-from session_sniffer.guis.stylesheets._main_header import (
+lazy from session_sniffer.guis.stylesheets._main_header import (
     HEADER_FILTER_BUTTON_ACTIVE_STYLESHEET,
     HEADER_FILTER_BUTTON_STYLESHEET,
     HEADER_NOTIFICATION_BUTTON_ENABLED_STYLESHEET,
@@ -109,7 +109,7 @@ from session_sniffer.guis.stylesheets._main_header import (
     STAT_CARD_TITLE_STYLESHEET,
     STAT_CARD_VALUE_STYLESHEET,
 )
-from session_sniffer.guis.stylesheets._menus import (
+lazy from session_sniffer.guis.stylesheets._menus import (
     CATEGORY_SUBMENU_CHECKBOX_STYLESHEET,
     STATUS_BAR_DIVIDER_STYLESHEET,
     STATUS_BAR_ISSUES_PILL_STYLESHEET,
@@ -118,7 +118,7 @@ from session_sniffer.guis.stylesheets._menus import (
     STATUS_BAR_PILL_STYLESHEET,
     SVG_ICON_CONTEXT_MENU_STYLESHEET,
 )
-from session_sniffer.guis.stylesheets._misc import (
+lazy from session_sniffer.guis.stylesheets._misc import (
     CRASH_DIALOG_BADGE_STYLESHEET,
     CRASH_DIALOG_EXIT_BUTTON_STYLESHEET,
     CRASH_DIALOG_FRAME_STYLESHEET,
@@ -205,7 +205,7 @@ from session_sniffer.guis.stylesheets._misc import (
     WEBHOOK_NOTE_LABEL_STYLESHEET,
     WEBSERVER_HELP_LABEL_STYLESHEET,
 )
-from session_sniffer.guis.stylesheets._player import (
+lazy from session_sniffer.guis.stylesheets._player import (
     DETECTION_WARN_LABEL_STYLESHEET,
     PLAYER_INFO_FORM_LABEL_STYLESHEET,
     PLAYER_INFO_VALUE_LABEL_STYLESHEET,
@@ -217,12 +217,12 @@ from session_sniffer.guis.stylesheets._player import (
     player_info_group_stylesheet,
     player_info_header_stylesheet,
 )
-from session_sniffer.guis.stylesheets._section_bar import (
+lazy from session_sniffer.guis.stylesheets._section_bar import (
     CONNECTED_EXPAND_BUTTON_STYLESHEET,
     DISCONNECTED_EXPAND_BUTTON_STYLESHEET,
     section_bar_qss,
 )
-from session_sniffer.guis.stylesheets._userip import (
+lazy from session_sniffer.guis.stylesheets._userip import (
     COLOR_BUTTON_EMPTY_STYLESHEET,
     COLOR_SWATCH_GROUP_HEADER_STYLESHEET,
     COLOR_SWATCH_SEPARATOR_STYLESHEET,
@@ -240,7 +240,7 @@ from session_sniffer.guis.stylesheets._userip import (
     userip_settings_body_stylesheet,
     userip_settings_toggle_stylesheet,
 )
-from session_sniffer.guis.stylesheets._webserver import (
+lazy from session_sniffer.guis.stylesheets._webserver import (
     WEBSERVER_ADDRESS_BOX_STYLESHEET,
     WEBSERVER_DIVIDER_STYLESHEET,
     WEBSERVER_HINT_LABEL_STYLESHEET,

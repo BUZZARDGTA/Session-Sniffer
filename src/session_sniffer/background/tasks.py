@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, Literal, NamedTuple, TypedDict, cast
 
 from session_sniffer.background.cores import enqueue_player_for_resolution, register_ipapi_ready_callback
 from session_sniffer.background.events import gui_closed__event
-from session_sniffer.background.voice_notifications import queue_voice_notification, tts_voice_name
 from session_sniffer.constants.local import DETECTION_LOGGING_PATH, PROTECTION_LOGGING_PATH, TTS_DIR_PATH, USERIP_DATABASES_DIR_PATH, USERIP_LOGGING_PATH
 from session_sniffer.constants.standard import LOCAL_TZ
 from session_sniffer.core import ScriptControl, terminate_on_uncaught_exception
@@ -37,6 +36,7 @@ from session_sniffer.rendering_core.events import wake_rendering_core
 from session_sniffer.rendering_core.types import CaptureState, CaptureStats
 from session_sniffer.settings import Settings
 from session_sniffer.utils import dedup_usernames_preserve_order
+lazy from session_sniffer.background.voice_notifications import queue_voice_notification, tts_voice_name
 lazy from session_sniffer.guis.tables_player_actions._detection_dialogs import (
     DetectionNotificationInfo,
     NotificationType,

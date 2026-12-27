@@ -24,7 +24,6 @@ from session_sniffer.ctypes_windows import (
     stop_win32_message_window,
     vk_key_scan_win32,
 )
-from session_sniffer.guis.interface_selection_dialog import InterfaceSelectionDialog
 from session_sniffer.i18n import tr
 from session_sniffer.notifications_state import notifications_state
 from session_sniffer.player.registry import SessionTracker
@@ -32,6 +31,7 @@ from session_sniffer.rendering_core.events import wake_rendering_core
 from session_sniffer.rendering_core.types import CaptureState, SessionFilterState, TableMergeState
 from session_sniffer.settings import Settings
 from session_sniffer.text_utils import is_bare_typing_hotkey
+lazy from session_sniffer.guis.interface_selection_dialog import InterfaceSelectionDialog
 
 if TYPE_CHECKING:
     from collections.abc import Callable

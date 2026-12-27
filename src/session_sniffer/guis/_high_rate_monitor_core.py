@@ -5,7 +5,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import ClassVar
 
-from session_sniffer.guis.player_rate_graph import DEFAULT_MAX_HISTORY
+lazy from session_sniffer.guis.player_rate_graph import DEFAULT_MAX_HISTORY
 
 GEIGER_MIN_INTERVAL_SECONDS = 0.095
 GEIGER_OPEN_GRAPH_MIN_PROXIMITY = 0.22

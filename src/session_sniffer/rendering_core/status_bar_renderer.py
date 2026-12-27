@@ -6,7 +6,6 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from session_sniffer.capture.arp_spoofing import ArpSpoofingController
 from session_sniffer.capture.process import (
     get_current_process_cpu_time,
     get_current_process_io_bytes,
@@ -22,6 +21,7 @@ from session_sniffer.rendering_core.types import (
     StatusBarTone,
 )
 from session_sniffer.settings import Settings
+lazy from session_sniffer.capture.arp_spoofing import ArpSpoofingController
 
 _BYTES_PER_MB = 1024**2
 
