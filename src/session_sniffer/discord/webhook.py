@@ -16,7 +16,6 @@ import logging
 import re
 import urllib.parse
 from datetime import datetime
-from enum import Enum, auto
 from queue import Empty, SimpleQueue
 from threading import Event, Lock, Thread
 from typing import Final
@@ -32,11 +31,7 @@ from session_sniffer.text_utils import pluralize
 logger = logging.getLogger(__name__)
 
 
-class _WebhookShutdownSignal(Enum):
-    SIGNAL = auto()
-
-
-SHUTDOWN_SIGNAL = _WebhookShutdownSignal.SIGNAL
+SHUTDOWN_SIGNAL = sentinel('SHUTDOWN_SIGNAL')
 
 WEBHOOK_URL_RE: Final = re.compile(
     r'^https://(?:(?:canary|ptb)\.)?discord(?:app)?\.com/api/webhooks/[0-9]+/[A-Za-z0-9_-]+/?$',
@@ -399,7 +394,7 @@ class DiscordWebhookSender:
         """Initialize the sender; the worker thread starts on first `submit()`."""
         self._latest_payload: DiscordWebhookPayload | None = None
         self._payload_lock = Lock()
-        self._wakeup: SimpleQueue[object] = SimpleQueue()
+        self._wakeup: SimpleQueue[SHUTDOWN_SIGNAL | None] = SimpleQueue()
         self._closed = False
         self._auto_disabled_url: str | None = None  # tracks last URL we permanently failed against
         self._stop_event = Event()

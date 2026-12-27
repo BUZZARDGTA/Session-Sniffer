@@ -12,7 +12,6 @@ import sys
 import tempfile
 import time
 import uuid
-from enum import Enum, auto
 from pathlib import Path
 from queue import SimpleQueue
 from threading import Event, Thread
@@ -21,7 +20,6 @@ from typing import TYPE_CHECKING, NamedTuple
 from pydantic import BaseModel, ValidationError
 
 from session_sniffer.constants.standalone import GITHUB_REPO_URL
-from session_sniffer.error_messages import ensure_instance
 from session_sniffer.models import (
     DiscordActivity,
     DiscordActivityArgs,
@@ -54,14 +52,10 @@ class _PresenceUpdate(NamedTuple):
     details: str | None
 
 
-class _ShutdownSignal(Enum):
-    SIGNAL = auto()
+SHUTDOWN_SIGNAL = sentinel('SHUTDOWN_SIGNAL')
 
+type QueueType = SimpleQueue[_PresenceUpdate | SHUTDOWN_SIGNAL]
 
-type QueueType = SimpleQueue[_PresenceUpdate | _ShutdownSignal]
-
-
-SHUTDOWN_SIGNAL = _ShutdownSignal.SIGNAL
 START_TIME_INT = int(time.time())
 _RECONNECT_COOLDOWN_SECONDS = 60.0
 DISCORD_RPC_BUTTONS = [
@@ -291,8 +285,6 @@ def _run(client_id: int, queue: QueueType, connection_status: Event) -> None:
             connection_status.clear()
             return
 
-        update_payload = ensure_instance(queue_item, _PresenceUpdate)
-
         if active_connection is None:
             now = time.monotonic()
             if now - last_connect_attempt < _RECONNECT_COOLDOWN_SECONDS:
@@ -307,7 +299,7 @@ def _run(client_id: int, queue: QueueType, connection_status: Event) -> None:
             connection_status.set()
 
         try:
-            active_connection.send(_OPCODE_FRAME, _build_activity_payload(update_payload))
+            active_connection.send(_OPCODE_FRAME, _build_activity_payload(queue_item))
             response = active_connection.receive()
             if response is None or response.evt == 'ERROR':
                 logger.debug('Discord RPC pipe closed or returned error')
