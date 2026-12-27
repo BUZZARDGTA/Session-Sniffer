@@ -66,7 +66,7 @@ The `excludes` list in `.github/workflows/Session_Sniffer.spec` must be maintain
   * Exclude unused GUI toolkits (`tkinter`, `_tkinter`, `turtle`, `idlelib`).
   * Exclude test frameworks and interactive documentation servers (`unittest`, `test`, `doctest`, `pydoc`, `pydoc_data`).
   * Exclude unused database engines (`sqlite3`, `_sqlite3`).
-  * Exclude debuggers and profilers (`pdb`, `cProfile`, `profile`, `pstats`).
+  * Exclude debuggers and profilers (`pdb`, `profiling`, `cProfile`, `profile`, `pstats`).
   * Exclude unused protocol and terminal modules (`xmlrpc`, `curses`).
 * **Lossless Build Flags**:
   * Keep `optimize=0` in `Session_Sniffer.spec` to preserve assertions, bytecode integrity, and docstrings required by dependencies like Pydantic.

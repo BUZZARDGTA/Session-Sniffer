@@ -55,15 +55,15 @@ Ruff / Pyrefly / Pyright / MyPy / ty operate in strict modes; line length is 176
 
 ## Dependency & Version Management
 - Pin new dependencies exactly (match existing style) in `pyproject.toml` unless they are security libs (which may use `>=`).
-- Python version is locked to `3.14`. Do not introduce syntax/features incompatible with tools expecting `py314` target.
+- Python version is locked to `3.15`. Do not introduce syntax/features incompatible with tools expecting `py315` target.
 - Release workflow builds a one‑file PyInstaller executable; additions to resources must be reflected in both repo and spec file.
 
 ## Patterns & Conventions
 - **Line Endings (CRLF)**: Always use CRLF (`\r\n`) line endings for all text files (Python source files, SVGs, JSON, TOML, Markdown, config files, etc.) throughout the project. Never write or leave files with LF (`\n`) or mixed line endings.
 - **String Quotes**: Always use single quotes (`'`) for strings throughout the project. Use double quotes (`"`) only when the string itself contains single quotes.
 - **Docstring Backticks**: Always use a single backtick (`` ` ``) to inline code in docstrings and comments. Never use RST-style double backticks (` `` `).
-- **Future Imports**: Never use `from __future__ import annotations`. The project uses Python 3.14, which has native support for postponed annotation evaluation and does not require this import.
-- **Type Hints**: Never use quoted forward references. Python 3.14 resolves annotations natively, so always use unquoted types (e.g., `selected_interface: SelectedInterface`).
+- **Future Imports**: Never use `from __future__ import annotations`. The project uses Python 3.15, which has native support for postponed annotation evaluation and does not require this import.
+- **Type Hints**: Never use quoted forward references. Python 3.15 resolves annotations natively, so always use unquoted types (e.g., `selected_interface: SelectedInterface`).
 - Avoid blocking operations or high‑latency lookups in the packet callback; offload to threads as done for user IP tasks.
 - GUI updates: Generate data structures then call model methods (`refresh_view`, `remove_player_by_ip`, `reset_columns`); do not mutate Qt widgets from background threads.
 - Reinitialize / recalc only when counts change or visibility demands (follow existing `connected_count_changed` / `disconnected_count_changed` logic).

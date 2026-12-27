@@ -7,7 +7,7 @@ globs: "**/*.py"
 
 ## Version and Tooling
 
-* The project requires Python 3.14.
+* The project requires Python 3.15.
 * `pyproject.toml` is authoritative for Python version, dependencies, formatting, linting, type checking, and static-analysis configuration.
 * Linting, type checking, validation commands, and suppression-list rules are defined in `testing.md`.
 * The project targets a line length of 176 characters.

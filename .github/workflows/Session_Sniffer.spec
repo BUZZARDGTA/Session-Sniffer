@@ -100,6 +100,7 @@ a = Analysis(
         'sqlite3',
         '_sqlite3',
         'pdb',
+        'profiling',
         'cProfile',
         'profile',
         'pstats',
