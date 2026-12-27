@@ -74,6 +74,7 @@ The `excludes` list in `.github/workflows/Session_Sniffer.spec` must be maintain
   * Keep `upx=False` to avoid binary header manipulation and runtime startup decompression overhead.
 * **Spec File Maintenance**:
   * Before modifying `excludes`, verify module reachability across `src/` and dependencies.
+  * PyInstaller 6.22+ natively traces Python 3.15 PEP 810 `lazy import` / `lazy from ... import ...` statements via `IMPORT_NAME` bytecode (`dis.get_instructions` exposes the module name in `argval`). Do not add speculative `hiddenimports` for static `lazy` imports; reserve `hiddenimports` for dynamic imports or explicitly required entry points (such as `session_sniffer.main`) and verify frozen builds with `verify_built_executable.py`.
   * Test application imports and startup in an environment where candidate excluded modules are blocked in `sys.modules`.
   * Validate `.github/workflows/Session_Sniffer.spec` using `python -m py_compile` and `flake8`.
 
