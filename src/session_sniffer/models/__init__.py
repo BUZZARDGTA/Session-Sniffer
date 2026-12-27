@@ -7,8 +7,8 @@ This module contains pydantic models for validating JSON responses from various 
 - IP-API batch lookup (IP geolocation)
 """
 
-from .check_host import CheckHostPingRequestResponse, CheckHostPingResultResponse
-from .discord_rpc import (
+lazy from .check_host import CheckHostPingRequestResponse, CheckHostPingResultResponse
+lazy from .discord_rpc import (
     DiscordActivity,
     DiscordActivityArgs,
     DiscordActivityButton,
@@ -18,11 +18,11 @@ from .discord_rpc import (
     DiscordHandshakePayload,
     DiscordResponsePayload,
 )
-from .github_release import GithubReleaseResponse
-from .github_versions import GithubVersionsResponse, VersionInfo
-from .gui_state import GUIState
-from .ip_api import IPAPI_FIELDS, IPAPI_ITEM_ADAPTER, IPAPI_RAW_LIST_ADAPTER, IpApiFailResponse, IpApiLookupItem, IpApiResponse
-from .sessions_log import SessionLogFile
+lazy from .github_release import GithubReleaseResponse
+lazy from .github_versions import GithubVersionsResponse, VersionInfo
+lazy from .gui_state import GUIState
+lazy from .ip_api import IPAPI_FIELDS, IPAPI_ITEM_ADAPTER, IPAPI_RAW_LIST_ADAPTER, IpApiFailResponse, IpApiLookupItem, IpApiResponse
+lazy from .sessions_log import SessionLogFile
 
 __all__ = [
     'IPAPI_FIELDS',

@@ -14,11 +14,11 @@ from typing import NamedTuple
 from urllib.parse import urlparse
 
 from pydantic import StrictStr, TypeAdapter, ValidationError
-from requests import exceptions
+lazy from requests import exceptions
 
 from session_sniffer.error_messages import ensure_instance
 from session_sniffer.networking.exceptions import AllEndpointsExhaustedError
-from session_sniffer.networking.http_session import session
+lazy from session_sniffer.networking.http_session import session
 
 logger = logging.getLogger(__name__)
 _PING_ENDPOINT_RESPONSE_ADAPTER: TypeAdapter[StrictStr | None] = TypeAdapter(StrictStr | None)

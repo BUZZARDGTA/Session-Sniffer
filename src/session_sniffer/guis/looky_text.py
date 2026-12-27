@@ -13,9 +13,9 @@ if TYPE_CHECKING:
 from session_sniffer.constants.standalone import TITLE
 from session_sniffer.i18n import tr
 from session_sniffer.models.player import Player
-from session_sniffer.networking.looky_system import LookyState
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings import Settings
+lazy from session_sniffer.networking.looky_system import LookyState
 
 LOOKY_SETTINGS_AUTH_PATH = 'Settings → GTA V → Looky System'
 LOOKY_SETTINGS_GENERAL_PATH = 'Settings → GTA V → Looky System'

@@ -7,18 +7,7 @@ from PySide6.QtCore import QItemSelection, QItemSelectionModel, Qt
 from PySide6.QtWidgets import QMainWindow, QMenuBar
 
 from session_sniffer.gta5.suspend_manager import GTASuspendManager
-from session_sniffer.guis.capture_statistics_window import CaptureStatisticsWindow
-from session_sniffer.guis.country_breakdown import CountryBreakdownWindow
 from session_sniffer.guis.live_language import add_i18n_menu_actions
-from session_sniffer.guis.packets_latency_graph import PacketsLatencyGraphWindow
-from session_sniffer.guis.player_leaderboard import PlayerLeaderboardWindow
-from session_sniffer.guis.port_heatmap import PortHeatmapWindow
-from session_sniffer.guis.reconnect_frequency import ReconnectFrequencyWindow
-from session_sniffer.guis.session_bps_graph import SessionBpsGraphWindow
-from session_sniffer.guis.session_duration import SessionDurationWindow
-from session_sniffer.guis.session_pps_graph import SessionPpsGraphWindow
-from session_sniffer.guis.session_rate_graph import SessionRateGraphWindow
-from session_sniffer.guis.session_timeline import SessionTimelineWindow
 from session_sniffer.guis.theming import ICONS_DIR_PATH
 from session_sniffer.guis.utils import show_or_focus_window
 from session_sniffer.i18n import tr
@@ -35,6 +24,17 @@ from session_sniffer.rendering_core.types import (
     TableMergeState,
 )
 from session_sniffer.settings import Settings
+lazy from session_sniffer.guis.capture_statistics_window import CaptureStatisticsWindow
+lazy from session_sniffer.guis.country_breakdown import CountryBreakdownWindow
+lazy from session_sniffer.guis.packets_latency_graph import PacketsLatencyGraphWindow
+lazy from session_sniffer.guis.player_leaderboard import PlayerLeaderboardWindow
+lazy from session_sniffer.guis.port_heatmap import PortHeatmapWindow
+lazy from session_sniffer.guis.reconnect_frequency import ReconnectFrequencyWindow
+lazy from session_sniffer.guis.session_bps_graph import SessionBpsGraphWindow
+lazy from session_sniffer.guis.session_duration import SessionDurationWindow
+lazy from session_sniffer.guis.session_pps_graph import SessionPpsGraphWindow
+lazy from session_sniffer.guis.session_rate_graph import SessionRateGraphWindow
+lazy from session_sniffer.guis.session_timeline import SessionTimelineWindow
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable

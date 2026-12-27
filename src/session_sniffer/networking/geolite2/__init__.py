@@ -1,6 +1,6 @@
 """GeoLite2 module - database readers, updater, and orchestration."""
 
-from session_sniffer.networking.geolite2.readers import (
+lazy from session_sniffer.networking.geolite2.readers import (
     extract_asn_info,
     extract_city_info,
     extract_country_info,

@@ -21,14 +21,9 @@ from session_sniffer.background.tasks import (
 from session_sniffer.constants.local import SESSIONS_LOGGING_DIR_PATH
 from session_sniffer.constants.standard import LOCAL_TZ
 from session_sniffer.core import ScriptControl
-from session_sniffer.discord.rpc import DiscordRPC
-from session_sniffer.discord.webhook import DiscordWebhookPayload, DiscordWebhookSender
 from session_sniffer.gta5.suspend_manager import GTASuspendManager
-from session_sniffer.models import SessionLogFile
 from session_sniffer.models.player_lookup import PlayerModMenus
 from session_sniffer.models.player_traffic import PlayerBandwidth
-from session_sniffer.networking.geolite2 import extract_asn_info, extract_city_info, extract_country_info
-from session_sniffer.networking.looky_system import LookyState
 from session_sniffer.networking.port_scanner import get_active_port_scan_threads
 from session_sniffer.player.registry import PlayersRegistry, SessionTracker
 from session_sniffer.player.session_host import SessionHost
@@ -64,6 +59,11 @@ from session_sniffer.rendering_core.webhook_text_renderer import build_webhook_m
 from session_sniffer.settings import Settings
 from session_sniffer.text_utils import format_elapsed_time, pluralize
 from session_sniffer.utils import atomic_write_text, get_session_log_path
+lazy from session_sniffer.discord.rpc import DiscordRPC
+lazy from session_sniffer.discord.webhook import DiscordWebhookPayload, DiscordWebhookSender
+lazy from session_sniffer.models import SessionLogFile
+lazy from session_sniffer.networking.geolite2 import extract_asn_info, extract_city_info, extract_country_info
+lazy from session_sniffer.networking.looky_system import LookyState
 
 if TYPE_CHECKING:
     from session_sniffer.capture.packet_capture import CaptureHolder

@@ -9,9 +9,9 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtWidgets import QDialog
 
-from session_sniffer.guis.interface_selection_dialog import InterfaceSelectionDialog
 from session_sniffer.networking.interface import Interface, SelectedInterfaceRow
 from session_sniffer.settings import Settings
+lazy from session_sniffer.guis.interface_selection_dialog import InterfaceSelectionDialog
 
 if TYPE_CHECKING:
     from collections.abc import Callable

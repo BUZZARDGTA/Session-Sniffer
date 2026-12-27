@@ -22,10 +22,7 @@ from session_sniffer.guis._main_window_looky_mixin import (
 )
 from session_sniffer.guis._main_window_shortcuts_mixin import append_shortcut_tooltip
 from session_sniffer.guis._session_info_format import format_session_time_component
-from session_sniffer.guis.session_host_diagnostics_dialog import show_session_host_diagnostics_dialog
-from session_sniffer.guis.session_host_history_window import SessionHostActionCallbacks, populate_host_history_submenu, setup_session_host_actions
 from session_sniffer.guis.stylesheets import GTA5_STATUS_LABEL_STYLESHEET
-from session_sniffer.guis.tables_player_actions import prompt_rename_session
 from session_sniffer.guis.theming import ICONS_DIR_PATH, get_themed_icon, themed_qss
 from session_sniffer.guis.utils import format_duration, format_menu_usernames, format_player_action_tooltip, load_country_flag_icon
 from session_sniffer.i18n import get_active_language, tr, tr_plural
@@ -35,6 +32,9 @@ from session_sniffer.rdr2.suspend_manager import RDR2SuspendManager
 from session_sniffer.rendering_core.modmenu_logs_parser import ModMenuLogsParser
 from session_sniffer.rendering_core.types import CaptureState, SessionFilterState
 from session_sniffer.settings import Settings
+lazy from session_sniffer.guis.session_host_diagnostics_dialog import show_session_host_diagnostics_dialog
+lazy from session_sniffer.guis.session_host_history_window import SessionHostActionCallbacks, populate_host_history_submenu, setup_session_host_actions
+lazy from session_sniffer.guis.tables_player_actions import prompt_rename_session
 
 if TYPE_CHECKING:
     from collections.abc import Callable

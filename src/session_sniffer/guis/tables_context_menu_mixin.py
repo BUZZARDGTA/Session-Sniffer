@@ -12,22 +12,7 @@ from session_sniffer.constants.local import BUILTIN_SCRIPTS_DIR_PATH, USER_SCRIP
 from session_sniffer.constants.standard import LOCAL_TZ
 from session_sniffer.error_messages import ensure_instance
 from session_sniffer.guis._session_info_format import format_session_label
-from session_sniffer.guis.session_host_diagnostics_dialog import show_session_host_diagnostics_dialog
 from session_sniffer.guis.table_model import SessionTableModel
-from session_sniffer.guis.tables_detections_mixin import build_detections_menu, build_detections_menu_multi
-from session_sniffer.guis.tables_looky_menu import build_looky_system_menu
-from session_sniffer.guis.tables_player_actions import (
-    block_ip_as_range,
-    copy_player_info_for_discord,
-    copy_players_info_for_discord,
-    create_ping_menu,
-    filter_player_isp,
-    scan_ports_ip,
-    show_detailed_ip_lookup,
-    show_player_joins,
-    show_seen_stats,
-)
-from session_sniffer.guis.tables_userip_menu import add_action, add_menu, build_userip_menu, build_userip_menu_multi
 from session_sniffer.guis.tables_userip_mixin import resolve_usernames_for_player
 from session_sniffer.guis.theming import ICONS_DIR_PATH
 from session_sniffer.guis.utils import set_clipboard_text
@@ -40,6 +25,21 @@ from session_sniffer.rendering_core.types import CaptureState, SessionFilterStat
 from session_sniffer.settings.settings import Settings
 from session_sniffer.text_utils import format_elapsed_time
 from session_sniffer.utils import dedup_preserve_order, dedup_usernames_preserve_order, run_cmd_script
+lazy from session_sniffer.guis.session_host_diagnostics_dialog import show_session_host_diagnostics_dialog
+lazy from session_sniffer.guis.tables_detections_mixin import build_detections_menu, build_detections_menu_multi
+lazy from session_sniffer.guis.tables_looky_menu import build_looky_system_menu
+lazy from session_sniffer.guis.tables_player_actions import (
+    block_ip_as_range,
+    copy_player_info_for_discord,
+    copy_players_info_for_discord,
+    create_ping_menu,
+    filter_player_isp,
+    scan_ports_ip,
+    show_detailed_ip_lookup,
+    show_player_joins,
+    show_seen_stats,
+)
+lazy from session_sniffer.guis.tables_userip_menu import add_action, add_menu, build_userip_menu, build_userip_menu_multi
 
 if TYPE_CHECKING:
     from collections.abc import Callable

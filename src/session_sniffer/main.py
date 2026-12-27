@@ -66,7 +66,6 @@ from session_sniffer.guis._crashing_qthread import CrashingQThread
 from session_sniffer.guis.app import app, focus_active_application_window
 from session_sniffer.guis.exceptions import UnsupportedScreenResolutionError
 from session_sniffer.guis.interface_selection import select_interface
-from session_sniffer.guis.interface_selection_dialog import InterfaceSelectionDialog
 from session_sniffer.guis.live_language import install_system_language_watcher
 from session_sniffer.guis.live_theme import install_system_theme_watcher
 from session_sniffer.guis.loading_overlay import loading_overlay_scope, run_with_active_loading
@@ -80,12 +79,10 @@ from session_sniffer.i18n import tr
 from session_sniffer.launcher.cache_preloader import preload_application_caches, warm_table_gui_assets
 from session_sniffer.launcher.package_checker import check_packages_version, get_dependencies_from_pyproject
 from session_sniffer.launcher.single_instance import acquire_single_instance, register_activation_handler, release_single_instance
-from session_sniffer.launcher.smoke_test import run_smoke_test
 from session_sniffer.logging_setup import register_secret_provider, setup_logging
 from session_sniffer.models.player import Player
 from session_sniffer.models.player_traffic import PacketInfo
 from session_sniffer.networking.adapters_info import get_adapters_info, register_adapter_change_notification
-from session_sniffer.networking.geolite2.service import update_and_initialize_geolite2_readers
 from session_sniffer.networking.interface import AllInterfaces, Interface, SelectedInterfaceRow
 from session_sniffer.networking.ip_range import check_ip_against_ranges
 from session_sniffer.networking.manuf_lookup import MacLookup
@@ -101,9 +98,12 @@ from session_sniffer.rendering_core.events import wake_rendering_core
 from session_sniffer.rendering_core.renderer import SESSIONS_LOGGING_PATH, rendering_core
 from session_sniffer.rendering_core.types import CaptureState, CaptureStats, GeoIP2Readers, GUIRenderingState
 from session_sniffer.settings import Settings
-from session_sniffer.updater import UpdateCheckOutcome, check_for_updates
 from session_sniffer.utils import cleanup_session_logs, ensure_app_dir_ownership, is_pyinstaller_compiled
-from session_sniffer.webserver import WebServer, start_webserver_from_settings
+lazy from session_sniffer.guis.interface_selection_dialog import InterfaceSelectionDialog
+lazy from session_sniffer.launcher.smoke_test import run_smoke_test
+lazy from session_sniffer.networking.geolite2.service import update_and_initialize_geolite2_readers
+lazy from session_sniffer.updater import UpdateCheckOutcome, check_for_updates
+lazy from session_sniffer.webserver import WebServer, start_webserver_from_settings
 
 if TYPE_CHECKING:
     from collections.abc import Callable

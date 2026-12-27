@@ -12,18 +12,18 @@ from pathlib import Path
 from threading import Thread
 from typing import TYPE_CHECKING, Literal
 
-import requests
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+lazy import requests
 
 from session_sniffer import msgbox
 from session_sniffer.constants.local import GEOLITE2_DATABASES_DIR_PATH
 from session_sniffer.constants.standalone import TITLE
 from session_sniffer.error_messages import format_geolite2_download_flags_failed_message
-from session_sniffer.models import GithubReleaseResponse
 from session_sniffer.models.player_traffic import PlayerBandwidth
-from session_sniffer.networking.http_session import session
 from session_sniffer.text_utils import format_triple_quoted_text
 from session_sniffer.utils import ensure_app_dir_ownership
+lazy from session_sniffer.models import GithubReleaseResponse
+lazy from session_sniffer.networking.http_session import session
 
 if TYPE_CHECKING:
     from collections.abc import Callable

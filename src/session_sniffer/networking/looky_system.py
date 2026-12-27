@@ -14,8 +14,8 @@ from ipaddress import IPv4Address
 from typing import TYPE_CHECKING, ClassVar
 from urllib.parse import quote
 
-import requests
 from pydantic import TypeAdapter, ValidationError
+lazy import requests
 
 from session_sniffer.constants.standalone import LOOKY_API_KEY_CHAR_PATTERN, LOOKY_BASE_HOST
 from session_sniffer.models.looky_system import (
@@ -29,9 +29,9 @@ from session_sniffer.models.looky_system import (
     LookyPlayerProfile,
     LookyWhoAmI,
 )
-from session_sniffer.networking.http_session import session
 from session_sniffer.networking.third_party_servers import is_third_party_server_ip
 from session_sniffer.text_utils import pluralize
+lazy from session_sniffer.networking.http_session import session
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator

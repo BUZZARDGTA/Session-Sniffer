@@ -25,8 +25,6 @@ from session_sniffer.ctypes_windows import is_admin
 from session_sniffer.guis.hotspot_setup_guide import HotspotActionResult, HotspotActionWorker, HotspotSetupGuideDialog
 from session_sniffer.guis.live_language import register_language_refresh, set_table_headers
 from session_sniffer.guis.loading_overlay import LoadingOverlay
-from session_sniffer.guis.ping_window import PingWindow
-from session_sniffer.guis.port_scanner_window import PortScannerWindow
 from session_sniffer.guis.stylesheets import (
     DIALOG_BUTTON_STYLESHEET,
     DIALOG_DANGER_BUTTON_STYLESHEET,
@@ -61,6 +59,8 @@ from session_sniffer.networking.hotspot import (
     has_wifi_adapter,
 )
 from session_sniffer.networking.interface import AllInterfaces
+lazy from session_sniffer.guis.ping_window import PingWindow
+lazy from session_sniffer.guis.port_scanner_window import PortScannerWindow
 
 _EXPECTED_ICS_STATUS_TUPLE_LENGTH: Final[int] = 3
 

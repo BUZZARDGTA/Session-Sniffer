@@ -12,13 +12,13 @@ from session_sniffer.guis.looky_text import (
     get_looky_restriction,
     get_looky_title,
 )
-from session_sniffer.guis.tables_player_actions import show_crawlme_request
-from session_sniffer.guis.tables_player_actions.looky_system._looky_helpers import check_looky_prerequisites
 from session_sniffer.guis.theming import ICONS_DIR_PATH
 from session_sniffer.i18n import tr, tr_plural
 from session_sniffer.player.registry import PlayersRegistry
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings import Settings
+lazy from session_sniffer.guis.tables_player_actions import show_crawlme_request
+lazy from session_sniffer.guis.tables_player_actions.looky_system._looky_helpers import check_looky_prerequisites
 
 if TYPE_CHECKING:
     from collections.abc import Callable

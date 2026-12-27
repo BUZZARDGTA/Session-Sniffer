@@ -48,7 +48,7 @@ from session_sniffer.guis.theming import ICONS_DIR_PATH, themed_qss
 from session_sniffer.guis.utils import animate_button_feedback, render_svg_pixmap_from_resource, scale_by_ui, set_clipboard_text
 from session_sniffer.i18n import tr
 from session_sniffer.networking.utils import is_ipv4_address
-from session_sniffer.webserver import (
+lazy from session_sniffer.webserver import (
     WEBSERVER_LAN_HOST,
     WEBSERVER_LOCAL_HOST,
     FirewallStatus,

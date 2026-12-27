@@ -10,24 +10,14 @@ from threading import Event, RLock, Thread
 from threading import enumerate as enumerate_threads
 from typing import TYPE_CHECKING
 
-import requests
 from pydantic import ValidationError
+lazy import requests
 
 from session_sniffer.background.events import gui_closed__event
 from session_sniffer.core import ScriptControl
-from session_sniffer.guis.dialogs import show_ipapi_unavailable_dialog
 from session_sniffer.guis.looky_text import LOOKY_LOG_API_KEY_INVALID, LOOKY_LOG_VERIFICATION_HTTP_FAILED_TEMPLATE, get_looky_restriction
 from session_sniffer.i18n import tr
-from session_sniffer.models import IPAPI_FIELDS, IPAPI_ITEM_ADAPTER, IPAPI_RAW_LIST_ADAPTER, IpApiResponse
 from session_sniffer.networking.exceptions import AllEndpointsExhaustedError
-from session_sniffer.networking.http_session import session
-from session_sniffer.networking.looky_system import (
-    LookyState,
-    extract_rate_limit_wait_seconds,
-    is_looky_auth_error,
-    lookup_ip_batch,
-    verify_token,
-)
 from session_sniffer.networking.ping import ping_player
 from session_sniffer.networking.reverse_dns import reverse_dns_lookup
 from session_sniffer.networking.third_party_servers import is_third_party_server_ip
@@ -38,6 +28,16 @@ from session_sniffer.player.userip_loader import sync_userip_username_casing, up
 from session_sniffer.rendering_core.events import wake_rendering_core
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings import Settings
+lazy from session_sniffer.guis.dialogs import show_ipapi_unavailable_dialog
+lazy from session_sniffer.models import IPAPI_FIELDS, IPAPI_ITEM_ADAPTER, IPAPI_RAW_LIST_ADAPTER, IpApiResponse
+lazy from session_sniffer.networking.http_session import session
+lazy from session_sniffer.networking.looky_system import (
+    LookyState,
+    extract_rate_limit_wait_seconds,
+    is_looky_auth_error,
+    lookup_ip_batch,
+    verify_token,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable

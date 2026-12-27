@@ -16,15 +16,15 @@ from typing import TYPE_CHECKING, Final, Self, cast
 from pydantic import ValidationError
 
 from session_sniffer.i18n import tr, tr_plural
-from session_sniffer.models.check_host import CheckHostPingRequestResponse, CheckHostPingResultResponse
 from session_sniffer.networking.ctypes_adapters_info import (
     close_icmp_handle,
     create_icmp_handle,
     send_icmp_echo,
 )
-from session_sniffer.networking.endpoint_ping_manager import PingResult, fetch_and_parse_ping
-from session_sniffer.networking.http_session import session
 from session_sniffer.settings import Settings
+lazy from session_sniffer.models.check_host import CheckHostPingRequestResponse, CheckHostPingResultResponse
+lazy from session_sniffer.networking.endpoint_ping_manager import PingResult, fetch_and_parse_ping
+lazy from session_sniffer.networking.http_session import session
 
 if TYPE_CHECKING:
     from types import TracebackType

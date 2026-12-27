@@ -25,7 +25,7 @@ from .firewall import (
     has_managed_webserver_firewall_rule,
     remove_webserver_firewall_rule,
 )
-from .server import WebServer, WebServerConfig, WebServerStatus, format_webserver_error
+lazy from .server import WebServer, WebServerConfig, WebServerStatus, format_webserver_error
 
 
 def _sync_admin_webserver_firewall_rule() -> None:

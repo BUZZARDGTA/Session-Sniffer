@@ -14,9 +14,9 @@ from enum import Enum, auto
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import requests
 from packaging.version import Version
 from pydantic import ValidationError
+lazy import requests
 
 from session_sniffer import msgbox
 from session_sniffer.constants.local import APP_DIR_LOCAL, APP_DIR_ROAMING, CURRENT_VERSION
@@ -26,12 +26,9 @@ from session_sniffer.constants.standalone import (
     TITLE,
 )
 from session_sniffer.error_messages import format_failed_check_for_updates_message
-from session_sniffer.guis.update_download_dialog import UpdateCandidate, UpdateDownloadDialog
 from session_sniffer.i18n import tr
 from session_sniffer.launcher.single_instance import release_single_instance
 from session_sniffer.logging_setup import flush_all_loggers
-from session_sniffer.models import GithubVersionsResponse, VersionInfo
-from session_sniffer.networking.http_session import session
 from session_sniffer.settings import Settings
 from session_sniffer.text_utils import format_triple_quoted_text
 from session_sniffer.utils import (
@@ -42,6 +39,9 @@ from session_sniffer.utils import (
     repair_sudo_file_ownership,
     spawn_detached_relaunch,
 )
+lazy from session_sniffer.guis.update_download_dialog import UpdateCandidate, UpdateDownloadDialog
+lazy from session_sniffer.models import GithubVersionsResponse, VersionInfo
+lazy from session_sniffer.networking.http_session import session
 
 if TYPE_CHECKING:
     from collections.abc import Callable

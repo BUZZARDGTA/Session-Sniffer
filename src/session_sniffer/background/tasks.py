@@ -16,19 +16,10 @@ from session_sniffer.constants.standard import LOCAL_TZ
 from session_sniffer.core import ScriptControl, terminate_on_uncaught_exception
 from session_sniffer.gta5.suspend_manager import GTASuspendManager
 from session_sniffer.guis.country_data import matches_continent, matches_country
-from session_sniffer.guis.tables_player_actions._detection_dialogs import (
-    DetectionNotificationInfo,
-    NotificationType,
-    PlayerDetectionInfo,
-    show_detection_notification_dialog,
-    show_player_detection_dialog,
-)
-from session_sniffer.guis.tables_player_actions._userip_dialog import show_userip_detected_dialog
 from session_sniffer.guis.utils import find_main_window
 from session_sniffer.i18n import tr
 from session_sniffer.models.combo_rules import format_combo_conditions_summary
 from session_sniffer.models.player_lookup import PlayerUserIPDetection
-from session_sniffer.networking.geolite2 import query_geolite2_asn, query_geolite2_city, query_geolite2_country
 from session_sniffer.networking.third_party_servers import is_gta5_relay_ip
 from session_sniffer.notifications_state import notifications_state
 from session_sniffer.player.combo_rules import ComboRulesManager, matches_asn_entry, matches_player_isp
@@ -46,6 +37,15 @@ from session_sniffer.rendering_core.events import wake_rendering_core
 from session_sniffer.rendering_core.types import CaptureState, CaptureStats
 from session_sniffer.settings import Settings
 from session_sniffer.utils import dedup_usernames_preserve_order
+lazy from session_sniffer.guis.tables_player_actions._detection_dialogs import (
+    DetectionNotificationInfo,
+    NotificationType,
+    PlayerDetectionInfo,
+    show_detection_notification_dialog,
+    show_player_detection_dialog,
+)
+lazy from session_sniffer.guis.tables_player_actions._userip_dialog import show_userip_detected_dialog
+lazy from session_sniffer.networking.geolite2 import query_geolite2_asn, query_geolite2_city, query_geolite2_country
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
