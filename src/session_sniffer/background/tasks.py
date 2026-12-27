@@ -286,13 +286,14 @@ def handle_detection_notification(player: Player, notification_type: Notificatio
                 )
 
             if effective_msgbox:
-                _info = PlayerDetectionInfo(
-                    event_type=notification_type, title=config['title'], description=config['description'],
-                    event_time=datetime.now(tz=LOCAL_TZ).strftime('%H:%M:%S'), data_ready=data_ready,
-                )
+                _event_time = datetime.now(tz=LOCAL_TZ).strftime('%H:%M:%S')
 
                 def _show_detection_dialog() -> None:
-                    show_player_detection_dialog(find_main_window(), player, _info)
+                    info = PlayerDetectionInfo(
+                        event_type=notification_type, title=config['title'], description=config['description'],
+                        event_time=_event_time, data_ready=data_ready,
+                    )
+                    show_player_detection_dialog(find_main_window(), player, info)
 
                 gui_dispatcher.invoke(_show_detection_dialog)
 
