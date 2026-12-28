@@ -52,7 +52,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@v7.1.0
         with:
-          python-version: '3.15'
+          python-version-file: '.python-version'
           architecture: ${{ matrix.architecture }}
           cache: pip
           cache-dependency-path: pyproject.toml
@@ -250,16 +250,24 @@ jobs:
         with:
           ref: version
 
-      - name: Checkout updater from main
+      - name: Checkout updater and Python version from main
+        id: main-config
         run: |
+          set -euo pipefail
           git fetch origin main
           mkdir -p .github/workflows/scripts
           git show origin/main:.github/workflows/scripts/update_release_versions.py > .github/workflows/scripts/update_release_versions.py
+          python_version=$(git show origin/main:.python-version | tr -d '\r\n' | xargs)
+          if [[ -z "$python_version" ]]; then
+            echo 'Failed to read Python version from origin/main:.python-version.' >&2
+            exit 1
+          fi
+          echo "python_version=$python_version" >> "$GITHUB_OUTPUT"
 
       - name: Setup Python
         uses: actions/setup-python@v7.1.0
         with:
-          python-version: '3.15'
+          python-version: ${{ steps.main-config.outputs.python_version }}
 
       - name: Install updater dependency
         run: python -m pip install packaging
@@ -370,7 +378,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@v7.1.0
         with:
-          python-version: '3.15'
+          python-version-file: '.python-version'
 
       - name: Install notification dependencies
         run: python -m pip install packaging requests
