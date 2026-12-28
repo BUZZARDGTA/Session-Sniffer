@@ -260,14 +260,14 @@ class SettingsDialog(
         if page is None:
             return False
         self._built_categories.add(category)
+        if category == 'Themes':
+            self._cached_themes_file = load_themes_file()[0]
         self._populate_tab_page(page, category)
         category_keys = [key for key, meta in SETTING_METADATA.items() if meta.category == category and not meta.hidden and key in self._widgets]
         self._connect_widget_change_signals_for_keys(category_keys)
 
         self._loading_settings = True
         try:
-            if category == 'Themes':
-                self._refresh_theme_combo_options()
             for key in category_keys:
                 self._set_widget_value(key, self._widgets[key], self._pending_values.get(key), source_getter=self._pending_values.get, allow_sync_process_scan=False)
             self._wire_category_post_build(category)
@@ -558,6 +558,8 @@ class SettingsDialog(
         self._loading_settings = True
         self._process_values_overridden = True
         self._awaiting_initial_process_baseline = False
+        if isinstance(process_selector := self._widgets.get('capture_filter_process_pid'), ProcessSelectorWidget):
+            process_selector.cancel_pending_scan()
         try:
             for key in SETTING_METADATA:
                 self._pending_values[key] = getter(key)
@@ -821,6 +823,8 @@ class SettingsDialog(
         if category == 'Capture':
             self._process_values_overridden = True
             self._awaiting_initial_process_baseline = False
+            if isinstance(process_selector := self._widgets.get('capture_filter_process_pid'), ProcessSelectorWidget):
+                process_selector.cancel_pending_scan()
         defaults_dict = cast('dict[str, SettingValue]', SETTING_DEFAULTS)
         is_rdr2 = self._current_feature_set() == 'RDR2'
         for key, meta in SETTING_METADATA.items():

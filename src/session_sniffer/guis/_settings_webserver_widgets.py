@@ -644,29 +644,24 @@ class WebServerSettingsSection:
         preferred_ip = self._get_preferred_ip()
         self._cached_firewall_check = None
         self._cancel_firewall_probe()
-        self.update_state()
         self._start_probe(
             worker_attr='_address_probe_worker', gen_attr='_address_probe_generation',
             probe_fn=lambda: detect_local_ipv4_addresses(preferred_ip=preferred_ip), name='WebServerAddressProbe',
             on_ready=lambda raw: self._apply_detected_addresses(cast('tuple[LocalNetworkAddress, ...]', raw)),
         )
+        self.update_state()
 
     def update_state(self) -> None:
         """Synchronize enable cascade, status badges, preview URLs, QR code, and inline notices."""
         if self._access_card is None or not isValid(self._access_card):
             return
-        enabled_widget = self._widgets.get('webserver_enabled')
+        enabled = isinstance(enabled_w := self._widgets.get('webserver_enabled'), QCheckBox) and enabled_w.isChecked()
         host_widget = self._widgets.get('webserver_host')
-        port_widget = self._widgets.get('webserver_port')
-        username_widget = self._widgets.get('webserver_username')
-        password_widget = self._widgets.get('webserver_password')
-
-        enabled = isinstance(enabled_widget, QCheckBox) and enabled_widget.isChecked()
         host_value = host_widget.value() if isinstance(host_widget, WebServerAccessWidget) else WEBSERVER_LAN_HOST
         access_mode = host_widget.access_mode() if isinstance(host_widget, WebServerAccessWidget) else 'lan'
-        port = port_widget.value() if isinstance(port_widget, QSpinBox) else 80
-        username = username_widget.text().strip() if isinstance(username_widget, QLineEdit) else ''
-        password = password_widget.text().strip() if isinstance(password_widget, QLineEdit) else ''
+        port = port_w.value() if isinstance(port_w := self._widgets.get('webserver_port'), QSpinBox) else 80
+        username = user_w.text().strip() if isinstance(user_w := self._widgets.get('webserver_username'), QLineEdit) else ''
+        password = pass_w.text().strip() if isinstance(pass_w := self._widgets.get('webserver_password'), QLineEdit) else ''
 
         for dep_key in ('webserver_host', 'webserver_port'):
             if (lbl := self._labels.get(dep_key)) is not None:
@@ -728,9 +723,9 @@ class WebServerSettingsSection:
                 if self._use_port_8080_button is not None:
                     self._use_port_8080_button.setVisible(status.error_code in ('port_in_use', 'permission_denied') and port != _SUGGESTED_ALT_PORT)
 
-        self._update_firewall_banner(
-            port, can_check=enabled and is_network_shared and not matches_error, target_ip=self._resolve_firewall_target_ip(access_mode, host_value),
-        )
+        waiting_for_lan_ip = self._address_probe_worker is not None and not self._detected_addresses and (access_mode == 'lan' or host_value == WEBSERVER_LAN_HOST)
+        can_check_fw = enabled and is_network_shared and not matches_error and not waiting_for_lan_ip
+        self._update_firewall_banner(port, can_check=can_check_fw, target_ip=self._resolve_firewall_target_ip(access_mode, host_value))
 
         show_pending = enabled and not matches_running and not matches_error
         if self._pending_banner is not None and self._pending_label is not None:
@@ -825,6 +820,8 @@ class WebServerSettingsSection:
         elif use_lan_adapter:
             if selected_adapter is not None:
                 phone_url = format_webserver_url(selected_adapter.ip_address, port)
+            elif self._address_probe_worker is not None:
+                unavailable_text = tr('Loading...')
             else:
                 unavailable_text = tr('No active local network IP was detected. Connect this PC to Wi-Fi or Ethernet, then click Refresh IPs.')
         elif isinstance(host_value, str) and is_ipv4_address(host_value):
