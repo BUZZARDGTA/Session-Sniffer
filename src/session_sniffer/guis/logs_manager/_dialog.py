@@ -355,7 +355,8 @@ class LogsManager(QDialog):
                 (self._detection_tab, 'logs_manager_detection'),
                 (self._protection_tab, 'logs_manager_protection'),
             ):
-                tab.populate_table_layout_state(gui_state.ensure_table(table_key))
+                if tab.is_initial_loaded:
+                    tab.populate_table_layout_state(gui_state.ensure_table(table_key))
             gui_state.save()
 
     def _start_all_watchers(self) -> None:

@@ -86,7 +86,8 @@ class TextLogTab(DeferredLogTabMixin, QWidget):
         self._enable_severity_filter = enable_severity_filter
         self._search_matches: list[QTextCursor] = []
         self._current_match_index = -1
-        self._initial_shown = False
+        self._initial_scroll_done = False
+        self._has_loaded_content = False
         self._load_requested = False
         self._load_generation = 0
         self._load_worker: AsyncCallableWorker | None = None
@@ -263,10 +264,10 @@ class TextLogTab(DeferredLogTabMixin, QWidget):
 
     @override
     def showEvent(self, a0: QShowEvent) -> None:
-        """Scroll to the bottom on first display if no manual scroll occurred."""
+        """Scroll to the bottom on first display once content has loaded."""
         super().showEvent(a0)
-        if not self._initial_shown:
-            self._initial_shown = True
+        if not self._initial_scroll_done and self._has_loaded_content:
+            self._initial_scroll_done = True
             scrollbar = self._viewer.verticalScrollBar()
             if scrollbar:
                 scrollbar.setValue(scrollbar.maximum())
@@ -321,7 +322,7 @@ class TextLogTab(DeferredLogTabMixin, QWidget):
         file_path = self._file_path
         parse_severity = self._enable_severity_filter
 
-        def _read_text_worker() -> tuple[str, int, bool, int, list[_LogEntry], bool]:
+        def _read_text_worker() -> tuple[str, int, bool, int, list[_LogEntry], bool, bool]:
             try:
                 file_size = file_path.stat().st_size
                 truncated = file_size > LARGE_TEXT_FILE_LIMIT
@@ -332,11 +333,13 @@ class TextLogTab(DeferredLogTabMixin, QWidget):
                     text = file.read()
                 line_count = text.count('\n') + (1 if text and not text.endswith('\n') else 0)
                 entries = self._parse_entries(text) if parse_severity else []
+            except FileNotFoundError:
+                return '', 0, False, 0, [], False, True
             except PermissionError:
-                return '', 0, False, 0, [], True
+                return '', 0, False, 0, [], True, False
             except OSError:
-                return '', 0, False, 0, [], False
-            return text, file_size, truncated, line_count, entries, False
+                return '', 0, False, 0, [], False, False
+            return text, file_size, truncated, line_count, entries, False, False
 
         worker = AsyncCallableWorker(_read_text_worker, name=f'TextLogLoad-{file_path.stem}')
 
@@ -344,11 +347,17 @@ class TextLogTab(DeferredLogTabMixin, QWidget):
             if not isValid(self) or generation != self._load_generation:
                 return
             self._load_worker = None
-            text, file_size, truncated, line_count, entries, is_locked = cast(
-                'tuple[str, int, bool, int, list[_LogEntry], bool]',
+            text, file_size, truncated, line_count, entries, is_locked, is_missing = cast(
+                'tuple[str, int, bool, int, list[_LogEntry], bool, bool]',
                 raw_outcome,
             )
-            if is_locked:
+            if is_missing:
+                self._file_missing = True
+                self._file_locked = False
+                self._truncated_file_size = None
+                self._clear_viewer_state(tr('[{filename} not found]', filename=self._file_path.name))
+                self._line_count_label.setText(tr_plural('{count:,} line', '{count:,} lines', 0))
+            elif is_locked:
                 self._file_missing = False
                 self._file_locked = True
                 self._truncated_file_size = None
@@ -363,6 +372,7 @@ class TextLogTab(DeferredLogTabMixin, QWidget):
                 self._prefix = self._build_truncated_prefix(file_size) if truncated else ''
                 self._total_line_count = line_count
                 self._entries = entries
+                self._has_loaded_content = True
                 self._viewer.setPlaceholderText('')
                 self._apply_filter(preserve_scroll=True)
             self._metadata_label.setText(file_metadata_text(self._file_path))
@@ -396,8 +406,10 @@ class TextLogTab(DeferredLogTabMixin, QWidget):
         self._save_button.setEnabled(has_display_text)
 
         if scrollbar and preserve_scroll:
-            if not self._initial_shown or (old_max > 0 and old_scroll >= old_max - 5):
+            if not self._initial_scroll_done or not old_max or old_scroll >= old_max - 5:
                 scrollbar.setValue(scrollbar.maximum())
+                if self._has_loaded_content and self.isVisible():
+                    self._initial_scroll_done = True
             else:
                 scrollbar.setValue(min(old_scroll, scrollbar.maximum()))
 

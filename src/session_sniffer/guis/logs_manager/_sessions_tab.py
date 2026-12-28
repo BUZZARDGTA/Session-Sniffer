@@ -238,7 +238,8 @@ class SessionsLogTab(QWidget):
         self._open_file_button.setText(f" {tr('Open File')}")
         self._open_file_button.setToolTip(tr('Open the selected log file in the default text editor'))
 
-        self.update_dir_metadata()
+        if self._load_requested:
+            self.update_dir_metadata()
         if self._global_search_active:
             if self._loading_label.isVisible():
                 self._loading_label.setText(self._build_loading_text())

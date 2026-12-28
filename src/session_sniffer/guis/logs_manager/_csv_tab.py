@@ -554,8 +554,15 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         apply_table_sort_state(self._table, table_state)
         self._adjust_stretch_column_width()
 
+    @property
+    def is_initial_loaded(self) -> bool:
+        """Return whether the initial CSV parse and sort/width setup has completed."""
+        return self._initial_loaded
+
     def populate_table_layout_state(self, table_state: TableLayoutState) -> None:
         """Store this tab's column widths, order, hidden columns, and sort state into *table_state*."""
+        if not self._initial_loaded:
+            return
         table_state.column_widths = self._column_layout.get_persisted_widths()
         table_state.column_order = self._column_layout.get_persisted_order()
         capture_table_hidden_columns(table_state, self._table)
@@ -920,7 +927,7 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
             self.purge_state_changed.emit()
 
     def _purge_file(self) -> None:
-        if not self._model.rowCount():
+        if not self._model.rowCount() and not file_has_csv_rows(self._file_path):
             self._purge_button.setEnabled(False)
             return
         message = purge_log_file(self, self._file_path, item_label='entries')
