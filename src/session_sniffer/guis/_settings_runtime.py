@@ -43,6 +43,7 @@ lazy from session_sniffer.webserver import (
     format_webserver_error,
     format_webserver_firewall_failure,
     format_webserver_firewall_warning,
+    get_webserver_status,
     has_managed_webserver_firewall_rule,
     is_loopback_ipv4,
     remove_webserver_firewall_rule,
@@ -235,7 +236,7 @@ def apply_runtime_settings_changes(
 
     if dialog_parent is not None:
         if webserver_will_rebind and Settings.webserver_enabled:
-            webserver_status = WebServer.get_status()
+            webserver_status = get_webserver_status()
             if not webserver_status.running and webserver_status.error_code is not None:
                 QMessageBox.warning(dialog_parent, TITLE, format_webserver_error(webserver_status))
             elif webserver_status.running and not is_loopback_ipv4(Settings.webserver_host):

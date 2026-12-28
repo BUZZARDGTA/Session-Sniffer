@@ -25,7 +25,15 @@ from .firewall import (
     has_managed_webserver_firewall_rule,
     remove_webserver_firewall_rule,
 )
-lazy from .server import WebServer, WebServerConfig, WebServerStatus, format_webserver_error
+from .status import STOPPED_WEBSERVER_STATUS, WebServerStatus, format_webserver_error
+lazy from .server import WebServer, WebServerConfig
+
+
+def get_webserver_status() -> WebServerStatus:
+    """Return the embedded web server status without loading `aiohttp` when the server has never been imported."""
+    if 'session_sniffer.webserver.server' not in sys.modules:
+        return STOPPED_WEBSERVER_STATUS
+    return WebServer.get_status()
 
 
 def _sync_admin_webserver_firewall_rule() -> None:
@@ -70,6 +78,7 @@ __all__ = [
     'format_webserver_firewall_failure',
     'format_webserver_firewall_warning',
     'format_webserver_url',
+    'get_webserver_status',
     'has_managed_webserver_firewall_rule',
     'is_loopback_ipv4',
     'remove_webserver_firewall_rule',
