@@ -254,16 +254,15 @@ class EntriesSortProxy(QSortFilterProxyModel):
             rows.append((u_text.casefold(), ip_val, row_idx, db_key))
         self._row_group_id, self._row_group_sort_prefix = compute_row_group_ids_and_prefixes(rows, descending=self._last_group_descending)
 
-    def _rebuild_proxy_group_shades(self, *_args: object) -> None:
+    def _rebuild_proxy_group_shades(self, *_args: object, force: bool = False) -> None:
         """Recompute the alternating background shade boolean for every visible proxy row."""
+        if not force and not self.dynamicSortFilter():
+            return
         model = self.sourceModel()
         if not self._group_sort_enabled or not isinstance(model, QStandardItemModel) or (proxy_rows := self.rowCount()) <= 0:
             self._proxy_row_alt_shade = []
             return
-        row_gids = self.get_source_row_group_ids()
-        shades: list[bool] = []
-        curr_shade = False
-        prev_gid: str | None = None
+        row_gids, shades, curr_shade, prev_gid = self.get_source_row_group_ids(), list[bool](), False, cast('str | None', None)
         total_source = len(row_gids)
         for p_row in range(proxy_rows):
             s_row = self.mapToSource(self.index(p_row, 0)).row()
@@ -391,7 +390,7 @@ class EntriesSortProxy(QSortFilterProxyModel):
         self._sync_group_sort_order(self.sortOrder())
         self._ensure_column_sort_keys(self.sortColumn())
         self.invalidate()
-        self._rebuild_proxy_group_shades()
+        self._rebuild_proxy_group_shades(force=True)
 
 
 def _make_readonly_item(text: str, user_data: object = None, *, tooltip: str = '') -> QStandardItem:
@@ -488,7 +487,8 @@ def append_entry_rows(model: QStandardItemModel, rows: list[list[QStandardItem]]
         for row_index, row_items in enumerate(rows, start=first_row):
             for column, item in enumerate(row_items):
                 model.setItem(row_index, column, item)
-            pump_active_loading_overlays()
+            if not row_index & 0xFF:
+                pump_active_loading_overlays()
 
 
 def is_row_persisted(model: QStandardItemModel, row: int) -> bool:

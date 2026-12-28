@@ -714,8 +714,9 @@ class UserIPDatabasesManager(
         self._capture_settings_snapshot()
         self._settings_container.setVisible(True)
 
+        looky_icon = get_themed_icon('eye.svg')
         built_rows: list[list[QStandardItem]] = [
-            build_entry_row_items(entry, index=entry_count, looky_icon=get_themed_icon('eye.svg'))
+            build_entry_row_items(entry, index=entry_count, looky_icon=looky_icon)
             for entry_count, entry in enumerate(db_model.entries, start=1)
         ]
         dynamic_sort_filter = self._proxy.dynamicSortFilter()
