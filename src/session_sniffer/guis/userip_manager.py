@@ -611,7 +611,7 @@ class UserIPDatabasesManager(
         retranslate_entry_rows(self._model)
         self._on_entries_selection_changed()
         self._refresh_tree_selection_labels()
-        self._refresh_stats()
+        self._retranslate_stats()
 
         selected_paths = self._selected_tree_paths()
         if len(selected_paths) > 1 and not self._global_search_active:
@@ -944,11 +944,18 @@ class UserIPDatabasesManager(
         return not self._dirty
 
     @override
+    def done(self, result: int) -> None:
+        """Cancel any in-flight stats refresh when the dialog is dismissed (e.g. via Escape)."""
+        self._cancel_stats_worker()
+        super().done(result)
+
+    @override
     def closeEvent(self, event: QCloseEvent) -> None:
         """Prompt to save unsaved changes and persist window layout on close."""
         if not prompt_unsaved_changes_close(self, self._has_unsaved_changes_for_close, self._save_on_close, event):
             return
 
+        self._cancel_stats_worker()
         self._fs_watcher.stop()
         super().closeEvent(event)
         if event.isAccepted() and should_save_window_layout(self):

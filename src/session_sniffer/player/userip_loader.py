@@ -516,9 +516,7 @@ def get_cached_userip_usernames() -> list[str]:
     with _update_userip_databases_lock:
         if _parsed_userip_databases:
             return [cleaned for _, entries in _parsed_userip_databases.values() for entry in entries if (cleaned := entry.username.strip())]
-        return [
-            cleaned for db_entry in UserIPDatabases.userip_databases for entry in (*db_entry.single_entries, *db_entry.range_entries) if (cleaned := entry.username.strip())
-        ]
+        return [cleaned for db in UserIPDatabases.userip_databases for entry in (*db.single_entries, *db.range_entries) if (cleaned := entry.username.strip())]
 
 
 def get_cached_userip_databases() -> list[tuple[Path, list[UserIPEntryModel]]]:
@@ -528,20 +526,25 @@ def get_cached_userip_databases() -> list[tuple[Path, list[UserIPEntryModel]]]:
         return [(path, list(entries)) for path, (_, entries) in sorted(_parsed_userip_databases.items())]
 
 
-def get_cached_userip_database_model(db_path: Path) -> UserIPDatabaseFile | None:
-    """Return a cached `UserIPDatabaseFile` copy for *db_path* when its on-disk signature is unchanged."""
+def _get_cached_userip_pair_nonblocking(db_path: Path) -> tuple[UserIPSettingsModel, list[UserIPEntryModel]] | None:
     key = _normalize_db_key(db_path)
-    with _update_userip_databases_lock:
-        cached = _parsed_userip_databases.get(key)
-        settings_model = _parsed_userip_settings_models.get(key)
-        if (
-            cached is not None
-            and settings_model is not None
-            and (sig := get_file_signature(key)) is not None
-            and _last_userip_db_mod_times.get(key) == sig
-        ):
-            return UserIPDatabaseFile(settings=settings_model.model_copy(), entries=list(cached[1]))
+    with _try_userip_databases_lock(blocking=False) as acquired:
+        if not acquired:
+            return None
+        cached, settings_model = _parsed_userip_databases.get(key), _parsed_userip_settings_models.get(key)
+        if cached is not None and settings_model is not None and (sig := get_file_signature(key)) is not None and _last_userip_db_mod_times.get(key) == sig:
+            return settings_model.model_copy(), cached[1]
     return None
+
+
+def get_cached_userip_database_model(db_path: Path) -> UserIPDatabaseFile | None:
+    """Return a cached `UserIPDatabaseFile` copy for *db_path* without stalling behind a background rebuild."""
+    return UserIPDatabaseFile(settings=pair[0], entries=list(pair[1])) if (pair := _get_cached_userip_pair_nonblocking(db_path)) is not None else None
+
+
+def get_cached_userip_database_settings(db_path: Path) -> UserIPSettingsModel | None:
+    """Return a cached `UserIPSettingsModel` copy for *db_path* without blocking or copying entries."""
+    return pair[0] if (pair := _get_cached_userip_pair_nonblocking(db_path)) is not None else None
 
 
 def _load_raw_userip_db(db_path: Path, *, action_label: str) -> tuple[UserIPSettingsModel, list[UserIPEntryModel]] | None:

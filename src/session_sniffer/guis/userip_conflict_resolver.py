@@ -833,9 +833,8 @@ def count_userip_resolver_issues() -> tuple[int, int]:
     return len(conflict_groups), len(split_groups)
 
 
-def update_resolve_conflicts_button(button: QPushButton) -> None:
-    """Refresh the label and tooltip of a 'Resolve Conflicts…' button with active conflict and split-group counts."""
-    conflicts_n, split_n = count_userip_resolver_issues()
+def apply_resolve_conflicts_button_state(button: QPushButton, conflicts_n: int, split_n: int) -> None:
+    """Apply precomputed conflict and split-group counts to a 'Resolve Conflicts…' button on the GUI thread."""
     total = conflicts_n + split_n
     button.setText(f" {tr('Resolve Conflicts ({count})\u2026', count=total)}" if total else f" {tr('Resolve Conflicts\u2026')}")
     if total:
@@ -846,6 +845,12 @@ def update_resolve_conflicts_button(button: QPushButton) -> None:
         )
     else:
         button.setToolTip(tr('Open the UserIP Conflict Resolver to review IP/range conflicts or account groups split across databases'))
+
+
+def update_resolve_conflicts_button(button: QPushButton) -> None:
+    """Refresh the label and tooltip of a 'Resolve Conflicts…' button with active conflict and split-group counts."""
+    conflicts_n, split_n = count_userip_resolver_issues()
+    apply_resolve_conflicts_button_state(button, conflicts_n, split_n)
 
 
 def close_userip_conflict_resolver() -> None:

@@ -64,7 +64,13 @@ from session_sniffer.guis.looky_text import configure_looky_action
 from session_sniffer.guis.stylesheets import SVG_ICON_CONTEXT_MENU_STYLESHEET
 from session_sniffer.guis.tables_player_actions.looky_system._looky_refresh_userip import looky_refresh_userip_entries
 from session_sniffer.guis.theming import ICONS_DIR_PATH, themed_qcolor, themed_text_qcolor
-from session_sniffer.guis.userip_manager_helpers import NEW_DATABASE_SETTINGS, load_userip_database_model, refresh_userip_and_wake_renderer, save_userip_database_model
+from session_sniffer.guis.userip_manager_helpers import (
+    NEW_DATABASE_SETTINGS,
+    load_userip_database_model,
+    refresh_userip_and_wake_renderer,
+    save_userip_database_model,
+)
+from session_sniffer.guis.userip_manager_settings_mixin import load_userip_database_settings
 from session_sniffer.guis.utils import open_file_location, scale_by_ui
 from session_sniffer.i18n import tr, tr_plural
 from session_sniffer.models.userip_settings_model import UserIPDatabaseFile
@@ -641,7 +647,7 @@ class TreeOperationsMixin(QDialog):
         cached = self._db_visual_cache.get(file_path)
         if cached is not None and cached[0] == mtime_ns:
             return cached[1], cached[2]
-        settings = load_userip_database_model(file_path).settings
+        settings = load_userip_database_settings(file_path)
         color = QColor(settings.COLOR)
         self._db_visual_cache[file_path] = (mtime_ns, settings.ENABLED, color)
         return settings.ENABLED, color

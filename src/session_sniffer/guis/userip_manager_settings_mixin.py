@@ -1,10 +1,11 @@
 """Database settings panel, stats, and column-sizing mixin for the UserIP Databases Manager dialog."""
 
 import html
+import json
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast, override
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -18,7 +19,9 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
+from session_sniffer.constants.local import USERIP_DATABASES_DIR_PATH
 from session_sniffer.constants.standalone import MAX_SUSPEND_DURATION_SECONDS
 from session_sniffer.guis._combo_rule_editor import (
     populate_suspend_mode_combo,
@@ -30,6 +33,7 @@ from session_sniffer.guis._combo_rule_editor import (
     set_duration_widgets_helper,
     set_voice_combo_helper,
 )
+from session_sniffer.guis._crashing_qthread import CrashingQThread
 from session_sniffer.guis.color_picker_dialog import ColorPickerButton
 from session_sniffer.guis.live_language import set_i18n_colon_label
 from session_sniffer.guis.logs_manager._helpers import human_readable_timestamp
@@ -44,24 +48,25 @@ from session_sniffer.guis.table_column_resizing import (
     adjust_last_visible_column_to_viewport,
 )
 from session_sniffer.guis.theming import get_themed_icon, themed_qss
-from session_sniffer.guis.userip_conflict_resolver import update_resolve_conflicts_button
+from session_sniffer.guis.userip_conflict_resolver import apply_resolve_conflicts_button_state, count_userip_resolver_issues
 from session_sniffer.guis.userip_manager_helpers import (
     DATABASE_COLUMN,
     ENTRY_TABLE_HEADERS,
+    NEW_DATABASE_SETTINGS,
     human_readable_size,
-    iter_userip_databases,
 )
 from session_sniffer.guis.utils import scale_by_ui
 from session_sniffer.guis.window_layout import clear_table_layout
 from session_sniffer.i18n import tr
-from session_sniffer.models.userip_settings_model import UserIPSettingsModel
+from session_sniffer.models.userip_settings_model import DEFAULT_USERIP_FILES_SETTINGS, UserIPSettingsModel
+from session_sniffer.player.userip_loader import get_cached_userip_database_settings, get_cached_userip_databases
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings import Settings
 from session_sniffer.text_utils import DEFAULT_MANUAL_SUSPEND_DURATION_SECONDS
 
 if TYPE_CHECKING:
     from pathlib import Path
-    from typing import ClassVar
+    from typing import Any, ClassVar
 
     from PySide6.QtGui import QStandardItemModel
     from PySide6.QtWidgets import QTreeView
@@ -82,6 +87,52 @@ _DEFAULT_ENTRY_COLUMN_WIDTHS: dict[str, int] = {
     'First Seen': 145,
     'Last Seen': 145,
 }
+
+
+def load_userip_database_settings(path: Path) -> UserIPSettingsModel:
+    """Return only the validated `UserIPSettingsModel` for *path* without parsing its entries list."""
+    default_settings = DEFAULT_USERIP_FILES_SETTINGS.get(path.name) if path.parent == USERIP_DATABASES_DIR_PATH else None
+    fallback_settings = (default_settings or NEW_DATABASE_SETTINGS).model_copy()
+    if not path.is_file():
+        return fallback_settings
+    if (cached_settings := get_cached_userip_database_settings(path)) is not None:
+        return cached_settings
+    try:
+        raw_data: object = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError):
+        return fallback_settings
+    if not isinstance(raw_data, dict):
+        return fallback_settings
+    raw_settings_obj: object = cast('dict[str, Any]', raw_data).get('settings')
+    return UserIPSettingsModel.validate_settings(cast('dict[str, Any]', raw_settings_obj))[0] if isinstance(raw_settings_obj, dict) else fallback_settings
+
+
+class _UserIPStatsWorker(CrashingQThread):
+    """Background worker that scans UserIP databases and resolver issue counts off the GUI thread."""
+
+    stats_ready: Signal = Signal(object)
+
+    def __init__(self) -> None:
+        super().__init__(name='UserIPStatsRefresh')
+
+    @override
+    def _run(self) -> None:
+        USERIP_DATABASES_DIR_PATH.mkdir(parents=True, exist_ok=True)
+        total_files, total_entries = 0, 0
+        unique_ips, unique_usernames = set[str](), set[str]()
+        for _json_path, entries in get_cached_userip_databases():
+            if self.isInterruptionRequested():
+                return
+            total_files += 1
+            for entry in entries:
+                total_entries += 1
+                unique_ips.add(entry.ip)
+                unique_usernames.add(entry.username.casefold())
+        if self.isInterruptionRequested():
+            return
+        conflicts_n, split_n = count_userip_resolver_issues()
+        if not self.isInterruptionRequested():
+            self.stats_ready.emit((total_files, total_entries, len(unique_usernames), len(unique_ips), conflicts_n, split_n))
 
 
 class SettingsPanelMixin(QDialog):
@@ -109,6 +160,9 @@ class SettingsPanelMixin(QDialog):
     _entries_table: QTreeView
     _global_search_active: bool
     _column_layout: TableColumnLayoutController
+    _stats_refresh_generation: int = 0
+    _stats_worker: _UserIPStatsWorker | None = None
+    _cached_stats: tuple[int, int, int, int, int, int] | None = None
 
     if TYPE_CHECKING:
         _cached_column_widths: ClassVar[dict[str, int] | None]
@@ -399,26 +453,63 @@ class SettingsPanelMixin(QDialog):
             ),
         )
 
-    def _refresh_stats(self) -> None:
-        """Scan all UserIP databases and update the stats summary label."""
-        total_files, total_entries = 0, 0
-        unique_ips, unique_usernames = set[str](), set[str]()
+    def _render_stats_labels(self, stats: tuple[int, int, int, int, int, int] | None) -> None:
+        """Render the database statistics summary and Resolve Conflicts button from *stats* (or placeholders)."""
+        if stats is None:
+            placeholder = '\u2014'
+            parts = (
+                f'<span style="color:#8a9bad;">{html.escape(tr("Databases:"))}</span> <b style="color:#e0e0e0;">{placeholder}</b>',
+                f'<span style="color:#8a9bad;">{html.escape(tr("Entries:"))}</span> <b style="color:#e0e0e0;">{placeholder}</b>',
+                f'<span style="color:#8a9bad;">{html.escape(tr("Unique Users:"))}</span> <b style="color:#e0e0e0;">{placeholder}</b>',
+                f'<span style="color:#8a9bad;">{html.escape(tr("Unique IPs:"))}</span> <b style="color:#e0e0e0;">{placeholder}</b>',
+            )
+            self._stats_label.setText(themed_qss('<br>'.join(parts)))
+            apply_resolve_conflicts_button_state(self._resolve_conflicts_button, 0, 0)
+            return
 
-        for _json_path, entries in iter_userip_databases():
-            total_files += 1
-            for entry in entries:
-                total_entries += 1
-                unique_ips.add(entry.ip)
-                unique_usernames.add(entry.username.casefold())
-
+        total_files, total_entries, unique_users_count, unique_ips_count, conflicts_n, split_n = stats
         parts = (
             f'<span style="color:#8a9bad;">{html.escape(tr("Databases:"))}</span> <b style="color:#e0e0e0;">{total_files}</b>',
             f'<span style="color:#8a9bad;">{html.escape(tr("Entries:"))}</span> <b style="color:#e0e0e0;">{total_entries}</b>',
-            f'<span style="color:#8a9bad;">{html.escape(tr("Unique Users:"))}</span> <b style="color:#e0e0e0;">{len(unique_usernames)}</b>',
-            f'<span style="color:#8a9bad;">{html.escape(tr("Unique IPs:"))}</span> <b style="color:#e0e0e0;">{len(unique_ips)}</b>',
+            f'<span style="color:#8a9bad;">{html.escape(tr("Unique Users:"))}</span> <b style="color:#e0e0e0;">{unique_users_count}</b>',
+            f'<span style="color:#8a9bad;">{html.escape(tr("Unique IPs:"))}</span> <b style="color:#e0e0e0;">{unique_ips_count}</b>',
         )
         self._stats_label.setText(themed_qss('<br>'.join(parts)))
-        update_resolve_conflicts_button(self._resolve_conflicts_button)
+        apply_resolve_conflicts_button_state(self._resolve_conflicts_button, conflicts_n, split_n)
+
+    def _retranslate_stats(self) -> None:
+        """Re-render cached statistics labels in the active language without re-scanning databases."""
+        self._render_stats_labels(self._cached_stats)
+
+    def _cancel_stats_worker(self) -> None:
+        """Cancel any in-flight background statistics worker without blocking dialog close."""
+        self._stats_refresh_generation += 1
+        if self._stats_worker is not None and self._stats_worker.isRunning():
+            self._stats_worker.cancel(0)
+        self._stats_worker = None
+
+    def _refresh_stats(self) -> None:
+        """Asynchronously scan all UserIP databases off the GUI thread and update the stats summary label."""
+        if self._cached_stats is None:
+            self._render_stats_labels(None)
+        self._stats_refresh_generation += 1
+        generation = self._stats_refresh_generation
+        if self._stats_worker is not None and self._stats_worker.isRunning():
+            self._stats_worker.requestInterruption()
+
+        worker = _UserIPStatsWorker()
+
+        def _on_stats_ready(raw_stats: object) -> None:
+            if not isValid(self) or generation != self._stats_refresh_generation:
+                return
+            self._stats_worker = None
+            stats = cast('tuple[int, int, int, int, int, int]', raw_stats)
+            self._cached_stats = stats
+            self._render_stats_labels(stats)
+
+        worker.stats_ready.connect(_on_stats_ready)
+        self._stats_worker = worker
+        worker.start()
 
     @staticmethod
     def _default_entry_column_widths() -> dict[str, int]:
