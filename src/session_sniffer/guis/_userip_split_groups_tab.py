@@ -552,13 +552,38 @@ def _rewrite_split_side_ip(side: _SplitSide, new_entry: str) -> bool:
     return replaced
 
 
+class SplitGroupsSnapshot(NamedTuple):
+    """Precomputed split-account-group snapshot built off the GUI thread."""
+
+    groups: list[UserIPAccountGroup]
+    disabled_dbs: frozenset[Path]
+    sides_per_group: list[list[_SplitSide]]
+    details_by_side: dict[_SplitSide, SideDetails]
+
+
+def build_split_groups_snapshot(*, include_disabled: bool) -> SplitGroupsSnapshot:
+    """Compute split account groups and per-side details off the GUI thread."""
+    groups, disabled_dbs = collect_split_account_groups(include_disabled=include_disabled)
+    entries_by_db: dict[Path, list[UserIPEntryModel]] = {}
+    sides_per_group: list[list[_SplitSide]] = []
+    details_by_side: dict[_SplitSide, SideDetails] = {}
+    for group in groups:
+        group_sides = _build_group_sides(group)
+        for side in group_sides:
+            if (entries := entries_by_db.get(side.db_path)) is None:
+                entries = entries_by_db[side.db_path] = load_userip_database_model(side.db_path).entries
+            details_by_side[side] = _aggregate_split_side(entries, side)
+        sides_per_group.append(group_sides)
+    return SplitGroupsSnapshot(groups, disabled_dbs, sides_per_group, details_by_side)
+
+
 class SplitGroupsResolverTab(QWidget):
     """Tab widget listing account groups split across multiple UserIP databases and offering consolidation or ungrouping."""
 
-    def __init__(self, parent: QWidget, *, on_count_changed: Callable[[int], None], on_close: Callable[[], object]) -> None:
+    def __init__(self, parent: QWidget, *, on_count_changed: Callable[[int], None], on_request_refresh: Callable[[], None], on_close: Callable[[], object]) -> None:
         """Build the Split Groups resolver tab."""
         super().__init__(parent)
-        self._on_count_changed = on_count_changed
+        self._on_count_changed, self._on_request_refresh = on_count_changed, on_request_refresh
         self._groups: list[UserIPAccountGroup] = []
         self._disabled_dbs: frozenset[Path] = frozenset()
         self._side_rows: list[tuple[UserIPAccountGroup, _SplitSide]] = []
@@ -568,7 +593,7 @@ class SplitGroupsResolverTab(QWidget):
         layout = QVBoxLayout(self)
 
         top_bar = QHBoxLayout()
-        self._summary_label = QLabel()
+        self._summary_label = QLabel(tr('Loading...'))
         self._summary_label.setWordWrap(True)
         top_bar.addWidget(self._summary_label, stretch=1)
 
@@ -607,6 +632,7 @@ class SplitGroupsResolverTab(QWidget):
         )
 
         layout.addLayout(buttons_layout)
+        self._update_buttons()
 
     def save_column_layout(self, gui_state: GUIState) -> None:
         """Persist the split-groups tree's column widths and order into *gui_state*."""
@@ -649,69 +675,54 @@ class SplitGroupsResolverTab(QWidget):
     def _selected_sides(self) -> list[tuple[UserIPAccountGroup, _SplitSide]]:
         return selected_resolver_side_rows(self._tree, self._side_rows)
 
+    @property
+    def include_disabled(self) -> bool:
+        """Return whether disabled UserIP databases are included in the split-group scan."""
+        return self._include_disabled_checkbox.isChecked()
+
     def refresh(self, *_args: object) -> None:
-        """Rebuild the split account groups tree from the current UserIP databases."""
+        """Request an asynchronous refresh of the resolver dialog."""
+        self._on_request_refresh()
+
+    def apply_snapshot(self, snapshot: SplitGroupsSnapshot) -> None:
+        """Apply a precomputed `SplitGroupsSnapshot` to the tree on the GUI thread."""
         prev = self._selected_side()
         prev_key = (prev[1].db_path, prev[1].entry) if prev is not None else None
         focus_cf = self._pending_focus_username_cf
         self._pending_focus_username_cf = None
-
-        self._groups, self._disabled_dbs = collect_split_account_groups(include_disabled=self._include_disabled_checkbox.isChecked())
-        entries_by_db: dict[Path, list[UserIPEntryModel]] = {}
-        self._side_rows = []
-        self._details_by_side = {}
-        sides_per_group: list[list[_SplitSide]] = []
-
-        for group in self._groups:
-            group_sides = _build_group_sides(group)
-            for side in group_sides:
-                if side.db_path not in entries_by_db:
-                    entries_by_db[side.db_path] = load_userip_database_model(side.db_path).entries
-                self._side_rows.append((group, side))
-                self._details_by_side[side] = _aggregate_split_side(entries_by_db[side.db_path], side)
-            sides_per_group.append(group_sides)
+        self._groups, self._disabled_dbs, self._details_by_side = snapshot.groups, snapshot.disabled_dbs, snapshot.details_by_side
+        self._side_rows = [(group, side) for group, group_sides in zip(snapshot.groups, snapshot.sides_per_group, strict=True) for side in group_sides]
 
         item_to_select: QTreeWidgetItem | None = None
         row_cursor = 0
         scroll_value = self._tree.verticalScrollBar().value() if focus_cf is None else None
+        looky_icon = get_themed_icon('eye.svg')
         with QSignalBlocker(self._tree):
             self._tree.clear()
-            for idx, (group, group_sides) in enumerate(zip(self._groups, sides_per_group, strict=True), start=1):
+            for idx, (group, group_sides) in enumerate(zip(self._groups, snapshot.sides_per_group, strict=True), start=1):
                 db_names = f" {tr('vs')} ".join(self._format_db_label(p) for p in group.databases)
-                n_entries = len(group.entry_keys)
-                entries_part = tr_plural('{count} entry', '{count} entries', n_entries)
-                group_item = add_resolver_group_header(
-                    self._tree,
-                    tr(
-                        'Group {index}: {usernames}  \u2014  {databases} ({entries})',
-                        index=idx,
-                        usernames=', '.join(group.usernames),
-                        databases=db_names,
-                        entries=entries_part,
-                    ),
+                entries_part = tr_plural('{count} entry', '{count} entries', len(group.entry_keys))
+                header_text = tr(
+                    'Group {index}: {usernames}  \u2014  {databases} ({entries})',
+                    index=idx, usernames=', '.join(group.usernames), databases=db_names, entries=entries_part,
                 )
-
+                group_item = add_resolver_group_header(self._tree, header_text)
                 for side in group_sides:
-                    details = self._details_by_side.get(side) or SideDetails()
                     side_item = QTreeWidgetItem()
-                    populate_resolver_side_item(side_item, self._format_db_label(side.db_path), side.entry, details, get_themed_icon('eye.svg'))
+                    populate_resolver_side_item(side_item, self._format_db_label(side.db_path), side.entry, self._details_by_side.get(side) or SideDetails(), looky_icon)
                     side_item.setFlags(side_item.flags() | Qt.ItemFlag.ItemIsEditable)
                     side_item.setData(0, SIDE_ROLE, row_cursor)
                     row_cursor += 1
                     group_item.addChild(side_item)
-                    if item_to_select is None and (
-                        (focus_cf is not None and focus_cf in group.usernames_cf)
-                        or (focus_cf is None and (side.db_path, side.entry) == prev_key)
-                    ):
+                    if item_to_select is None and ((focus_cf is not None and focus_cf in group.usernames_cf) or (focus_cf is None and (side.db_path, side.entry) == prev_key)):
                         item_to_select = side_item
 
         finish_resolver_tree_refresh(self._tree, item_to_select, scroll_value=scroll_value)
 
         count = len(self._groups)
         if count:
-            total_entries = sum(len(g.entry_keys) for g in self._groups)
             groups_part = tr_plural('{count} split account group', '{count} split account groups', count)
-            entries_part = tr_plural('{count} entry', '{count} entries', total_entries)
+            entries_part = tr_plural('{count} entry', '{count} entries', sum(len(g.entry_keys) for g in self._groups))
             self._summary_label.setText(
                 tr(
                     '{groups} ({entries}) found. '

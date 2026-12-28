@@ -276,7 +276,7 @@ def _add_resolve_split_group_if_needed(userip_menu: QMenu, usernames: Sequence[s
     candidates = [(u.strip(), u.strip().casefold()) for u in usernames if u.strip()]
     if not candidates:
         return False
-    split_groups, _ = collect_split_account_groups(include_disabled=False)
+    split_groups, _ = collect_split_account_groups(include_disabled=False, allow_refresh=False)
     matched_user = next((raw for raw, cf in candidates if any(cf in g.usernames_cf for g in split_groups)), None)
     if matched_user is None:
         return False
@@ -302,13 +302,13 @@ class _UserIPGroupMoveSummary:
     has_extra_entries: bool
 
 
-def _collect_group_move_summary(players: Sequence[Player], selected_ips: Sequence[str]) -> _UserIPGroupMoveSummary:
+def _collect_group_move_summary(players: Sequence[Player], selected_ips: Sequence[str], *, allow_refresh: bool = False) -> _UserIPGroupMoveSummary:
     """Collect all enabled-database `(db_path, username_cf, ip)` entry keys for *players*' account groups."""
     enabled_set = set(UserIPDatabases.get_userip_database_filepaths())
     ip_list = list(selected_ips)
     direct_keys = {
         (db_path, entry.username.strip().casefold(), entry.ip.strip())
-        for db_path, entries in get_cached_userip_databases()
+        for db_path, entries in get_cached_userip_databases(allow_refresh=allow_refresh)
         if db_path in enabled_set
         for entry in entries
         if entry.username.strip() and entry.ip.strip() and any(entry_ip_covers_ip(entry.ip.strip(), sel_ip) for sel_ip in ip_list)
@@ -320,7 +320,7 @@ def _collect_group_move_summary(players: Sequence[Player], selected_ips: Sequenc
         if not seeds:
             continue
         seed_cfs = {u.casefold() for u in seeds}
-        for group in collect_userip_account_groups(include_disabled=False, excluded_cfs=excluded_cfs, extra_seed_usernames=seeds):
+        for group in collect_userip_account_groups(include_disabled=False, excluded_cfs=excluded_cfs, extra_seed_usernames=seeds, allow_refresh=allow_refresh):
             if group.usernames_cf & seed_cfs:
                 matched_keys.update(group.entry_keys)
 
@@ -396,7 +396,7 @@ def _add_move_group_menu(
             parent,
             selected_ips,
             db_path,
-            group_keys_fn=lambda: _collect_group_move_summary(players, selected_ips).entry_keys,
+            group_keys_fn=lambda: _collect_group_move_summary(players, selected_ips, allow_refresh=True).entry_keys,
         ),
         disabled_path=disabled_db,
     )

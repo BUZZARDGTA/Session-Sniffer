@@ -300,13 +300,13 @@ def get_player_userip_group_seeds(player: Player, *, persisted_usernames: Sequen
     return dedup_usernames_preserve_order(anchors, extra_persisted), frozenset(player.detached_userip_usernames_cf) if non_detached else frozenset()
 
 
-def collect_grouped_usernames_for_player(player: Player, *, persisted_usernames: Sequence[str] | None = None) -> list[str]:
+def collect_grouped_usernames_for_player(player: Player, *, persisted_usernames: Sequence[str] | None = None, allow_refresh: bool = False) -> list[str]:
     """Return all usernames currently grouped with *player* across UserIP databases and persisted links."""
     seeds, excluded_cfs = get_player_userip_group_seeds(player, persisted_usernames=persisted_usernames)
     if not seeds:
         return []
     seed_cfs = {u.casefold() for u in seeds}
-    groups = collect_userip_account_groups(include_disabled=False, excluded_cfs=excluded_cfs, extra_seed_usernames=seeds)
+    groups = collect_userip_account_groups(include_disabled=False, excluded_cfs=excluded_cfs, extra_seed_usernames=seeds, allow_refresh=allow_refresh)
     matched_names = [u for group in groups if group.usernames_cf & seed_cfs for u in group.usernames]
     candidates = [u for u in dedup_usernames_preserve_order(seeds, matched_names) if u.casefold() not in excluded_cfs]
     if len(candidates) <= 1:
@@ -400,7 +400,7 @@ def userip_group_selected(parent: QWidget, players: Sequence[Player]) -> None:
 
 def userip_ungroup(parent: QWidget, player: Player) -> None:
     """Open a selection dialog to ungroup false-positive or unlinked usernames from *player*'s account group."""
-    group_members = collect_grouped_usernames_for_player(player)
+    group_members = collect_grouped_usernames_for_player(player, allow_refresh=True)
     if chosen := prompt_and_ungroup(parent, group_members, selected_ips=[player.ip]):
         if len(chosen) < len(group_members):
             detached_cf = {u.casefold() for u in chosen}

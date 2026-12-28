@@ -511,16 +511,28 @@ def update_userip_databases(*, blocking: bool = True) -> tuple[float, bool]:
         return _update_userip_databases_locked()
 
 
+def _snapshot_cached_or_published_databases() -> dict[Path, tuple[bool, list[UserIPEntryModel]]]:
+    with _try_userip_databases_lock(blocking=False) as acquired:
+        if acquired and _parsed_userip_databases:
+            return {path: (settings.enabled, list(entries)) for path, (settings, entries) in _parsed_userip_databases.items()}
+    return {_normalize_db_key(db.db_path): (db.settings.enabled, [*db.single_entries, *db.range_entries]) for db in UserIPDatabases.userip_databases}
+
+
 def get_cached_userip_usernames() -> list[str]:
-    """Return all non-empty usernames currently cached across parsed UserIP databases."""
-    with _update_userip_databases_lock:
-        if _parsed_userip_databases:
+    """Return all non-empty usernames currently cached across parsed UserIP databases without blocking."""
+    with _try_userip_databases_lock(blocking=False) as acquired:
+        if acquired and _parsed_userip_databases:
             return [cleaned for _, entries in _parsed_userip_databases.values() for entry in entries if (cleaned := entry.username.strip())]
-        return [cleaned for db in UserIPDatabases.userip_databases for entry in (*db.single_entries, *db.range_entries) if (cleaned := entry.username.strip())]
+    return [cleaned for db in UserIPDatabases.userip_databases for entry in (*db.single_entries, *db.range_entries) if (cleaned := entry.username.strip())]
 
 
-def get_cached_userip_databases() -> list[tuple[Path, list[UserIPEntryModel]]]:
-    """Return sorted `(database_path, entries)` pairs from cached UserIP databases, refreshing any stale files."""
+def get_cached_userip_databases(*, allow_refresh: bool = True) -> list[tuple[Path, list[UserIPEntryModel]]]:
+    """Return sorted `(database_path, entries)` pairs from cached UserIP databases."""
+    if not allow_refresh:
+        with _try_userip_databases_lock(blocking=False) as acquired:
+            if acquired and _parsed_userip_databases:
+                return [(path, list(entries)) for path, (_, entries) in sorted(_parsed_userip_databases.items())]
+        return sorted(((db.db_path, [*db.single_entries, *db.range_entries]) for db in UserIPDatabases.userip_databases), key=lambda item: item[0])
     with _update_userip_databases_lock:
         update_userip_databases()
         return [(path, list(entries)) for path, (_, entries) in sorted(_parsed_userip_databases.items())]
@@ -902,60 +914,52 @@ def move_userip_entries_to_database(
 
 
 def _read_db_entry_pairs(
-    db_path: Path,
-    cached_by_key: Mapping[Path, tuple[bool, list[UserIPEntryModel]]],
+    db_path: Path, cached_by_key: Mapping[Path, tuple[bool, list[UserIPEntryModel]]], *, allow_disk_fallback: bool = True,
 ) -> tuple[bool, list[tuple[str, str]]]:
     """Return `(is_enabled, [(username, ip), ...])` for *db_path* from cache or disk."""
-    norm_key = _normalize_db_key(db_path)
-    if (cached := cached_by_key.get(norm_key)) is not None:
+    if (cached := cached_by_key.get(_normalize_db_key(db_path))) is not None:
         return cached[0], [(entry.username, entry.ip) for entry in cached[1]]
-    if (loaded := _load_raw_userip_db(db_path, action_label='group scan')) is not None:
+    if allow_disk_fallback and (loaded := _load_raw_userip_db(db_path, action_label='group scan')) is not None:
         return loaded[0].ENABLED, [(entry.username, entry.ip) for entry in loaded[1]]
     return True, []
 
 
 def _collect_database_entry_pairs(
-    *,
-    include_disabled: bool = False,
-    override_entries_by_db: Mapping[Path, Sequence[tuple[str, str]]] | None = None,
+    *, include_disabled: bool = False, override_entries_by_db: Mapping[Path, Sequence[tuple[str, str]]] | None = None, allow_refresh: bool = True,
 ) -> tuple[list[tuple[Path, Sequence[tuple[str, str]]]], frozenset[Path]]:
     """Collect `(databases_entries, disabled_db_paths)` across enabled (and optionally disabled) UserIP databases."""
-    with _update_userip_databases_lock:
-        update_userip_databases()
-        cached_by_key = {path: (settings.enabled, list(entries)) for path, (settings, entries) in _parsed_userip_databases.items()}
+    if allow_refresh:
+        with _update_userip_databases_lock:
+            update_userip_databases()
+            cached_by_key = {path: (settings.enabled, list(entries)) for path, (settings, entries) in _parsed_userip_databases.items()}
+    else:
+        cached_by_key = _snapshot_cached_or_published_databases()
 
     overrides_by_key = {_normalize_db_key(p): (p, pairs) for p, pairs in override_entries_by_db.items()} if override_entries_by_db is not None else {}
-    enabled_paths = [p for p in UserIPDatabases.get_userip_database_filepaths() if p.is_file()]
     seen_keys: set[Path] = set()
     disabled_paths: set[Path] = set()
     databases_entries: list[tuple[Path, Sequence[tuple[str, str]]]] = []
 
-    for db_path in enabled_paths:
+    for db_path in (p for p in UserIPDatabases.get_userip_database_filepaths() if p.is_file()):
         norm_key = _normalize_db_key(db_path)
         seen_keys.add(norm_key)
-        _, pairs = _read_db_entry_pairs(db_path, cached_by_key)
-        effective_pairs: Sequence[tuple[str, str]] = overrides_by_key[norm_key][1] if norm_key in overrides_by_key else pairs
-        databases_entries.append((db_path, effective_pairs))
+        _, pairs = _read_db_entry_pairs(db_path, cached_by_key, allow_disk_fallback=allow_refresh)
+        databases_entries.append((db_path, overrides_by_key[norm_key][1] if norm_key in overrides_by_key else pairs))
 
     if include_disabled and USERIP_DATABASES_DIR_PATH.exists():
         for json_path in sorted(USERIP_DATABASES_DIR_PATH.rglob('*.json')):
-            if not json_path.is_file():
-                continue
-            norm_key = _normalize_db_key(json_path)
-            if norm_key in seen_keys:
+            if not json_path.is_file() or (norm_key := _normalize_db_key(json_path)) in seen_keys:
                 continue
             seen_keys.add(norm_key)
-            is_enabled, pairs = _read_db_entry_pairs(json_path, cached_by_key)
+            is_enabled, pairs = _read_db_entry_pairs(json_path, cached_by_key, allow_disk_fallback=allow_refresh)
             if not is_enabled:
                 disabled_paths.add(json_path)
-            effective_pairs = overrides_by_key[norm_key][1] if norm_key in overrides_by_key else pairs
-            databases_entries.append((json_path, effective_pairs))
+            databases_entries.append((json_path, overrides_by_key[norm_key][1] if norm_key in overrides_by_key else pairs))
 
     for norm_key, (orig_path, override_pairs) in overrides_by_key.items():
         if norm_key not in seen_keys:
             seen_keys.add(norm_key)
-            is_enabled, _ = _read_db_entry_pairs(orig_path, cached_by_key)
-            if not is_enabled:
+            if not _read_db_entry_pairs(orig_path, cached_by_key, allow_disk_fallback=allow_refresh)[0]:
                 disabled_paths.add(orig_path)
             databases_entries.append((orig_path, override_pairs))
 
@@ -963,36 +967,31 @@ def _collect_database_entry_pairs(
 
 
 def collect_userip_account_groups(
-    *,
-    include_disabled: bool = False,
-    excluded_cfs: AbstractSet[str] = frozenset(),
-    extra_seed_usernames: Sequence[str] = (),
-    override_entries_by_db: Mapping[Path, Sequence[tuple[str, str]]] | None = None,
+    *, include_disabled: bool = False, excluded_cfs: AbstractSet[str] = frozenset(), extra_seed_usernames: Sequence[str] = (),
+    override_entries_by_db: Mapping[Path, Sequence[tuple[str, str]]] | None = None, allow_refresh: bool = True,
 ) -> list[UserIPAccountGroup]:
     """Return all connected `UserIPAccountGroup`s across enabled (and optionally disabled) UserIP databases."""
-    databases_entries, _ = _collect_database_entry_pairs(include_disabled=include_disabled, override_entries_by_db=override_entries_by_db)
+    databases_entries, _ = _collect_database_entry_pairs(include_disabled=include_disabled, override_entries_by_db=override_entries_by_db, allow_refresh=allow_refresh)
     return build_userip_account_groups(databases_entries, excluded_cfs=excluded_cfs, extra_seed_usernames=extra_seed_usernames)
 
 
-def collect_split_account_groups(*, include_disabled: bool = False) -> tuple[list[UserIPAccountGroup], frozenset[Path]]:
+def collect_split_account_groups(*, include_disabled: bool = False, allow_refresh: bool = True) -> tuple[list[UserIPAccountGroup], frozenset[Path]]:
     """Scan enabled (and optionally disabled) UserIP databases and return `(split_groups, disabled_db_paths)`."""
-    databases_entries, disabled_paths = _collect_database_entry_pairs(include_disabled=include_disabled)
-    conflicting_entries: set[tuple[Path, str]] = set()
-    for conflict in UserIPDatabases.get_conflicts():
-        conflicting_entries.add((conflict.existing_userip.db_path, conflict.existing_userip.ip))
-        conflicting_entries.add((conflict.conflicting_database_path, conflict.conflicting_ip))
+    databases_entries, disabled_paths = _collect_database_entry_pairs(include_disabled=include_disabled, allow_refresh=allow_refresh)
+    conflicting_entries = {
+        side for c in UserIPDatabases.get_conflicts()
+        for side in ((c.existing_userip.db_path, c.existing_userip.ip), (c.conflicting_database_path, c.conflicting_ip))
+    }
     return find_split_account_groups(databases_entries, conflicting_entries=conflicting_entries), disabled_paths
 
 
 def get_account_group_clusters_map(
-    *,
-    include_disabled: bool = False,
-    override_entries_by_db: Mapping[Path, Sequence[tuple[str, str]]] | None = None,
+    *, include_disabled: bool = False, override_entries_by_db: Mapping[Path, Sequence[tuple[str, str]]] | None = None, allow_refresh: bool = True,
 ) -> dict[str, list[str]]:
     """Return `{username_cf: [canonical_member, ...]}` across all multi-member `UserIPAccountGroup`s."""
     return {
         cf: list(group.usernames)
-        for group in collect_userip_account_groups(include_disabled=include_disabled, override_entries_by_db=override_entries_by_db)
+        for group in collect_userip_account_groups(include_disabled=include_disabled, override_entries_by_db=override_entries_by_db, allow_refresh=allow_refresh)
         if len(group.usernames) >= MIN_GROUP_USERNAMES
         for cf in group.usernames_cf
     }

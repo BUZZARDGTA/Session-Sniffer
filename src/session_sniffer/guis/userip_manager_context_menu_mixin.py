@@ -662,13 +662,16 @@ class EntriesContextMenuMixin(QDialog):
         """Return `{username_cf: [canonical_member, ...]}` across all databases plus live model overrides."""
         return get_account_group_clusters_map(include_disabled=True, override_entries_by_db=self._current_model_override_entries())
 
-    def _matching_groups_for_seeds(self, seeds: list[str]) -> list[UserIPAccountGroup]:
+    def _matching_groups_for_seeds(self, seeds: list[str], *, allow_refresh: bool = False) -> list[UserIPAccountGroup]:
         """Return `UserIPAccountGroup`s overlapping *seeds* across active databases (plus live model overrides)."""
         if not seeds:
             return []
         seed_cfs = {u.casefold() for u in seeds}
         groups = collect_userip_account_groups(
-            include_disabled=self._global_search_active, extra_seed_usernames=seeds, override_entries_by_db=self._current_model_override_entries(),
+            include_disabled=self._global_search_active,
+            extra_seed_usernames=seeds,
+            override_entries_by_db=self._current_model_override_entries(),
+            allow_refresh=allow_refresh,
         )
         return [g for g in groups if g.usernames_cf & seed_cfs]
 
@@ -710,7 +713,7 @@ class EntriesContextMenuMixin(QDialog):
         seeds = self._collect_row_seed_usernames(seed_rows)
         if not seeds or (not self._global_search_active and self._dirty and not self._save_on_close()):
             return
-        if entry_keys := frozenset(key for g in self._matching_groups_for_seeds(seeds) for key in g.entry_keys):
+        if entry_keys := frozenset(key for g in self._matching_groups_for_seeds(seeds, allow_refresh=True) for key in g.entry_keys):
             self._execute_entry_keys_move(entry_keys, target_db_path)
 
     def _execute_entry_keys_move(self, entry_keys: frozenset[tuple[Path, str, str]], target_db_path: Path) -> None:
@@ -804,9 +807,11 @@ class EntriesContextMenuMixin(QDialog):
         ip_item, range_item = self._model.item(row, IP_COLUMN), self._model.item(row, RANGE_COLUMN)
         return (ip_item.text().strip() if ip_item else '') or (range_item.text().strip() if range_item else '')
 
-    def _collect_group_members_for_rows(self, source_rows: list[int]) -> list[str]:
+    def _collect_group_members_for_rows(self, source_rows: list[int], *, allow_refresh: bool = False) -> list[str]:
         """Return all usernames currently grouped with the usernames on *source_rows*."""
-        return dedup_usernames_preserve_order(*(g.usernames for g in self._matching_groups_for_seeds(self._collect_row_seed_usernames(source_rows))))
+        return dedup_usernames_preserve_order(
+            *(g.usernames for g in self._matching_groups_for_seeds(self._collect_row_seed_usernames(source_rows), allow_refresh=allow_refresh)),
+        )
 
     def _refresh_table_after_grouping(self) -> None:
         """Rebuild UserIP databases and refresh the proxy's group sorting and alternating background shading."""
@@ -855,7 +860,7 @@ class EntriesContextMenuMixin(QDialog):
     def _ungroup_rows(self) -> None:
         """Open a selection dialog to ungroup false-positive or unlinked usernames from the selected row(s)' group."""
         source_rows = self._get_selected_source_rows(warn_if_empty=True)
-        if not source_rows or len(group_members := self._collect_group_members_for_rows(source_rows)) < MIN_GROUP_USERNAMES:
+        if not source_rows or len(group_members := self._collect_group_members_for_rows(source_rows, allow_refresh=True)) < MIN_GROUP_USERNAMES:
             return
         dlg = SelectUsernamesDialog(self, group_members, UsernameSelectionConfig.for_ungroup())
         if dlg.exec() != SelectUsernamesDialog.DialogCode.Accepted or not (chosen := dlg.selected_usernames()):
