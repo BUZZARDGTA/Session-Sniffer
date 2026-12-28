@@ -1,6 +1,7 @@
 """Shared constants and helper functions for the Logs Manager dialog."""
 
 import csv
+import operator
 import shutil
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, cast, override
@@ -460,16 +461,33 @@ class CsvTableModel(QAbstractTableModel):
 
     @override
     def sort(self, column: int, order: Qt.SortOrder = Qt.SortOrder.AscendingOrder) -> None:
-        """Sort visible rows in pure Python by *column* and *order*."""
+        """Sort visible rows in pure Python by *column* and *order*, preserving active row selection."""
         if not 0 <= column < len(self._raw_headers):
             return
         new_specs = [(column, order)]
         if self._sort_specs == new_specs:
             return
-        self.beginResetModel()
+        if len(self._visible_indices) <= 1:
+            self._sort_specs = new_specs
+            return
+        hint = QAbstractTableModel.LayoutChangeHint.VerticalSortHint
+        sig_types = ('QList<QPersistentModelIndex>', QAbstractTableModel.LayoutChangeHint)
+        operator.getitem(cast('Any', self.layoutAboutToBeChanged), sig_types).emit([], hint)
+        old_persistent = self.persistentIndexList()
+        old_source_rows = [
+            self._visible_indices[idx.row()] if 0 <= idx.row() < len(self._visible_indices) else -1
+            for idx in old_persistent
+        ]
         self._sort_specs = new_specs
         self._sort_visible_indices()
-        self.endResetModel()
+        if old_persistent:
+            new_row_by_source = {src: vis_row for vis_row, src in enumerate(self._visible_indices)}
+            new_persistent = [
+                self.createIndex(new_row, idx.column()) if (new_row := new_row_by_source.get(src)) is not None else QModelIndex()
+                for idx, src in zip(old_persistent, old_source_rows, strict=True)
+            ]
+            self.changePersistentIndexList(old_persistent, new_persistent)
+        operator.getitem(cast('Any', self.layoutChanged), sig_types).emit([], hint)
 
     @override
     def rowCount(self, parent: QModelIndex | QPersistentModelIndex | None = None) -> int:
