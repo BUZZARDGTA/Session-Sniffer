@@ -366,6 +366,7 @@ class LogsManager(QDialog):
                 tab.start_watching()
 
     def _stop_all_watchers(self) -> None:
-        """Stop filesystem watchers for all tabs."""
+        """Stop filesystem watchers for all tabs that have already been loaded."""
         for tab in self._all_tabs:
-            tab.stop_watching()
+            if tab.is_loaded:
+                tab.stop_watching()
