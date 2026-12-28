@@ -44,6 +44,19 @@ In particular, respect visibility guards and count-change checks such as `connec
 
 Avoid unnecessary widget updates, model refreshes, recalculation, or re-rendering when the relevant state has not changed.
 
+## GUI Open Latency & Main-Thread Responsiveness
+
+Every dialog and tool window must open instantaneously without freezing the Qt GUI thread:
+
+* **No blocking work on open (`__init__` / `showEvent`):** Never execute synchronous OS, network, registry, WLAN, subprocess, process-enumeration, database-reparse, full log-file parsing, recursive directory counting, or SVG-fingerprinting work (`get_running_applications`, `check_windows_firewall_status`, `detect_local_ipv4_addresses`, `has_wifi_adapter`, `update_userip_databases`, `prime_current_theme_icon_tags`, full CSV/text log reads) on the GUI thread when constructing or showing a window.
+* **No `if not self.isVisible():` sync fallback trap:** Calling an async refresh helper from `__init__` (when `isVisible()` is `False`) must never fall back to running blocking I/O synchronously on the GUI thread. Use `AsyncCallableWorker` / `CrashingQThread` (from `guis/_crashing_qthread.py`) with generation counters and `isValid(self)` guards, and cancel in-flight workers non-blockingly (`worker.cancel(0)`) on close/hide.
+* **No GUI-thread lock contention:** Never block the GUI thread on background-worker mutexes (such as `_update_userip_databases_lock`) for opportunistic cache lookups, tree-proxy sorting, or delegate painting. Use non-blocking lock acquisition (`blocking=False`) and read only minimal metadata (e.g. `load_userip_database_settings`) instead of reparsing thousands of entries.
+* **Do not reify heavy lazy subsystems for idle status:** Never touch heavy `lazy`-imported modules (`aiohttp`, `requests`, `geoip2`) merely to render an idle/disabled UI state (e.g. call `get_webserver_status()` rather than `WebServer.get_status()` when checking server status).
+* **Defer inactive tabs:** For multi-tab dialogs with many controls or disk-backed tabs (`SettingsDialog`, `DetectionsManagerDialog`, `LogsManager`), construct or load only the initially visible tab on open and materialize/load other tabs on first activation — while keeping validation, save, reset, search, and live retranslation consistent across unbuilt tabs.
+* **Lightweight table models for large datasets:** For large read-only tables (such as CSV logs), use a `QAbstractTableModel` backed by Python sequences (e.g. `CsvTableModel`) instead of allocating tens of thousands of `QStandardItem` instances.
+* **Keep global `QApplication` event filters ultra-cheap:** Call `event.type()` at most once, return `False` immediately on irrelevant event types via a module-level `frozenset`, avoid intercepting high-frequency construction events such as `QEvent.Type.ChildAdded`, and leave global filters detached when inactive (such as `_LiveThemeStyleFilter` while theme generation is `0`).
+* **Cache SVG renderers and defer off-screen icon decoding:** Never reload `.svg` files from disk inside `PaletteChange`/`StyleChange` handlers during widget construction; share cached `QSvgRenderer` / `QIcon` instances and defer rendering non-selected dropdown icons (such as non-active language flags) in small event-loop slices with a `showPopup()` flush.
+
 ## Behavior
 
 When modifying an existing UI component, pay particular attention to preserving:
