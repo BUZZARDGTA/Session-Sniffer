@@ -312,6 +312,7 @@ class SettingsDialog(
                 self._on_disconnected_players_enabled_toggled()
         elif category == 'Columns':
             self._update_sort_column_options(prefer_pending=True)
+            self._on_disconnected_players_enabled_toggled()
         elif category == 'Discord':
             webhook_enabled_widget = self._widgets.get('discord_webhook_enabled')
             if isinstance(webhook_enabled_widget, QCheckBox):
@@ -565,9 +566,10 @@ class SettingsDialog(
                 self._refresh_theme_combo_options()
             for key, widget in self._widgets.items():
                 self._set_widget_value(key, widget, self._pending_values.get(key), source_getter=self._pending_values.get, allow_sync_process_scan=False)
-            self._sync_game_tab_visibility(self._current_feature_set())
+            self._on_feature_set_changed(self._current_feature_set())
             self._sync_follow_system_language_ui_state()
             self._on_shortcuts_enabled_toggled()
+            self._on_disconnected_players_enabled_toggled()
             self._update_sort_column_options(prefer_pending=True)
             self._update_high_rate_monitor_mode_state()
             self._webserver_section.update_state()

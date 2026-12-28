@@ -581,16 +581,21 @@ class WebServerSettingsSection:
                 auth_widget.textChanged.connect(lambda _text='': self.update_state())
         self.refresh_network_addresses()
 
+    def _cancel_firewall_probe(self) -> None:
+        """Invalidate and non-blockingly interrupt any in-flight Windows Firewall probe."""
+        self._firewall_probe_generation += 1
+        self._inflight_firewall_key = None
+        if self._firewall_probe_worker is not None and self._firewall_probe_worker.isRunning():
+            self._firewall_probe_worker.cancel(0)
+        self._firewall_probe_worker = None
+
     def cancel_pending_probes(self) -> None:
         """Cancel any in-flight background network address or firewall probes without blocking close."""
         self._address_probe_generation += 1
-        self._firewall_probe_generation += 1
-        self._inflight_firewall_key = None
-        for worker in (self._address_probe_worker, self._firewall_probe_worker):
-            if worker is not None and worker.isRunning():
-                worker.cancel(0)
+        if self._address_probe_worker is not None and self._address_probe_worker.isRunning():
+            self._address_probe_worker.cancel(0)
         self._address_probe_worker = None
-        self._firewall_probe_worker = None
+        self._cancel_firewall_probe()
 
     def _apply_detected_addresses(self, detected: tuple[LocalNetworkAddress, ...]) -> None:
         """Apply freshly detected IPv4 addresses on the GUI thread and refresh the live access card."""
@@ -638,13 +643,11 @@ class WebServerSettingsSection:
             return
         preferred_ip = self._get_preferred_ip()
         self._cached_firewall_check = None
-        self._inflight_firewall_key = None
+        self._cancel_firewall_probe()
         self.update_state()
         self._start_probe(
-            worker_attr='_address_probe_worker',
-            gen_attr='_address_probe_generation',
-            probe_fn=lambda: detect_local_ipv4_addresses(preferred_ip=preferred_ip),
-            name='WebServerAddressProbe',
+            worker_attr='_address_probe_worker', gen_attr='_address_probe_generation',
+            probe_fn=lambda: detect_local_ipv4_addresses(preferred_ip=preferred_ip), name='WebServerAddressProbe',
             on_ready=lambda raw: self._apply_detected_addresses(cast('tuple[LocalNetworkAddress, ...]', raw)),
         )
 
@@ -952,9 +955,11 @@ class WebServerSettingsSection:
         if self._firewall_banner is None or self._firewall_label is None:
             return
         if not can_check:
+            self._cancel_firewall_probe()
             self._firewall_banner.setVisible(False)
             return
         if self._cached_firewall_check is not None and self._cached_firewall_check[:2] == (port, target_ip):
+            self._cancel_firewall_probe()
             self._apply_firewall_banner_status(port, self._cached_firewall_check[2])
             return
         self._firewall_banner.setVisible(False)
@@ -970,11 +975,8 @@ class WebServerSettingsSection:
             self._apply_firewall_banner_status(port, fw_status)
 
         self._start_probe(
-            worker_attr='_firewall_probe_worker',
-            gen_attr='_firewall_probe_generation',
-            probe_fn=lambda: check_windows_firewall_status(port, local_ip=target_ip),
-            name='WebServerFirewallProbe',
-            on_ready=_on_firewall_ready,
+            worker_attr='_firewall_probe_worker', gen_attr='_firewall_probe_generation',
+            probe_fn=lambda: check_windows_firewall_status(port, local_ip=target_ip), name='WebServerFirewallProbe', on_ready=_on_firewall_ready,
         )
 
     def _allow_in_firewall(self) -> None:

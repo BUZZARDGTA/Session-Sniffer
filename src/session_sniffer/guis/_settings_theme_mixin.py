@@ -166,9 +166,9 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         super().__init__(parent)
         self._cached_themes_file: ThemesFile = load_themes_file()[0]
         self._theme_preview_cards: list[ThemePreviewCard] = []
-        self._builtin_preview_grid = QGridLayout()
-        self._custom_themes_group = QGroupBox(tr('Custom Themes'))
-        self._custom_preview_grid = QGridLayout(self._custom_themes_group)
+        self._builtin_preview_grid: QGridLayout | None = None
+        self._custom_themes_group: QGroupBox | None = None
+        self._custom_preview_grid: QGridLayout | None = None
         self._theme_prep_worker: _ThemePrepWorker | None = None
         self._theme_loading_overlay: LoadingOverlay | None = None
         self._pending_live_theme: Theme | None = None
@@ -427,6 +427,9 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         hint_label.setWordWrap(True)
         builtin_vbox.addWidget(hint_label)
 
+        self._builtin_preview_grid = QGridLayout()
+        self._custom_themes_group = QGroupBox(tr('Custom Themes'))
+        self._custom_preview_grid = QGridLayout(self._custom_themes_group)
         for grid in (self._builtin_preview_grid, self._custom_preview_grid):
             grid.setHorizontalSpacing(12)
             grid.setVerticalSpacing(12)
@@ -453,6 +456,8 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         """Rebuild built-in and custom theme preview cards to match `self._cached_themes_file`."""
         self._theme_preview_cards.clear()
         self._sync_follow_system_ui_state()
+        if self._builtin_preview_grid is None or self._custom_preview_grid is None or self._custom_themes_group is None:
+            return
         selected_cf = self._effective_dialog_theme_name().casefold()
 
         self._fill_preview_grid(self._builtin_preview_grid, BUILTIN_THEMES, selected_cf)
@@ -822,7 +827,11 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
     def _on_disconnected_players_enabled_toggled(self) -> None:
         """Update dependent controls and labels based on the Disconnected Players toggle."""
         disconnected_enabled_widget = self._widgets.get('gui_disconnected_players_enabled')
-        checked = isinstance(disconnected_enabled_widget, QCheckBox) and disconnected_enabled_widget.isChecked()
+        checked = (
+            disconnected_enabled_widget.isChecked()
+            if isinstance(disconnected_enabled_widget, QCheckBox)
+            else bool(self._pending_values.get('gui_disconnected_players_enabled', Settings.gui_disconnected_players_enabled))
+        )
 
         connected_rpp_label = self._labels.get('gui_connected_table_rows_per_page')
         connected_rpp_widget = self._widgets.get('gui_connected_table_rows_per_page')
