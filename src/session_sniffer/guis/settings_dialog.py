@@ -140,6 +140,7 @@ class SettingsDialog(
         self._tab_pages: dict[str, QWidget] = {}
         self._changed_settings: set[str] = set()
         self._saved = self._loading_settings = self._pending_webhook_message_ids_reset = False
+        self._process_values_overridden = self._awaiting_initial_process_baseline = False
         self._manual_gui_language: str = normalize_language_code(Settings.gui_language) or 'en'
         self._last_verified_key: str = Settings.looky_api_key or '' if LookyState.user_data is not None else ''
         self._verify_worker = None
@@ -268,13 +269,7 @@ class SettingsDialog(
             if category == 'Themes':
                 self._refresh_theme_combo_options()
             for key in category_keys:
-                self._set_widget_value(
-                    key,
-                    self._widgets[key],
-                    self._pending_values.get(key),
-                    source_getter=self._pending_values.get,
-                    allow_sync_process_scan=False,
-                )
+                self._set_widget_value(key, self._widgets[key], self._pending_values.get(key), source_getter=self._pending_values.get, allow_sync_process_scan=False)
             self._wire_category_post_build(category)
         finally:
             self._loading_settings = False
@@ -305,7 +300,9 @@ class SettingsDialog(
                 self._on_feature_set_changed(combo_canonical_value(preset_widget))
             process_selector = self._widgets.get('capture_filter_process_pid')
             if isinstance(process_selector, ProcessSelectorWidget):
-                self._sync_loaded_process_baseline()
+                if not self._process_values_overridden:
+                    self._sync_loaded_process_baseline()
+                    self._awaiting_initial_process_baseline = True
                 process_selector.background_scan_completed.connect(self._on_process_background_scan_completed)
                 process_selector.refresh_process_list(show_overlay=False)
         elif category == 'Session':
@@ -314,7 +311,7 @@ class SettingsDialog(
                 disconnected_enabled_widget.toggled.connect(self._on_disconnected_players_enabled_toggled)
                 self._on_disconnected_players_enabled_toggled()
         elif category == 'Columns':
-            self._update_sort_column_options()
+            self._update_sort_column_options(prefer_pending=True)
         elif category == 'Discord':
             webhook_enabled_widget = self._widgets.get('discord_webhook_enabled')
             if isinstance(webhook_enabled_widget, QCheckBox):
@@ -558,6 +555,8 @@ class SettingsDialog(
     def _populate_widgets(self, getter: Callable[[str], SettingValue]) -> None:
         """Populate every built widget and pending value snapshot using *getter* without intermediate notices."""
         self._loading_settings = True
+        self._process_values_overridden = True
+        self._awaiting_initial_process_baseline = False
         try:
             for key in SETTING_METADATA:
                 self._pending_values[key] = getter(key)
@@ -565,17 +564,11 @@ class SettingsDialog(
             if 'Themes' in self._built_categories:
                 self._refresh_theme_combo_options()
             for key, widget in self._widgets.items():
-                self._set_widget_value(
-                    key,
-                    widget,
-                    self._pending_values.get(key),
-                    source_getter=self._pending_values.get,
-                    allow_sync_process_scan=False,
-                )
+                self._set_widget_value(key, widget, self._pending_values.get(key), source_getter=self._pending_values.get, allow_sync_process_scan=False)
             self._sync_game_tab_visibility(self._current_feature_set())
             self._sync_follow_system_language_ui_state()
             self._on_shortcuts_enabled_toggled()
-            self._update_sort_column_options()
+            self._update_sort_column_options(prefer_pending=True)
             self._update_high_rate_monitor_mode_state()
             self._webserver_section.update_state()
             self._sync_selected_theme_card()
@@ -703,9 +696,7 @@ class SettingsDialog(
 
     def _validate(self) -> tuple[list[str], dict[str, SettingValue]]:
         """Read every visible setting once and return validation errors alongside the collected values."""
-        values: dict[str, SettingValue] = {
-            key: self._current_setting_value(key) for key, meta in SETTING_METADATA.items() if not meta.hidden
-        }
+        values: dict[str, SettingValue] = {key: self._current_setting_value(key) for key, meta in SETTING_METADATA.items() if not meta.hidden}
         return validate_settings_values(values), values
 
     def _save_settings(self) -> None:
@@ -736,23 +727,16 @@ class SettingsDialog(
             new_values[key] = normalized_value
             setattr(Settings, key, normalized_value)
 
-        if process_selector is not None:
-            if (
-                not process_pid_modified
-                and bool(new_values.get('capture_filter_process_track_by_name'))
-                and bool(runtime_old_values.get('capture_filter_process_track_by_name'))
-            ):
-                new_values['capture_filter_process_pid'] = live_process_pid
-                new_values['capture_filter_process_name'] = live_process_name
-                Settings.capture_filter_process_pid = live_process_pid
-                Settings.capture_filter_process_name = live_process_name
-            else:
-                selected_process_name = process_selector.process_name()
-                new_values['capture_filter_process_name'] = selected_process_name
-                Settings.capture_filter_process_name = selected_process_name
-                if process_selector.value() > 0 and selected_process_name is None and bool(new_values.get('capture_filter_process_track_by_name')):
-                    new_values['capture_filter_process_track_by_name'] = False
-                    Settings.capture_filter_process_track_by_name = False
+        raw_pid, raw_pending_name = new_values.get('capture_filter_process_pid'), self._pending_values.get('capture_filter_process_name')
+        selected_process_pid = process_selector.value() if process_selector is not None else (raw_pid if isinstance(raw_pid, int) else 0)
+        selected_process_name = process_selector.process_name() if process_selector is not None else (raw_pending_name if isinstance(raw_pending_name, str) else None)
+        if not process_pid_modified and bool(new_values.get('capture_filter_process_track_by_name')) and bool(runtime_old_values.get('capture_filter_process_track_by_name')):
+            new_values['capture_filter_process_pid'] = Settings.capture_filter_process_pid = live_process_pid
+            new_values['capture_filter_process_name'] = Settings.capture_filter_process_name = live_process_name
+        else:
+            new_values['capture_filter_process_name'] = Settings.capture_filter_process_name = selected_process_name
+            if selected_process_pid > 0 and selected_process_name is None and bool(new_values.get('capture_filter_process_track_by_name')):
+                new_values['capture_filter_process_track_by_name'] = Settings.capture_filter_process_track_by_name = False
 
         if self._capture.is_running():
             Settings.capture_interface_name = self._capture.config.interface.name
@@ -789,7 +773,10 @@ class SettingsDialog(
             self._initial_values['capture_filter_process_name'] = resolved_name
 
     def _on_process_background_scan_completed(self) -> None:
-        """Re-align the unmodified process baseline after the initial background process scan completes."""
+        """Re-align the unmodified process baseline once after the initial background process scan completes."""
+        if not self._awaiting_initial_process_baseline or self._process_values_overridden:
+            return
+        self._awaiting_initial_process_baseline = False
         process_selector = self._widgets.get('capture_filter_process_pid')
         if isinstance(process_selector, ProcessSelectorWidget) and not process_selector.user_interacted:
             self._sync_loaded_process_baseline()
@@ -815,7 +802,9 @@ class SettingsDialog(
         self._old_values = {key: getattr(Settings, key) for key in SETTING_METADATA}
         self._initial_values = dict(self._old_values)
         self._load_current_values()
+        self._process_values_overridden = False
         self._sync_loaded_process_baseline()
+        self._awaiting_initial_process_baseline = True
         self.refresh_process_list()
         self._update_restart_notice()
 
@@ -827,6 +816,9 @@ class SettingsDialog(
     def _reset_tab_to_defaults(self, category: str) -> None:
         """Populate widgets belonging to *category* with default values without saving."""
         self._ensure_tab_built(category)
+        if category == 'Capture':
+            self._process_values_overridden = True
+            self._awaiting_initial_process_baseline = False
         defaults_dict = cast('dict[str, SettingValue]', SETTING_DEFAULTS)
         is_rdr2 = self._current_feature_set() == 'RDR2'
         for key, meta in SETTING_METADATA.items():
@@ -926,13 +918,19 @@ class SettingsDialog(
         widget = self._widgets.get(key)
         current_value = self._read_widget_value(key, widget) if widget is not None else self._pending_values.get(key)
         original_value = self._old_values.get(key)
-        if key == 'capture_filter_process_pid' and isinstance(widget, ProcessSelectorWidget):
-            current_name = widget.process_name()
+        if key == 'capture_filter_process_pid':
+            if isinstance(widget, ProcessSelectorWidget):
+                current_name = widget.process_name()
+                track_by_name = widget.track_by_name
+            else:
+                raw_pending_name = self._pending_values.get('capture_filter_process_name')
+                current_name = raw_pending_name if isinstance(raw_pending_name, str) else None
+                track_by_name = bool(self._pending_values.get('capture_filter_process_track_by_name'))
             original_name = self._old_values.get('capture_filter_process_name')
             same_tracked_name = isinstance(current_name, str) and isinstance(original_name, str) and matches_process_name(current_name, original_name)
             if (
                 bool(self._old_values.get('capture_filter_process_track_by_name'))
-                and widget.track_by_name
+                and track_by_name
                 and same_tracked_name
                 and current_value in (original_value, Settings.capture_filter_process_pid)
             ):

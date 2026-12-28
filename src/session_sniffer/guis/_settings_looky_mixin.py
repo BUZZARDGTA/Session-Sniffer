@@ -193,7 +193,7 @@ class SettingsDialogLookyMixin(QDialog):
             self._apply_looky_info_text()
         if self._looky_verifying and hasattr(self, '_looky_verify_status_label'):
             self._looky_verify_status_label.setText(tr('⟳ Verifying...'))
-        if self._looky_verified_data is not None and self._looky_card_forms_container.isVisible():
+        if self._looky_verified_data is not None and hasattr(self, '_looky_card_forms_container') and self._looky_card_forms_container.isVisible():
             self._populate_looky_account_card(self._looky_verified_data)
 
     # -- Attribute stubs (set in SettingsDialog.__init__) --

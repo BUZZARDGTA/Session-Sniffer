@@ -860,26 +860,36 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         for group_box in self._shortcut_group_boxes:
             group_box.setEnabled(enabled)
 
-    def _update_sort_column_options(self, *_args: object) -> None:
-        """Update table sort column combo boxes based on currently enabled columns."""
+    def _update_sort_column_options(self, *_args: object, prefer_pending: bool = False) -> None:
+        """Update table sort column combo boxes (or pending values when unbuilt) based on currently enabled columns."""
         specs = (
             ('gui_columns_connected_shown', 'gui_connected_table_sort_column', Settings.GUI_ALL_CONNECTED_COLUMNS, 'Last Rejoin'),
             ('gui_columns_disconnected_shown', 'gui_disconnected_table_sort_column', Settings.GUI_ALL_DISCONNECTED_COLUMNS, 'Last Seen'),
         )
         for shown_key, sort_key, all_columns, fallback_col in specs:
             shown_widget = self._widgets.get(shown_key)
-            sort_widget = self._widgets.get(sort_key)
-            if shown_widget is None or not isinstance(sort_widget, QComboBox):
-                continue
-            checked = {cb.objectName() for cb in shown_widget.findChildren(QCheckBox) if cb.isChecked()}
+            if shown_widget is not None:
+                checked: set[str] = {cb.objectName() for cb in shown_widget.findChildren(QCheckBox) if cb.isChecked()}
+            else:
+                raw_shown = self._pending_values.get(shown_key)
+                checked = set(raw_shown) if isinstance(raw_shown, tuple) else set()
             available = [col for col in all_columns if col in checked or col in Settings.GUI_FORCED_COLUMNS]
-            current_selected = combo_canonical_value(sort_widget)
-            target_selected = current_selected if current_selected in available else fallback_col
-            with QSignalBlocker(sort_widget):
-                sort_widget.clear()
-                for col in available:
-                    sort_widget.addItem(tr(col), col)
-                set_combo_by_canonical(sort_widget, target_selected, fallback=fallback_col)
+
+            sort_widget = self._widgets.get(sort_key)
+            if isinstance(sort_widget, QComboBox):
+                raw_pending = self._pending_values.get(sort_key)
+                current_selected = raw_pending if prefer_pending and isinstance(raw_pending, str) else combo_canonical_value(sort_widget)
+                target_selected = current_selected if current_selected in available else fallback_col
+                with QSignalBlocker(sort_widget):
+                    sort_widget.clear()
+                    for col in available:
+                        sort_widget.addItem(tr(col), col)
+                    set_combo_by_canonical(sort_widget, target_selected, fallback=fallback_col)
+            else:
+                raw_sort = self._pending_values.get(sort_key)
+                current_selected = raw_sort if isinstance(raw_sort, str) else ''
+                if current_selected not in available:
+                    self._pending_values[sort_key] = fallback_col
 
     def _on_language_refreshed(self) -> None:
         """Refresh window title, dynamic tabs, compound tooltips, and dependent UI states after a language switch."""
