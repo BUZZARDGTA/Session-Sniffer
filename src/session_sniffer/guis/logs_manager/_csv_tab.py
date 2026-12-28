@@ -7,10 +7,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from ipaddress import IPv4Address
 from pathlib import Path
-from typing import TYPE_CHECKING, override
+from typing import TYPE_CHECKING, cast, override
 
 from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPersistentModelIndex, QPoint, QSignalBlocker, Qt, Signal
-from PySide6.QtGui import QAction, QIcon, QKeySequence, QResizeEvent, QShortcut, QShowEvent, QStandardItem, QStandardItemModel
+from PySide6.QtGui import QAction, QIcon, QKeySequence, QResizeEvent, QShortcut, QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -25,13 +25,15 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from session_sniffer.constants.standalone import TITLE
 from session_sniffer.constants.standard import LOCAL_TZ
 from session_sniffer.constants.tables import DEFAULT_MIN_COLUMN_WIDTH
+from session_sniffer.guis._crashing_qthread import AsyncCallableWorker
 from session_sniffer.guis.delegates import SearchHighlightDelegate
 from session_sniffer.guis.file_watch import DebouncedFileWatcher
-from session_sniffer.guis.live_language import CANONICAL_HEADER_ROLE, register_language_refresh, set_i18n_colon_label
+from session_sniffer.guis.live_language import CANONICAL_HEADER_ROLE, set_i18n_colon_label
 from session_sniffer.guis.loading_overlay import run_blocking_with_loading
 from session_sniffer.guis.logs_manager._helpers import (
     DATE_COLUMN_NAME,
@@ -40,10 +42,14 @@ from session_sniffer.guis.logs_manager._helpers import (
     DATE_FILTER_CHOICES,
     DATE_FILTER_TODAY,
     MAX_CSV_ROWS,
+    CsvTableModel,
+    DeferredLogTabMixin,
     MultiColumnFilterProxy,
     add_purge_and_location_buttons,
     create_search_input,
+    file_has_csv_rows,
     file_metadata_text,
+    parse_csv_log_file,
     purge_log_file,
 )
 from session_sniffer.guis.stylesheets import DIALOG_BUTTON_STYLESHEET, DIALOG_DANGER_BUTTON_STYLESHEET, SVG_ICON_CONTEXT_MENU_STYLESHEET
@@ -97,7 +103,7 @@ class CsvLogTabConfig:
     on_reset_persisted_order: Callable[[], None] | None = None
 
 
-class CsvLogTab(QWidget):
+class CsvLogTab(DeferredLogTabMixin, QWidget):
     """Structured CSV log viewer with table, search, filter, sort, and management actions."""
 
     purge_state_changed = Signal()
@@ -106,6 +112,8 @@ class CsvLogTab(QWidget):
         self,
         config: CsvLogTabConfig,
         parent: QWidget | None = None,
+        *,
+        defer_load: bool = False,
     ) -> None:
         super().__init__(parent)
         self._file_path = config.file_path
@@ -118,6 +126,9 @@ class CsvLogTab(QWidget):
         self._on_reset_persisted_order = config.on_reset_persisted_order
         self._truncated = False
         self._initial_loaded = False
+        self._load_requested = False
+        self._load_generation = 0
+        self._load_worker: AsyncCallableWorker | None = None
         self._saved_table_state: TableLayoutState | None = None
         self._raw_csv_headers: list[str] = list(self._expected_headers)
 
@@ -156,7 +167,7 @@ class CsvLogTab(QWidget):
         layout.addLayout(top_bar)
 
         # --- Table ---
-        self._model = QStandardItemModel(self)
+        self._model = CsvTableModel(self)
         self._set_model_headers(self._expected_headers)
 
         self._proxy = MultiColumnFilterProxy(self)
@@ -264,9 +275,14 @@ class CsvLogTab(QWidget):
         self._watcher = DebouncedFileWatcher(self, self.load_data)
         self._watching_stopped = False
 
-        # Initial load
-        self.load_data()
-        register_language_refresh(self, self._retranslate)
+        self._finish_deferred_load_init(defer_load=defer_load, on_language_refresh=self._retranslate)
+
+    @override
+    def refresh_purge_state(self) -> None:
+        """Update purge/open button availability quickly from disk metadata without parsing the full CSV."""
+        self._open_file_button.setEnabled(self._file_path.is_file())
+        self._purge_button.setEnabled(file_has_csv_rows(self._file_path))
+        self.purge_state_changed.emit()
 
     @staticmethod
     def _display_header(raw_header: str) -> str:
@@ -276,11 +292,7 @@ class CsvLogTab(QWidget):
     def _set_model_headers(self, raw_headers: Sequence[str]) -> None:
         """Populate horizontal header items with localized labels and canonical `CANONICAL_HEADER_ROLE`."""
         self._raw_csv_headers = list(raw_headers)
-        self._model.setColumnCount(len(self._raw_csv_headers))
-        for col, raw_header in enumerate(self._raw_csv_headers):
-            item = QStandardItem(self._display_header(raw_header))
-            item.setData(raw_header, CANONICAL_HEADER_ROLE)
-            self._model.setHorizontalHeaderItem(col, item)
+        self._model.set_headers(self._raw_csv_headers, self._display_header)
 
     def _retranslate(self) -> None:
         """Refresh all UI labels, headers, and counts after a live language change."""
@@ -311,97 +323,72 @@ class CsvLogTab(QWidget):
             self._watching_stopped = False
             self.load_data()
 
-    def stop_watching(self) -> None:
-        """Stop auto-refresh watcher from disk."""
-        self._watching_stopped = True
-        self._watcher.stop()
-
-    @property
-    def can_purge(self) -> bool:
-        """Return whether this log currently contains entries to purge."""
-        return self._purge_button.isEnabled()
-
     # ------------------------------------------------------------------
     # Data loading
     # ------------------------------------------------------------------
 
-    @staticmethod
-    def _parse_csv_file(file_path: Path) -> tuple[list[str] | None, list[list[str]], int, bool]:
-        """Read *file_path* up to `MAX_CSV_ROWS` and return `(headers, valid_rows, skipped, truncated)`."""
-        with file_path.open(newline='', encoding='utf-8', errors='replace') as file:
-            reader = csv.reader(line.replace('\x00', '') for line in file)
-            file_headers = next(reader, None)
-            if file_headers is None:
-                return None, [], 0, False
-            skipped = 0
-            truncated = False
-            valid_rows: list[list[str]] = []
-            for row_num, row in enumerate(reader):
-                if row_num >= MAX_CSV_ROWS:
-                    truncated = True
-                    break
-                if len(row) != len(file_headers):
-                    skipped += 1
-                    continue
-                valid_rows.append(row)
-            return file_headers, valid_rows, skipped, truncated
-
+    @override
     def load_data(self) -> None:
-        """Read the CSV file and populate the table model."""
-        self._purge_button.setEnabled(False)
+        """Asynchronously read the CSV file off the GUI thread and populate the table model."""
+        self._load_requested = True
+        self._load_generation += 1
+        generation = self._load_generation
         self._open_file_button.setEnabled(self._file_path.is_file())
         scrollbar = self._table.verticalScrollBar()
         previous_scroll = scrollbar.value() if scrollbar else 0
-
-        self._model.removeRows(0, self._model.rowCount())
-        self._proxy.set_source_rows(())
-        self._truncated = False
-
+        if self._load_worker is not None and self._load_worker.isRunning():
+            self._load_worker.requestInterruption()
         if not self._file_path.exists():
-            self._update_counts()
-            self._metadata_label.setText(file_metadata_text(self._file_path))
-            self.purge_state_changed.emit()
+            self._apply_parsed_csv(None, [], 0, truncated=False, previous_scroll=previous_scroll)
             return
 
-        try:
-            file_headers, valid_rows, skipped, self._truncated = self._parse_csv_file(self._file_path)
-        except (OSError, csv.Error) as e:
-            logger.warning('Failed to read CSV log "%s": %s', self._file_path, e)
-            self._update_counts()
-            self._metadata_label.setText(file_metadata_text(self._file_path))
-            self.purge_state_changed.emit()
-            return
+        file_path = self._file_path
+        worker = AsyncCallableWorker(lambda: parse_csv_log_file(file_path), name=f'CsvLogLoad-{file_path.stem}')
+
+        def _on_loaded(raw_outcome: object) -> None:
+            if not isValid(self) or generation != self._load_generation:
+                return
+            self._load_worker = None
+            file_headers, valid_rows, skipped, truncated, error_text = cast('tuple[list[str] | None, list[list[str]], int, bool, str | None]', raw_outcome)
+            if error_text is not None:
+                logger.warning('Failed to read CSV log "%s": %s', file_path, error_text)
+            self._apply_parsed_csv(file_headers, valid_rows, skipped, truncated=truncated, previous_scroll=previous_scroll)
+
+        worker.result_ready.connect(_on_loaded)
+        self._load_worker = worker
+        worker.start()
+
+    def _apply_parsed_csv(
+        self, file_headers: list[str] | None, valid_rows: list[list[str]], skipped: int, *, truncated: bool, previous_scroll: int,
+    ) -> None:
+        """Apply parsed CSV data to the model, proxy, sorting, and column layout on the GUI thread."""
+        self._open_file_button.setEnabled(self._file_path.is_file())
+        self._truncated = truncated
         if file_headers is None:
+            self._model.clear_rows()
+            self._proxy.set_source_rows(())
             self._update_counts()
             self._metadata_label.setText(file_metadata_text(self._file_path))
+            self._purge_button.setEnabled(False)
             self.purge_state_changed.emit()
             return
 
         prev_col = self._get_active_search_column()
         prev_canonical = self._raw_csv_headers[prev_col] if 0 <= prev_col < len(self._raw_csv_headers) else None
         headers_changed = list(file_headers) != self._raw_csv_headers
-        self._set_model_headers(file_headers)
-        if headers_changed:
-            self._column_layout.reapply_column_order()
-        self._rebuild_column_combo(file_headers, prev_canonical)
+        dynamic_sort_filter = self._proxy.dynamicSortFilter()
+        self._proxy.setDynamicSortFilter(False)
+        try:
+            self._set_model_headers(file_headers)
+            if headers_changed:
+                self._column_layout.reapply_column_order()
+            self._rebuild_column_combo(file_headers, prev_canonical)
+            self._model.set_rows(valid_rows)
+            self._proxy.set_source_rows(valid_rows)
+        finally:
+            self._proxy.setDynamicSortFilter(dynamic_sort_filter)
+            self._proxy.invalidate()
 
-        if valid_rows:
-            dynamic_sort_filter = self._proxy.dynamicSortFilter()
-            self._proxy.setDynamicSortFilter(False)
-            try:
-                self._model.insertRows(0, len(valid_rows))
-                with QSignalBlocker(self._model):
-                    for row_idx, row in enumerate(valid_rows):
-                        for col_idx, cell in enumerate(row):
-                            item = QStandardItem(cell)
-                            item.setEditable(False)
-                            self._model.setItem(row_idx, col_idx, item)
-                self._proxy.set_source_rows(valid_rows)
-            finally:
-                self._proxy.setDynamicSortFilter(dynamic_sort_filter)
-                self._proxy.invalidate()
-
-        # Only surface malformed-row warnings on the first load; auto-refreshes stay silent.
         if skipped and not self._initial_loaded:
             QMessageBox.warning(
                 self,
@@ -413,7 +400,7 @@ class CsvLogTab(QWidget):
                     filename=self._file_path.name,
                 ),
             )
-
+        scrollbar = self._table.verticalScrollBar()
         if self._initial_loaded:
             if scrollbar:
                 scrollbar.setValue(min(previous_scroll, scrollbar.maximum()))
@@ -787,10 +774,9 @@ class CsvLogTab(QWidget):
 
     def _extract_ips_from_row(self, row: int, target_list: list[str]) -> None:
         """Helper to scan columns of *row* for IPv4 strings and append to *target_list*."""
-        for column_index in range(self._model.columnCount()):
-            item = self._model.item(row, column_index)
-            if item and item.text():
-                cell_text = item.text().strip()
+        for cell in self._model.row_values(row):
+            if cell:
+                cell_text = cell.strip()
                 try:
                     IPv4Address(cell_text)
                     if cell_text not in target_list:
@@ -834,29 +820,19 @@ class CsvLogTab(QWidget):
         if not indexes:
             return
         lines: list[str] = []
-        column_count = self._model.columnCount()
         for model_index in sorted(indexes, key=lambda index: index.row()):
             source_row = self._proxy.mapToSource(model_index).row()
-            cells: list[str] = []
-            for column in range(column_count):
-                item = self._model.item(source_row, column)
-                cells.append(item.text() if item else '')
-            lines.append(','.join(cells))
+            lines.append(','.join(self._model.row_values(source_row)))
 
         set_clipboard_text('\n'.join(lines))
         animate_button_feedback(self._copy_button, feedback_text=f" {tr('Copied!')}", feedback_tooltip=tr('Copied to clipboard!'))
 
     def _copy_all(self) -> None:
         lines: list[str] = []
-        column_count = self._model.columnCount()
         row_count = self._proxy.rowCount()
         for row_index in range(row_count):
             source_row = self._proxy.mapToSource(self._proxy.index(row_index, 0)).row()
-            cells: list[str] = []
-            for column_index in range(column_count):
-                item = self._model.item(source_row, column_index)
-                cells.append(item.text() if item else '')
-            lines.append(','.join(cells))
+            lines.append(','.join(self._model.row_values(source_row)))
 
         if not lines:
             return
@@ -925,8 +901,7 @@ class CsvLogTab(QWidget):
         dynamic_sort_filter = self._proxy.dynamicSortFilter()
         self._proxy.setDynamicSortFilter(False)
         try:
-            for row in source_rows:
-                self._model.removeRow(row)
+            self._model.remove_rows(source_rows)
             self._proxy.remove_source_rows(source_rows)
         finally:
             self._proxy.setDynamicSortFilter(dynamic_sort_filter)
@@ -956,10 +931,7 @@ class CsvLogTab(QWidget):
     def _rewrite_csv_from_model(self) -> bool:
         """Rewrite the CSV file from the current model contents and return `True` on success."""
         headers = list(self._raw_csv_headers)
-        model_rows = [
-            [(item.text() if (item := self._model.item(row_index, column)) else '') for column in range(self._model.columnCount())]
-            for row_index in range(self._model.rowCount())
-        ]
+        model_rows = [list(row) for row in self._model.rows()]
         truncated = self._truncated
         file_path = self._file_path
 

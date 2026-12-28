@@ -18,12 +18,15 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from session_sniffer.constants.standalone import TITLE
+from session_sniffer.guis._crashing_qthread import AsyncCallableWorker
 from session_sniffer.guis.file_watch import DebouncedFileWatcher
-from session_sniffer.guis.live_language import register_language_refresh, set_i18n_colon_label
+from session_sniffer.guis.live_language import set_i18n_colon_label
 from session_sniffer.guis.logs_manager._helpers import (
     LARGE_TEXT_FILE_LIMIT,
+    DeferredLogTabMixin,
     LogLevelHighlighter,
     add_purge_and_location_buttons,
     copy_viewer_text_to_clipboard,
@@ -65,7 +68,7 @@ class _LogEntry:
     line_count: int
 
 
-class TextLogTab(QWidget):
+class TextLogTab(DeferredLogTabMixin, QWidget):
     """Plain-text log viewer with search highlighting, severity filtering, auto-refresh, and log-level coloring."""
 
     purge_state_changed = Signal()
@@ -75,6 +78,7 @@ class TextLogTab(QWidget):
         file_path: Path,
         *,
         enable_severity_filter: bool = False,
+        defer_load: bool = False,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
@@ -83,6 +87,9 @@ class TextLogTab(QWidget):
         self._search_matches: list[QTextCursor] = []
         self._current_match_index = -1
         self._initial_shown = False
+        self._load_requested = False
+        self._load_generation = 0
+        self._load_worker: AsyncCallableWorker | None = None
         self._raw_text = ''
         self._prefix = ''
         self._entries: list[_LogEntry] = []
@@ -162,9 +169,19 @@ class TextLogTab(QWidget):
         self._watching_stopped: bool = False
         self._watcher = DebouncedFileWatcher(self, self.load_data)
 
-        # Initial load
-        self.load_data()
-        register_language_refresh(self, self._retranslate)
+        self._finish_deferred_load_init(defer_load=defer_load, on_language_refresh=self._retranslate)
+
+    @override
+    def refresh_purge_state(self) -> None:
+        """Update purge/open button availability quickly from disk metadata without reading the file."""
+        file_exists = self._file_path.is_file()
+        self._open_file_button.setEnabled(file_exists)
+        try:
+            has_content = file_exists and self._file_path.stat().st_size > 0
+        except OSError:
+            has_content = False
+        self._purge_button.setEnabled(has_content)
+        self.purge_state_changed.emit()
 
     def _build_truncated_prefix(self, file_size: int) -> str:
         """Build the localized truncation notice shown above truncated log contents."""
@@ -254,16 +271,6 @@ class TextLogTab(QWidget):
             if scrollbar:
                 scrollbar.setValue(scrollbar.maximum())
 
-    @property
-    def can_purge(self) -> bool:
-        """Return whether this log currently contains content to purge."""
-        return self._purge_button.isEnabled()
-
-    def stop_watching(self) -> None:
-        """Stop auto-refresh watcher from disk."""
-        self._watching_stopped = True
-        self._watcher.stop()
-
     def start_watching(self) -> None:
         """Start auto-refresh watcher from disk."""
         self._watcher.watch(files=[self._file_path], directories=[self._file_path.parent])
@@ -291,16 +298,17 @@ class TextLogTab(QWidget):
         self._copy_button.setEnabled(False)
         self._save_button.setEnabled(False)
 
+    @override
     def load_data(self) -> None:
-        """Read the text file and display its contents."""
-        file_exists = self._file_path.is_file()
-        self._open_file_button.setEnabled(file_exists)
-        try:
-            has_content = file_exists and self._file_path.stat().st_size > 0
-        except OSError:
-            has_content = False
-        self._purge_button.setEnabled(has_content)
-        self.purge_state_changed.emit()
+        """Asynchronously read and parse the text file off the GUI thread and display its contents."""
+        self._load_requested = True
+        self._load_generation += 1
+        generation = self._load_generation
+        self.refresh_purge_state()
+
+        if self._load_worker is not None and self._load_worker.isRunning():
+            self._load_worker.requestInterruption()
+
         if not self._file_path.exists():
             self._file_missing = True
             self._file_locked = False
@@ -310,39 +318,58 @@ class TextLogTab(QWidget):
             self._metadata_label.setText(file_metadata_text(self._file_path))
             return
 
-        try:
-            file_size = self._file_path.stat().st_size
-            self._file_missing = False
-            self._file_locked = False
-            self._truncated = file_size > LARGE_TEXT_FILE_LIMIT
-            self._truncated_file_size = file_size if self._truncated else None
+        file_path = self._file_path
+        parse_severity = self._enable_severity_filter
 
-            with self._file_path.open(encoding='utf-8', errors='replace') as file:
-                if self._truncated:
-                    file.seek(max(0, file_size - LARGE_TEXT_FILE_LIMIT))
-                    file.readline()  # Skip partial first line
-                text = file.read()
+        def _read_text_worker() -> tuple[str, int, bool, int, list[_LogEntry], bool]:
+            try:
+                file_size = file_path.stat().st_size
+                truncated = file_size > LARGE_TEXT_FILE_LIMIT
+                with file_path.open(encoding='utf-8', errors='replace') as file:
+                    if truncated:
+                        file.seek(max(0, file_size - LARGE_TEXT_FILE_LIMIT))
+                        file.readline()  # Skip partial first line
+                    text = file.read()
+                line_count = text.count('\n') + (1 if text and not text.endswith('\n') else 0)
+                entries = self._parse_entries(text) if parse_severity else []
+            except PermissionError:
+                return '', 0, False, 0, [], True
+            except OSError:
+                return '', 0, False, 0, [], False
+            return text, file_size, truncated, line_count, entries, False
 
-            self._raw_text = text
-            self._prefix = self._build_truncated_prefix(file_size) if self._truncated else ''
-            self._total_line_count = text.count('\n') + (1 if text and not text.endswith('\n') else 0)
+        worker = AsyncCallableWorker(_read_text_worker, name=f'TextLogLoad-{file_path.stem}')
 
-            if self._enable_severity_filter:
-                self._entries = self._parse_entries(text)
+        def _on_loaded(raw_outcome: object) -> None:
+            if not isValid(self) or generation != self._load_generation:
+                return
+            self._load_worker = None
+            text, file_size, truncated, line_count, entries, is_locked = cast(
+                'tuple[str, int, bool, int, list[_LogEntry], bool]',
+                raw_outcome,
+            )
+            if is_locked:
+                self._file_missing = False
+                self._file_locked = True
+                self._truncated_file_size = None
+                self._clear_viewer_state(tr('[Cannot read {filename}: file is locked]', filename=self._file_path.name))
+                self._line_count_label.setText('')
             else:
-                self._entries = []
+                self._file_missing = False
+                self._file_locked = False
+                self._truncated = truncated
+                self._truncated_file_size = file_size if truncated else None
+                self._raw_text = text
+                self._prefix = self._build_truncated_prefix(file_size) if truncated else ''
+                self._total_line_count = line_count
+                self._entries = entries
+                self._viewer.setPlaceholderText('')
+                self._apply_filter(preserve_scroll=True)
+            self._metadata_label.setText(file_metadata_text(self._file_path))
 
-            self._viewer.setPlaceholderText('')
-            self._apply_filter(preserve_scroll=True)
-
-        except PermissionError:
-            self._file_missing = False
-            self._file_locked = True
-            self._truncated_file_size = None
-            self._clear_viewer_state(tr('[Cannot read {filename}: file is locked]', filename=self._file_path.name))
-            self._line_count_label.setText('')
-
-        self._metadata_label.setText(file_metadata_text(self._file_path))
+        worker.result_ready.connect(_on_loaded)
+        self._load_worker = worker
+        worker.start()
 
     def _apply_filter(self, *, preserve_scroll: bool = True) -> None:
         """Filter log entries by current severity and update the viewer."""

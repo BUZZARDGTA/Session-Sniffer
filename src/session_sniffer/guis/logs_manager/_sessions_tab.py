@@ -6,6 +6,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import cast
 
 from pydantic import ValidationError
 from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPoint, QSignalBlocker, Qt, QTimer, QUrl
@@ -26,8 +27,10 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from session_sniffer.constants.standalone import TITLE
+from session_sniffer.guis._crashing_qthread import AsyncCallableWorker
 from session_sniffer.guis.delegates import ElidedTextTooltipDelegate
 from session_sniffer.guis.file_watch import DebouncedFileWatcher
 from session_sniffer.guis.live_language import register_language_refresh, set_i18n_colon_label
@@ -74,22 +77,22 @@ _GLOBAL_SEARCH_WORKERS = 16
 class SessionsLogTab(QWidget):
     """Browse and view session JSON files in a YYYY/MM/DD folder hierarchy."""
 
-    def __init__(self, sessions_dir: Path, parent: QWidget | None = None) -> None:
+    _current_file: Path | None = None
+    _saved_file_before_global_search: Path | None = None
+    _selected_path: Path | None = None
+
+    def __init__(self, sessions_dir: Path, parent: QWidget | None = None, *, defer_load: bool = False) -> None:
         """Initialize the sessions log tab for *sessions_dir*."""
         super().__init__(parent)
         self._sessions_dir = sessions_dir
-        self._current_file: Path | None = None
-        self._saved_file_before_global_search: Path | None = None
-        self._selected_path: Path | None = None
-        self._multi_selected: bool = False
-        self._global_search_active = False
+        self._multi_selected = self._global_search_active = self._load_requested = False
         self._current_rendered_text = ''
-        self._global_search_generation = 0
+        self._global_search_generation = self._loading_spinner_index = self._metadata_generation = 0
         self._global_search_thread: threading.Thread | None = None
         self._global_search_results_queue: queue.SimpleQueue[tuple[int, list[str], int, int]] = queue.SimpleQueue()
-        self._loading_spinner_index = 0
         self._cache_lock = threading.Lock()
         self._session_file_cache: dict[Path, CachedSessionFile] = {}
+        self._metadata_worker: AsyncCallableWorker | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 6, 6, 6)
@@ -107,37 +110,30 @@ class SessionsLogTab(QWidget):
         set_i18n_colon_label(column_label, 'Column')
         top_bar.addWidget(column_label)
         top_bar.addWidget(self._search_column_combo)
-
         self._global_search_checkbox = QCheckBox(tr('Search All Files'))
         self._global_search_checkbox.setToolTip(tr('Search across all session JSON files (read-only)'))
         self._global_search_checkbox.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._global_search_checkbox.toggled.connect(self._on_global_search_toggled)
         top_bar.addWidget(self._global_search_checkbox)
-
         self._match_label = QLabel('')
         top_bar.addWidget(self._match_label)
-
         self._loading_label = QLabel('')
         self._loading_label.setVisible(False)
         top_bar.addWidget(self._loading_label)
-
         self._file_info_label = QLabel('')
         top_bar.addWidget(self._file_info_label)
         layout.addLayout(top_bar)
 
         self._splitter = QSplitter(Qt.Orientation.Horizontal)
         self._sessions_dir.mkdir(parents=True, exist_ok=True)
-
         self._tree_container = QWidget()
         tree_container_layout = QVBoxLayout(self._tree_container)
         tree_container_layout.setContentsMargins(0, 0, 0, 0)
         tree_container_layout.setSpacing(0)
-
         self._fs_model = QFileSystemModel(self)
         self._fs_model.setRootPath(str(self._sessions_dir))
         self._fs_model.setNameFilters(['*.json'])
         self._fs_model.setNameFilterDisables(False)
-
         self._tree = QTreeView()
         self._tree.setModel(self._fs_model)
         self._tree.setRootIndex(self._fs_model.index(str(self._sessions_dir)))
@@ -156,7 +152,6 @@ class SessionsLogTab(QWidget):
             selection_model.currentChanged.connect(self._on_tree_current_changed)
         QShortcut(QKeySequence('Delete'), self._tree, context=Qt.ShortcutContext.WidgetShortcut).activated.connect(self._delete_selected)
         self._tree.setMinimumWidth(200)
-
         tree_container_layout.addWidget(self._tree)
         self._splitter.addWidget(self._tree_container)
 
@@ -170,7 +165,6 @@ class SessionsLogTab(QWidget):
         self._search_spinner_timer = QTimer(self)
         self._search_spinner_timer.setInterval(80)
         self._search_spinner_timer.timeout.connect(self._animate_search_spinner)
-
         self._search_poll_timer = QTimer(self)
         self._search_poll_timer.setInterval(40)
         self._search_poll_timer.timeout.connect(self._poll_global_search_result)
@@ -180,20 +174,17 @@ class SessionsLogTab(QWidget):
             layout, self._copy_all, self._save_as, save_tooltip=tr('Save the displayed file to a new location'),
         )
         button_row.addStretch()
-
         self._delete_button = QPushButton(QIcon(str(ICONS_DIR_PATH / 'remove.svg')), f" {tr('Delete')}")
         self._delete_button.setStyleSheet(DIALOG_DANGER_BUTTON_STYLESHEET)
         self._delete_button.setToolTip(tr('Delete the currently selected file or folder'))
         self._delete_button.setEnabled(False)
         self._delete_button.clicked.connect(self._delete_selected)
         button_row.addWidget(self._delete_button)
-
         self._open_location_button = QPushButton(QIcon(str(ICONS_DIR_PATH / 'folder.svg')), f" {tr('Open Folder Location')}")
         self._open_location_button.setStyleSheet(DIALOG_BUTTON_STYLESHEET)
         self._open_location_button.setToolTip(tr('Open the containing folder in your file manager'))
         self._open_location_button.clicked.connect(self._open_location)
         button_row.addWidget(self._open_location_button)
-
         self._open_file_button = QPushButton(QIcon(str(ICONS_DIR_PATH / 'file-text.svg')), f" {tr('Open File')}")
         self._open_file_button.setStyleSheet(DIALOG_BUTTON_STYLESHEET)
         self._open_file_button.setToolTip(tr('Open the selected log file in the default text editor'))
@@ -203,8 +194,19 @@ class SessionsLogTab(QWidget):
 
         self._watching_stopped: bool = False
         self._file_watcher = DebouncedFileWatcher(self, self._on_current_file_changed)
-        self.update_dir_metadata()
+        if not defer_load:
+            self.update_dir_metadata()
         register_language_refresh(self, self._retranslate)
+
+    @property
+    def is_loaded(self) -> bool:
+        """Return whether this tab has initiated at least one metadata scan."""
+        return self._load_requested
+
+    def ensure_loaded(self) -> None:
+        """Trigger the initial asynchronous metadata scan once when a deferred tab is first activated."""
+        if not self._load_requested:
+            self.update_dir_metadata()
 
     def _invalidate_rendered_cache(self) -> None:
         """Clear cached rendered text and parsed rows so previews re-render in the active language."""
@@ -272,10 +274,14 @@ class SessionsLogTab(QWidget):
                 self._on_current_file_changed()
 
     def stop_watching(self) -> None:
-        """Stop watching session files and cancel any in-flight global search."""
+        """Stop watching session files and cancel any in-flight global search or metadata scan."""
         self._watching_stopped = True
         self._file_watcher.stop()
         self._global_search_generation += 1
+        self._metadata_generation += 1
+        if self._metadata_worker is not None and self._metadata_worker.isRunning():
+            self._metadata_worker.cancel(0)
+        self._metadata_worker = None
         self._stop_loading_animation()
 
     def _get_selected_tree_paths(self) -> list[Path]:
@@ -302,35 +308,61 @@ class SessionsLogTab(QWidget):
         return paths
 
     def update_dir_metadata(self) -> None:
-        """Update the metadata label with total size and file count of the sessions directory."""
+        """Asynchronously compute total size and file count of the sessions directory off the GUI thread."""
+        self._load_requested = True
+        self._metadata_generation += 1
+        generation = self._metadata_generation
+        folder_target: Path | None = None
         if not self._multi_selected and self._selected_path is not None:
             if not self._selected_path.exists():
                 self._clear_tree_selection()
             elif self._selected_path.is_dir() and not self._global_search_active:
-                folder_size, folder_count = count_json_files_and_size(self._selected_path)
-                size_str = human_readable_size(folder_size)
+                folder_target = self._selected_path
+        if self._metadata_worker is not None and self._metadata_worker.isRunning():
+            self._metadata_worker.requestInterruption()
+        sessions_dir = self._sessions_dir
+
+        def _scan() -> tuple[bool, int, int, tuple[int, int] | None]:
+            folder_stats = count_json_files_and_size(folder_target) if folder_target is not None else None
+            if not sessions_dir.exists():
+                return False, 0, 0, folder_stats
+            return True, *count_json_files_and_size(sessions_dir), folder_stats
+
+        worker = AsyncCallableWorker(_scan, name='SessionsMetadataScan')
+
+        def _on_ready(raw_outcome: object) -> None:
+            if not isValid(self) or generation != self._metadata_generation:
+                return
+            self._metadata_worker = None
+            exists, total_size, file_count, folder_stats = cast('tuple[bool, int, int, tuple[int, int] | None]', raw_outcome)
+            if folder_stats is not None and folder_target is not None and self._selected_path == folder_target and not self._multi_selected and not self._global_search_active:
+                folder_size_str = human_readable_size(folder_stats[0])
                 self._file_info_label.setText(
                     tr_plural(
                         '{name}  (folder)  |  {size}  |  {count} json file',
                         '{name}  (folder)  |  {size}  |  {count} json files',
-                        folder_count,
-                        name=self._selected_path.name,
-                        size=size_str,
+                        folder_stats[1],
+                        name=folder_target.name,
+                        size=folder_size_str,
                     ),
                 )
-        if not self._sessions_dir.exists():
-            self._metadata_label.setText(tr('{name}  \u2014  Directory not found', name=self._sessions_dir.name))
-            return
-        total_size, file_count = count_json_files_and_size(self._sessions_dir)
-        self._metadata_label.setText(
-            tr_plural(
-                '{name}  |  {size}  |  {count} json file',
-                '{name}  |  {size}  |  {count} json files',
-                file_count,
-                name=self._sessions_dir.name,
-                size=human_readable_size(total_size),
-            ),
-        )
+            if not exists:
+                self._metadata_label.setText(tr('{name}  \u2014  Directory not found', name=self._sessions_dir.name))
+                return
+            total_size_str = human_readable_size(total_size)
+            self._metadata_label.setText(
+                tr_plural(
+                    '{name}  |  {size}  |  {count} json file',
+                    '{name}  |  {size}  |  {count} json files',
+                    file_count,
+                    name=self._sessions_dir.name,
+                    size=total_size_str,
+                ),
+            )
+
+        worker.result_ready.connect(_on_ready)
+        self._metadata_worker = worker
+        worker.start()
 
     def _on_tree_clicked(self, _index: QModelIndex) -> None:
         self._sync_tree_selection()

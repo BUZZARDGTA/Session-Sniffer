@@ -1,10 +1,11 @@
 """Shared constants and helper functions for the Logs Manager dialog."""
 
+import csv
 import shutil
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, cast, override
 
-from PySide6.QtCore import QModelIndex, QPersistentModelIndex, QSortFilterProxyModel, QTimer, QUrl
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, QSortFilterProxyModel, Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QColor,
     QDesktopServices,
@@ -32,7 +33,7 @@ from session_sniffer.constants.local import CRASH_LOG_PATH, DEBUG_LOG_PATH
 from session_sniffer.constants.standalone import TITLE
 from session_sniffer.constants.standard import LOCAL_TZ
 from session_sniffer.guis.fonts import get_monospace_font
-from session_sniffer.guis.live_language import register_language_refresh, set_i18n_colon_label
+from session_sniffer.guis.live_language import CANONICAL_HEADER_ROLE, register_language_refresh, set_i18n_colon_label
 from session_sniffer.guis.loading_overlay import run_blocking_with_loading
 from session_sniffer.guis.stylesheets import DIALOG_BUTTON_STYLESHEET, DIALOG_DANGER_BUTTON_STYLESHEET
 from session_sniffer.guis.theming import ICONS_DIR_PATH, themed_qcolor, themed_text_qcolor
@@ -50,6 +51,9 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from pathlib import Path
     from typing import Any
+
+    from session_sniffer.guis._crashing_qthread import AsyncCallableWorker
+    from session_sniffer.guis.file_watch import DebouncedFileWatcher
 
 MAX_CSV_ROWS = 50_000
 LARGE_TEXT_FILE_LIMIT = 5 * BYTES_PER_UNIT * BYTES_PER_UNIT  # 5 MB
@@ -165,8 +169,192 @@ class LogLevelHighlighter(QSyntaxHighlighter):
 
 
 # ---------------------------------------------------------------------------
-# Multi-column filter proxy for CSV tables
+# Lightweight CSV table model and filter proxy
 # ---------------------------------------------------------------------------
+
+
+def parse_csv_log_file(file_path: Path) -> tuple[list[str] | None, list[list[str]], int, bool, str | None]:
+    """Read *file_path* up to `MAX_CSV_ROWS`, returning `(headers, valid_rows, skipped, truncated, error)`."""
+    try:
+        with file_path.open(newline='', encoding='utf-8', errors='replace') as file:
+            reader = csv.reader(line.replace('\x00', '') for line in file)
+            file_headers = next(reader, None)
+            if file_headers is None:
+                return None, [], 0, False, None
+            skipped = 0
+            truncated = False
+            valid_rows: list[list[str]] = []
+            for row_num, row in enumerate(reader):
+                if row_num >= MAX_CSV_ROWS:
+                    truncated = True
+                    break
+                if len(row) != len(file_headers):
+                    skipped += 1
+                    continue
+                valid_rows.append(row)
+            return file_headers, valid_rows, skipped, truncated, None
+    except (OSError, csv.Error) as e:
+        return None, [], 0, False, str(e)
+
+
+def file_has_csv_rows(file_path: Path) -> bool:
+    """Return `True` when *file_path* exists and contains at least one non-empty data line after its header."""
+    if not file_path.is_file():
+        return False
+    try:
+        with file_path.open(encoding='utf-8', errors='replace') as file:
+            if not file.readline():
+                return False
+            return any(line.strip() for line in file)
+    except OSError:
+        return False
+
+
+class DeferredLogTabMixin:
+    """Shared deferred-loading, watcher-teardown, and purge-button state mixin for log tabs."""
+
+    _load_requested: bool = False
+    _load_generation: int = 0
+    _load_worker: AsyncCallableWorker | None = None
+    _watching_stopped: bool = False
+    _watcher: DebouncedFileWatcher
+    _purge_button: QPushButton
+
+    def load_data(self) -> None:
+        """Load tab data from disk (implemented by concrete log tab subclasses)."""
+        raise NotImplementedError
+
+    def refresh_purge_state(self) -> None:
+        """Update purge/open button state quickly from disk metadata."""
+        raise NotImplementedError
+
+    def _finish_deferred_load_init(self, *, defer_load: bool, on_language_refresh: Callable[[], None]) -> None:
+        """Perform either deferred purge-state check or immediate load and register live language refresh."""
+        if defer_load:
+            self.refresh_purge_state()
+        else:
+            self.load_data()
+        register_language_refresh(cast('QWidget', self), on_language_refresh)
+
+    @property
+    def is_loaded(self) -> bool:
+        """Return whether this tab has initiated at least one load from disk."""
+        return self._load_requested
+
+    def ensure_loaded(self) -> None:
+        """Trigger the initial asynchronous load once when a deferred tab is first activated."""
+        if not self._load_requested:
+            self.load_data()
+
+    @property
+    def can_purge(self) -> bool:
+        """Return whether this log currently contains purgeable content."""
+        return self._purge_button.isEnabled()
+
+    def stop_watching(self) -> None:
+        """Stop auto-refresh watcher and cancel any in-flight background log load."""
+        self._watching_stopped = True
+        self._watcher.stop()
+        self._load_generation += 1
+        if self._load_worker is not None and self._load_worker.isRunning():
+            self._load_worker.cancel(0)
+        self._load_worker = None
+
+
+class CsvTableModel(QAbstractTableModel):
+    """Lightweight read-only table model backed directly by Python string rows (zero per-cell `QStandardItem` overhead)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._raw_headers: list[str] = []
+        self._display_headers: list[str] = []
+        self._rows: list[list[str]] = []
+
+    def set_headers(self, raw_headers: Sequence[str], display_fn: Callable[[str], str]) -> None:
+        """Update canonical and localized horizontal header labels."""
+        new_raw = list(raw_headers)
+        new_display = [display_fn(header) for header in new_raw]
+        if len(new_raw) != len(self._raw_headers):
+            self.beginResetModel()
+            self._raw_headers = new_raw
+            self._display_headers = new_display
+            self.endResetModel()
+            return
+        self._raw_headers = new_raw
+        self._display_headers = new_display
+        if new_raw:
+            self.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, len(new_raw) - 1)
+
+    def set_rows(self, rows: list[list[str]]) -> None:
+        """Replace all table rows atomically in a single model reset."""
+        self.beginResetModel()
+        self._rows = rows
+        self.endResetModel()
+
+    def clear_rows(self) -> None:
+        """Remove all rows from the model."""
+        if not self._rows:
+            return
+        self.beginResetModel()
+        self._rows = []
+        self.endResetModel()
+
+    def remove_rows(self, sorted_descending_rows: Sequence[int]) -> None:
+        """Remove specific source row indices (in descending order) while keeping model indices coherent."""
+        for row_index in sorted_descending_rows:
+            if 0 <= row_index < len(self._rows):
+                self.beginRemoveRows(QModelIndex(), row_index, row_index)
+                del self._rows[row_index]
+                self.endRemoveRows()
+
+    def row_values(self, row: int) -> Sequence[str]:
+        """Return the cell strings for *row*, or an empty tuple if out of range."""
+        if 0 <= row < len(self._rows):
+            return self._rows[row]
+        return ()
+
+    def rows(self) -> list[list[str]]:
+        """Return the backing list of row string lists."""
+        return self._rows
+
+    @override
+    def rowCount(self, parent: QModelIndex | QPersistentModelIndex | None = None) -> int:
+        if parent is not None and parent.isValid():
+            return 0
+        return len(self._rows)
+
+    @override
+    def columnCount(self, parent: QModelIndex | QPersistentModelIndex | None = None) -> int:
+        if parent is not None and parent.isValid():
+            return 0
+        return len(self._raw_headers)
+
+    @override
+    def data(self, index: QModelIndex | QPersistentModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> object:
+        if not index.isValid() or role != Qt.ItemDataRole.DisplayRole:
+            return None
+        row = index.row()
+        column = index.column()
+        if 0 <= row < len(self._rows):
+            row_cells = self._rows[row]
+            if 0 <= column < len(row_cells):
+                return row_cells[column]
+        return ''
+
+    @override
+    def headerData(
+        self,
+        section: int,
+        orientation: Qt.Orientation,
+        role: int = Qt.ItemDataRole.DisplayRole,
+    ) -> object:
+        if orientation != Qt.Orientation.Horizontal or section < 0 or section >= len(self._raw_headers):
+            return None
+        if role == Qt.ItemDataRole.DisplayRole:
+            return self._display_headers[section]
+        if role == CANONICAL_HEADER_ROLE:
+            return self._raw_headers[section]
+        return None
 
 
 class MultiColumnFilterProxy(QSortFilterProxyModel):
@@ -202,14 +390,23 @@ class MultiColumnFilterProxy(QSortFilterProxyModel):
 
     def _ensure_rows_indexed(self) -> None:
         source_model = self.sourceModel()
-        if not isinstance(source_model, QStandardItemModel):
-            return
         row_count = source_model.rowCount()
         if len(self._rows_raw) == row_count:
             return
+        if isinstance(source_model, CsvTableModel):
+            self.set_source_rows(source_model.rows())
+            return
+        if isinstance(source_model, QStandardItemModel):
+            col_count = source_model.columnCount()
+            raw_rows = [
+                tuple((item.text() if (item := source_model.item(r, c)) else '') for c in range(col_count))
+                for r in range(row_count)
+            ]
+            self.set_source_rows(raw_rows)
+            return
         col_count = source_model.columnCount()
         raw_rows = [
-            tuple((item.text() if (item := source_model.item(r, c)) else '') for c in range(col_count))
+            tuple(str(source_model.data(source_model.index(r, c), Qt.ItemDataRole.DisplayRole) or '') for c in range(col_count))
             for r in range(row_count)
         ]
         self.set_source_rows(raw_rows)

@@ -5,6 +5,7 @@ import os
 import shutil
 from dataclasses import dataclass
 from datetime import datetime
+from operator import itemgetter
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -19,6 +20,7 @@ from session_sniffer.text_utils import format_single_border_table
 
 if TYPE_CHECKING:
     import threading
+    from collections.abc import Iterator
     from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -88,31 +90,48 @@ class CachedSessionFile:
     table_rows: tuple[CachedTableRow, ...] | None = None
 
 
-def collect_session_json_files(directory: Path) -> list[tuple[Path, int, int]]:
-    """Return sorted `(file_path, mtime_ns, size)` tuples for all `.json` files under *directory*."""
-    if not directory.is_dir():
-        return []
-    collected: list[tuple[Path, int, int]] = []
+def _iter_session_json_entries(directory: Path) -> Iterator[os.DirEntry[str]]:
+    """Yield `.json` file `DirEntry` objects under *directory* without following symlinks."""
     stack = [str(directory)]
     while stack:
         try:
-            with os.scandir(stack.pop()) as it:
-                for entry in it:
-                    if entry.is_dir(follow_symlinks=False):
-                        stack.append(entry.path)
-                    elif entry.name.endswith('.json') and entry.is_file(follow_symlinks=False):
-                        st = entry.stat(follow_symlinks=False)
-                        collected.append((Path(entry.path), st.st_mtime_ns, st.st_size))
+            with os.scandir(stack.pop()) as entries:
+                for entry in entries:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            stack.append(entry.path)
+                        elif entry.name.endswith('.json') and entry.is_file(follow_symlinks=False):
+                            yield entry
+                    except OSError:
+                        continue
         except OSError:
             continue
-    collected.sort(key=lambda item: item[0])
+
+
+def collect_session_json_files(directory: Path) -> list[tuple[Path, int, int]]:
+    """Return sorted `(file_path, mtime_ns, size)` tuples for all `.json` files under *directory*."""
+    collected: list[tuple[Path, int, int]] = []
+    for entry in _iter_session_json_entries(directory):
+        try:
+            stat_result = entry.stat(follow_symlinks=False)
+        except OSError:
+            continue
+        collected.append((Path(entry.path), stat_result.st_mtime_ns, stat_result.st_size))
+    collected.sort(key=itemgetter(0))
     return collected
 
 
 def count_json_files_and_size(directory: Path) -> tuple[int, int]:
     """Return `(total_bytes, file_count)` for all `.json` files under *directory*."""
-    files = collect_session_json_files(directory)
-    return sum(size for _, _, size in files), len(files)
+    total_size = 0
+    file_count = 0
+    for entry in _iter_session_json_entries(directory):
+        try:
+            total_size += entry.stat(follow_symlinks=False).st_size
+            file_count += 1
+        except OSError:
+            continue
+    return total_size, file_count
 
 
 def normalize_fs_path(path: Path) -> str:

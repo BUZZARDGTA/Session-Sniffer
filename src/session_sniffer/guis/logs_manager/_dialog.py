@@ -76,6 +76,7 @@ class LogsManager(QDialog):
                 on_reset_persisted_widths=partial(clear_table_layout, 'logs_manager_userip', reset_widths=True),
                 on_reset_persisted_order=partial(clear_table_layout, 'logs_manager_userip', reset_order=True),
             ),
+            defer_load=True,
         )
         tabs.addTab(self._userip_tab, QIcon(str(ICONS_DIR_PATH / 'database.svg')), tr('UserIP Logging'))
 
@@ -89,6 +90,7 @@ class LogsManager(QDialog):
                 on_reset_persisted_widths=partial(clear_table_layout, 'logs_manager_detection', reset_widths=True),
                 on_reset_persisted_order=partial(clear_table_layout, 'logs_manager_detection', reset_order=True),
             ),
+            defer_load=True,
         )
         tabs.addTab(self._detection_tab, QIcon(str(ICONS_DIR_PATH / 'bell.svg')), tr('Detection Logging'))
         self._protection_tab = CsvLogTab(
@@ -101,14 +103,15 @@ class LogsManager(QDialog):
                 on_reset_persisted_widths=partial(clear_table_layout, 'logs_manager_protection', reset_widths=True),
                 on_reset_persisted_order=partial(clear_table_layout, 'logs_manager_protection', reset_order=True),
             ),
+            defer_load=True,
         )
         tabs.addTab(self._protection_tab, QIcon(str(ICONS_DIR_PATH / 'shield.svg')), tr('Protection Logging'))
 
-        self._sessions_tab = SessionsLogTab(sessions_dir=SESSIONS_LOGGING_DIR_PATH)
+        self._sessions_tab = SessionsLogTab(sessions_dir=SESSIONS_LOGGING_DIR_PATH, defer_load=True)
         tabs.addTab(self._sessions_tab, QIcon(str(ICONS_DIR_PATH / 'folder.svg')), tr('Sessions Logging'))
-        self._debug_tab = TextLogTab(file_path=DEBUG_LOG_PATH, enable_severity_filter=True)
+        self._debug_tab = TextLogTab(file_path=DEBUG_LOG_PATH, enable_severity_filter=True, defer_load=True)
         tabs.addTab(self._debug_tab, QIcon(str(ICONS_DIR_PATH / 'bug.svg')), tr('Debug Log'))
-        self._crash_tab = TextLogTab(file_path=CRASH_LOG_PATH)
+        self._crash_tab = TextLogTab(file_path=CRASH_LOG_PATH, defer_load=True)
         tabs.addTab(self._crash_tab, QIcon(str(ICONS_DIR_PATH / 'triangle-alert.svg')), tr('Crash Log'))
 
         if gui_state is not None:
@@ -135,6 +138,7 @@ class LogsManager(QDialog):
         self._all_tabs = (self._userip_tab, self._detection_tab, self._protection_tab, self._sessions_tab, self._debug_tab, self._crash_tab)
 
         self._tabs = tabs
+        self._tabs.currentChanged.connect(self._on_tab_changed)
         root_layout.addWidget(tabs, stretch=1)
 
         # --- Bottom button row ---
@@ -166,7 +170,17 @@ class LogsManager(QDialog):
         self._close_button = close_button
 
         root_layout.addLayout(button_row)
+        self._on_tab_changed(self._tabs.currentIndex())
         register_language_refresh(self, self._retranslate)
+
+    def _on_tab_changed(self, index: int) -> None:
+        """Lazily load and start watching a log tab when it becomes active."""
+        if 0 <= index < len(self._all_tabs):
+            tab = self._all_tabs[index]
+            was_loaded = tab.is_loaded
+            tab.ensure_loaded()
+            if not was_loaded and self.isVisible():
+                tab.start_watching()
 
     def _retranslate(self) -> None:
         """Refresh the dialog title, tab titles, and bottom action buttons after a language change."""
@@ -289,7 +303,10 @@ class LogsManager(QDialog):
         def _on_purge_done(outcome: tuple[list[str], list[str]]) -> None:
             purged, errors = outcome
             for tab in self._purgeable_tabs:
-                tab.load_data()
+                if tab.is_loaded:
+                    tab.load_data()
+                else:
+                    tab.refresh_purge_state()
 
             parts: list[str] = []
             if purged:
@@ -342,9 +359,10 @@ class LogsManager(QDialog):
             gui_state.save()
 
     def _start_all_watchers(self) -> None:
-        """Start filesystem watchers for all tabs."""
+        """Start filesystem watchers for all tabs that have already been loaded."""
         for tab in self._all_tabs:
-            tab.start_watching()
+            if tab.is_loaded:
+                tab.start_watching()
 
     def _stop_all_watchers(self) -> None:
         """Stop filesystem watchers for all tabs."""
