@@ -143,7 +143,7 @@ class SettingsDialogLookyMixin(QDialog):
         if isinstance(preset_widget, QComboBox):
             return combo_canonical_value(preset_widget)
         raw_value = self._pending_values.get('capture_feature_set', self._old_values.get('capture_feature_set'))
-        return raw_value if isinstance(raw_value, str) else 'GTA V'
+        return raw_value if isinstance(raw_value, str) and raw_value else 'None'
 
     def _apply_looky_info_text(self) -> None:
         """Apply localized RichText content to the Looky System info banner."""
