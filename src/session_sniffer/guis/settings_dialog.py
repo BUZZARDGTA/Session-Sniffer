@@ -67,11 +67,10 @@ from session_sniffer.guis._settings_widget_builders import (
     create_string_tuple_widget,
     create_text_widget,
     create_third_party_servers_split_widget,
-    format_setting_tooltip,
     set_combo_by_canonical,
 )
 from session_sniffer.guis.color_picker_dialog import ColorPickerButton
-from session_sniffer.guis.live_language import register_language_refresh, set_i18n_colon_label, set_live_follow_system_language_checkbox
+from session_sniffer.guis.live_language import register_language_refresh, set_live_follow_system_language_checkbox
 from session_sniffer.guis.process_selector_widget import ProcessSelectorWidget
 from session_sniffer.guis.stylesheets import (
     DIALOG_BUTTON_STYLESHEET,
@@ -136,6 +135,9 @@ class SettingsDialog(
         self._labels: dict[str, QLabel] = {}
         self._old_values: dict[str, SettingValue] = {key: getattr(Settings, key) for key in SETTING_METADATA}
         self._initial_values: dict[str, SettingValue] = dict(self._old_values)
+        self._pending_values: dict[str, SettingValue] = dict(self._old_values)
+        self._built_categories: set[str] = set()
+        self._tab_pages: dict[str, QWidget] = {}
         self._changed_settings: set[str] = set()
         self._saved = self._loading_settings = self._pending_webhook_message_ids_reset = False
         self._manual_gui_language: str = normalize_language_code(Settings.gui_language) or 'en'
@@ -158,16 +160,23 @@ class SettingsDialog(
             self._labels,
             lambda: ip if isinstance(ip := self._old_values.get('capture_ip_address'), str) and is_ipv4_address(ip) else None,
         )
-        for i, category in enumerate(SETTING_CATEGORIES_ORDER):
-            tab_widget = self._build_tab(category)
-            tab_widget.setProperty('category', category)
-            icon_name = SETTINGS_CATEGORY_ICONS.get(category)
-            if icon_name is not None:
-                self._tabs.addTab(tab_widget, QIcon(str(ICONS_DIR_PATH / icon_name)), tr(category))
-            else:
-                self._tabs.addTab(tab_widget, tr(category))
-            if category == 'GTA V':
-                self._game_tab_index = i
+        with QSignalBlocker(self._tabs):
+            for i, category in enumerate(SETTING_CATEGORIES_ORDER):
+                placeholder_page = QWidget()
+                placeholder_page.setProperty('category', category)
+                self._tab_pages[category] = placeholder_page
+                icon_name = SETTINGS_CATEGORY_ICONS.get(category)
+                if icon_name is not None:
+                    self._tabs.addTab(placeholder_page, QIcon(str(ICONS_DIR_PATH / icon_name)), tr(category))
+                else:
+                    self._tabs.addTab(placeholder_page, tr(category))
+                if category == 'GTA V':
+                    self._game_tab_index = i
+
+            self._sync_game_tab_visibility(self._current_feature_set())
+            if win_state is not None and win_state.active_tab_key is not None:
+                self.select_category(win_state.active_tab_key)
+
         self._tabs.currentChanged.connect(self._on_tab_changed)
         root_layout.addWidget(self._tabs)
 
@@ -223,72 +232,10 @@ class SettingsDialog(
         self._button_row = button_row
         root_layout.addLayout(button_row)
 
-        self._connect_widget_change_signals()
-        self._load_current_values()
-        self._sync_loaded_process_baseline()
+        initial_category = self._tabs.currentWidget().property('category')
+        if isinstance(initial_category, str) and initial_category:
+            self._ensure_tab_built(initial_category)
         self._update_restart_notice()
-
-        # Force the webhook enable cascade once even if the value matches the
-        # default (in which case `setChecked` would not fire `toggled`).
-        webhook_enabled_widget = self._widgets.get('discord_webhook_enabled')
-        if isinstance(webhook_enabled_widget, QCheckBox):
-            webhook_enabled_widget.toggled.emit(webhook_enabled_widget.isChecked())
-
-        # Show/hide Session Host Detection based on Feature Set.
-        preset_widget = self._widgets.get('capture_feature_set')
-        if isinstance(preset_widget, QComboBox):
-            preset_widget.currentIndexChanged.connect(lambda _index=0, pw=preset_widget: self._on_feature_set_changed(combo_canonical_value(pw)))
-            self._on_feature_set_changed(combo_canonical_value(preset_widget))
-
-        if win_state is not None and win_state.active_tab_key is not None:
-            self.select_category(win_state.active_tab_key)
-
-        # Show/hide Account Information based on API key presence.
-        api_key_widget = self._widgets.get('looky_api_key')
-        if isinstance(api_key_widget, QLineEdit):
-            api_key_widget.textChanged.connect(self._on_looky_api_key_changed)
-            api_key_widget.installEventFilter(self)
-            self._on_looky_api_key_changed(api_key_widget.text())
-
-        # Update Session tab controls and labels based on the Disconnected Players toggle.
-        disconnected_enabled_widget = self._widgets.get('gui_disconnected_players_enabled')
-        if isinstance(disconnected_enabled_widget, QCheckBox):
-            disconnected_enabled_widget.toggled.connect(self._on_disconnected_players_enabled_toggled)
-            self._on_disconnected_players_enabled_toggled()
-
-        # Enable/disable shortcut groups based on the master Enable Shortcuts toggle.
-        shortcuts_enabled_widget = self._widgets.get('shortcuts_enabled')
-        if isinstance(shortcuts_enabled_widget, QCheckBox):
-            shortcuts_enabled_widget.toggled.connect(self._on_shortcuts_enabled_toggled)
-            self._on_shortcuts_enabled_toggled()
-
-        # Enable/disable High Rate Monitor threshold and Spike Alert fields dynamically.
-        hrm_mode_widget = self._widgets.get('high_rate_monitor_mode')
-        if isinstance(hrm_mode_widget, QComboBox):
-            hrm_mode_widget.currentIndexChanged.connect(lambda _index=0, hw=hrm_mode_widget: self._on_high_rate_monitor_mode_changed(combo_canonical_value(hw)))
-        spike_mode_widget = self._widgets.get('high_rate_monitor_spike_sound_mode')
-        if isinstance(spike_mode_widget, QComboBox):
-            spike_mode_widget.currentIndexChanged.connect(lambda _index=0: self._update_spike_alerts_state())
-        spike_volume_widget = self._widgets.get('high_rate_monitor_spike_sound_volume')
-        if isinstance(spike_volume_widget, QSpinBox):
-            spike_volume_widget.valueChanged.connect(lambda _value=0: self._update_spike_alerts_state())
-        for spike_toggle_key in ('high_rate_monitor_spike_sound_enabled', 'high_rate_monitor_spike_visual_alert'):
-            spike_toggle = self._widgets.get(spike_toggle_key)
-            if isinstance(spike_toggle, QCheckBox):
-                spike_toggle.toggled.connect(lambda _checked=False: self._update_spike_alerts_state())
-        self._update_high_rate_monitor_mode_state()
-        self._webserver_section.connect_signals()
-
-        # Wire live language preview & Follow System Language toggling (never mutates Settings until Save).
-        lang_widget = self._widgets.get('gui_language')
-        if isinstance(lang_widget, QComboBox):
-            lang_widget.currentIndexChanged.connect(self._on_gui_language_changed)
-
-        follow_lang_widget = self._widgets.get('gui_language_follow_system')
-        if isinstance(follow_lang_widget, QCheckBox):
-            follow_lang_widget.toggled.connect(self._on_follow_system_language_toggled)
-            set_live_follow_system_language_checkbox(follow_lang_widget)
-            self._sync_follow_system_language_ui_state()
 
         register_language_refresh(self, self._on_language_refreshed)
 
@@ -296,9 +243,108 @@ class SettingsDialog(
     # Tab / widget construction
     # ------------------------------------------------------------------
 
-    def _build_tab(self, category: str) -> QWidget:
-        """Create one tab page containing all settings for *category*."""
-        page = QWidget()
+    @override
+    def _cancel_background_workers(self) -> None:
+        """Cancel any in-flight tab background workers (Web Server probes and Process Selector scan)."""
+        self._webserver_section.cancel_pending_probes()
+        process_selector = self._widgets.get('capture_filter_process_pid')
+        if isinstance(process_selector, ProcessSelectorWidget):
+            process_selector.cancel_pending_scan()
+
+    def _ensure_tab_built(self, category: str) -> bool:
+        """Lazily construct, wire, and populate *category* on first visit; return `True` if newly built."""
+        if category in self._built_categories:
+            return False
+        page = self._tab_pages.get(category)
+        if page is None:
+            return False
+        self._built_categories.add(category)
+        self._populate_tab_page(page, category)
+        category_keys = [key for key, meta in SETTING_METADATA.items() if meta.category == category and not meta.hidden and key in self._widgets]
+        self._connect_widget_change_signals_for_keys(category_keys)
+
+        self._loading_settings = True
+        try:
+            if category == 'Themes':
+                self._refresh_theme_combo_options()
+            for key in category_keys:
+                self._set_widget_value(
+                    key,
+                    self._widgets[key],
+                    self._pending_values.get(key),
+                    source_getter=self._pending_values.get,
+                    allow_sync_process_scan=False,
+                )
+            self._wire_category_post_build(category)
+        finally:
+            self._loading_settings = False
+        return True
+
+    def _wire_category_post_build(self, category: str) -> None:
+        """Connect category-specific cross-widget cascades and launch deferred background probes after building *category*."""
+        if category == 'General':
+            lang_widget = self._widgets.get('gui_language')
+            if isinstance(lang_widget, QComboBox):
+                lang_widget.currentIndexChanged.connect(self._on_gui_language_changed)
+            follow_lang_widget = self._widgets.get('gui_language_follow_system')
+            if isinstance(follow_lang_widget, QCheckBox):
+                follow_lang_widget.toggled.connect(self._on_follow_system_language_toggled)
+                set_live_follow_system_language_checkbox(follow_lang_widget)
+                self._sync_follow_system_language_ui_state()
+        elif category == 'Themes':
+            self._sync_selected_theme_card()
+        elif category == 'Shortcuts':
+            shortcuts_enabled_widget = self._widgets.get('shortcuts_enabled')
+            if isinstance(shortcuts_enabled_widget, QCheckBox):
+                shortcuts_enabled_widget.toggled.connect(self._on_shortcuts_enabled_toggled)
+                self._on_shortcuts_enabled_toggled()
+        elif category == 'Capture':
+            preset_widget = self._widgets.get('capture_feature_set')
+            if isinstance(preset_widget, QComboBox):
+                preset_widget.currentIndexChanged.connect(lambda _index=0, pw=preset_widget: self._on_feature_set_changed(combo_canonical_value(pw)))
+                self._on_feature_set_changed(combo_canonical_value(preset_widget))
+            process_selector = self._widgets.get('capture_filter_process_pid')
+            if isinstance(process_selector, ProcessSelectorWidget):
+                self._sync_loaded_process_baseline()
+                process_selector.background_scan_completed.connect(self._on_process_background_scan_completed)
+                process_selector.refresh_process_list(show_overlay=False)
+        elif category == 'Session':
+            disconnected_enabled_widget = self._widgets.get('gui_disconnected_players_enabled')
+            if isinstance(disconnected_enabled_widget, QCheckBox):
+                disconnected_enabled_widget.toggled.connect(self._on_disconnected_players_enabled_toggled)
+                self._on_disconnected_players_enabled_toggled()
+        elif category == 'Columns':
+            self._update_sort_column_options()
+        elif category == 'Discord':
+            webhook_enabled_widget = self._widgets.get('discord_webhook_enabled')
+            if isinstance(webhook_enabled_widget, QCheckBox):
+                webhook_enabled_widget.toggled.emit(webhook_enabled_widget.isChecked())
+        elif category == 'Web Server':
+            self._webserver_section.connect_signals()
+        elif category == 'GTA V':
+            api_key_widget = self._widgets.get('looky_api_key')
+            if isinstance(api_key_widget, QLineEdit):
+                api_key_widget.textChanged.connect(self._on_looky_api_key_changed)
+                api_key_widget.installEventFilter(self)
+                self._on_looky_api_key_changed(api_key_widget.text())
+            hrm_mode_widget = self._widgets.get('high_rate_monitor_mode')
+            if isinstance(hrm_mode_widget, QComboBox):
+                hrm_mode_widget.currentIndexChanged.connect(lambda _index=0, hw=hrm_mode_widget: self._on_high_rate_monitor_mode_changed(combo_canonical_value(hw)))
+            spike_mode_widget = self._widgets.get('high_rate_monitor_spike_sound_mode')
+            if isinstance(spike_mode_widget, QComboBox):
+                spike_mode_widget.currentIndexChanged.connect(lambda _index=0: self._update_spike_alerts_state())
+            spike_volume_widget = self._widgets.get('high_rate_monitor_spike_sound_volume')
+            if isinstance(spike_volume_widget, QSpinBox):
+                spike_volume_widget.valueChanged.connect(lambda _value=0: self._update_spike_alerts_state())
+            for spike_toggle_key in ('high_rate_monitor_spike_sound_enabled', 'high_rate_monitor_spike_visual_alert'):
+                spike_toggle = self._widgets.get(spike_toggle_key)
+                if isinstance(spike_toggle, QCheckBox):
+                    spike_toggle.toggled.connect(lambda _checked=False: self._update_spike_alerts_state())
+            self._on_feature_set_changed(self._current_feature_set())
+            self._update_high_rate_monitor_mode_state()
+
+    def _populate_tab_page(self, page: QWidget, category: str) -> None:
+        """Populate placeholder *page* with all settings widgets belonging to *category*."""
         page_layout = QVBoxLayout(page)
 
         scroll = QScrollArea()
@@ -393,8 +439,6 @@ class SettingsDialog(
         scroll.setWidget(container)
         page_layout.addWidget(scroll)
 
-        return page
-
     def _add_setting_row(self, form: QFormLayout, key: str, meta: SettingMeta) -> None:
         """Create a widget for *key* and append a labeled row to *form*."""
         widget = self._create_widget(key, meta)
@@ -444,116 +488,30 @@ class SettingsDialog(
 
         form.addRow(label, widget)
 
-    def _on_feature_set_changed(self, feature_set: str) -> None:
-        """Show or hide feature-set-dependent tabs and update dynamic game tab title."""
-        is_gta5 = feature_set == 'GTA V'
-        is_rdr2 = feature_set == 'RDR2'
-        is_supported_game = is_gta5 or is_rdr2
-
+    def _sync_game_tab_visibility(self, feature_set: str) -> None:
+        """Show or hide the game tab and update its title for *feature_set*."""
+        is_supported_game = feature_set in ('GTA V', 'RDR2')
         if self._game_tab_index != -1:
             self._tabs.setTabVisible(self._game_tab_index, is_supported_game)
             if is_supported_game:
                 self._tabs.setTabText(self._game_tab_index, tr(feature_set))
 
-        self._looky_group_box.setVisible(is_gta5)
+    def _on_feature_set_changed(self, feature_set: str) -> None:
+        """Show or hide feature-set-dependent tabs and update dynamic game tab title."""
+        is_gta5 = feature_set == 'GTA V'
+        self._sync_game_tab_visibility(feature_set)
+
+        if self._looky_group_box is not None:
+            self._looky_group_box.setVisible(is_gta5)
         if self._session_relays_group_box is not None:
             self._session_relays_group_box.setVisible(is_gta5)
         if is_gta5:
-            api_key_widget = self._widgets.get('looky_api_key')
-            self._on_looky_api_key_changed(api_key_widget.text() if isinstance(api_key_widget, QLineEdit) else '')
+            if isinstance(api_key_widget := self._widgets.get('looky_api_key'), QLineEdit):
+                self._on_looky_api_key_changed(api_key_widget.text())
         else:
             self._verify_debounce.stop()
             if self._verify_worker is not None and self._verify_worker.isRunning():
                 self._verify_worker.cancel()
-
-    def _on_disconnected_players_enabled_toggled(self) -> None:
-        """Update dependent controls and labels based on the Disconnected Players toggle."""
-        disconnected_enabled_widget = self._widgets.get('gui_disconnected_players_enabled')
-        checked = isinstance(disconnected_enabled_widget, QCheckBox) and disconnected_enabled_widget.isChecked()
-
-        connected_rpp_label = self._labels.get('gui_connected_table_rows_per_page')
-        connected_rpp_widget = self._widgets.get('gui_connected_table_rows_per_page')
-        if connected_rpp_label is not None:
-            set_i18n_colon_label(connected_rpp_label, 'Connected Rows Per Page' if checked else 'Rows Per Page')
-            rpp_tooltip = (
-                tr('Maximum rows per page in the connected-players table. 0 = show all.')
-                if checked
-                else tr('Maximum rows per page in the players table. 0 = show all.')
-            )
-            connected_rpp_label.setToolTip(rpp_tooltip)
-            if connected_rpp_widget is not None:
-                connected_rpp_widget.setToolTip(rpp_tooltip)
-
-        connected_sort_col_label = self._labels.get('gui_connected_table_sort_column')
-        if connected_sort_col_label is not None:
-            set_i18n_colon_label(connected_sort_col_label, 'Connected Sort Column' if checked else 'Sort Column')
-        connected_sort_order_label = self._labels.get('gui_connected_table_sort_order')
-        if connected_sort_order_label is not None:
-            set_i18n_colon_label(connected_sort_order_label, 'Connected Sort Order' if checked else 'Sort Order')
-        for dep_key in (
-            'gui_disconnected_table_rows_per_page',
-            'gui_disconnected_players_timer',
-            'gui_disconnected_players_limit',
-            'gui_disconnected_table_sort_column',
-            'gui_disconnected_table_sort_order',
-        ):
-            if (label := self._labels.get(dep_key)) is not None:
-                label.setEnabled(checked)
-            if (dep_widget := self._widgets.get(dep_key)) is not None:
-                dep_widget.setEnabled(checked)
-
-    def _on_shortcuts_enabled_toggled(self) -> None:
-        """Enable or disable all shortcut group boxes based on the master Enable Shortcuts toggle."""
-        shortcuts_enabled_widget = self._widgets.get('shortcuts_enabled')
-        enabled = not isinstance(shortcuts_enabled_widget, QCheckBox) or shortcuts_enabled_widget.isChecked()
-        for group_box in self._shortcut_group_boxes:
-            group_box.setEnabled(enabled)
-
-    def _on_language_refreshed(self) -> None:
-        """Refresh window title, dynamic tabs, compound tooltips, and dependent UI states after a language switch."""
-        self.setWindowTitle(f"{tr('Settings')} - {TITLE}")
-        for i in range(self._tabs.count()):
-            page = self._tabs.widget(i)
-            if page is None:
-                continue
-            category = page.property('category')
-            if isinstance(category, str) and category:
-                self._tabs.setTabText(i, tr(category))
-
-        preset_widget = self._widgets.get('capture_feature_set')
-        if isinstance(preset_widget, QComboBox) and self._game_tab_index != -1 and self._tabs.isTabVisible(self._game_tab_index):
-            self._tabs.setTabText(self._game_tab_index, tr(combo_canonical_value(preset_widget)))
-
-        for key, meta in SETTING_METADATA.items():
-            tooltip = format_setting_tooltip(meta) or ''
-            if (label := self._labels.get(key)) is not None:
-                label.setToolTip(tooltip)
-            if (widget := self._widgets.get(key)) is not None and meta.setting_type not in (
-                SettingType.COLUMN_TUPLE,
-                SettingType.IP_RANGE_TUPLE,
-                SettingType.STRING_TUPLE,
-                SettingType.THIRD_PARTY_SERVERS_TUPLE,
-            ):
-                widget.setToolTip(tooltip)
-
-        if not CaptureState.is_local_capture():
-            disabled_tooltip = tr('Process PID filtering is disabled when capturing traffic from an external device.')
-            if (pid_label := self._labels.get('capture_filter_process_pid')) is not None:
-                pid_label.setToolTip(disabled_tooltip)
-            if (pid_widget := self._widgets.get('capture_filter_process_pid')) is not None:
-                pid_widget.setToolTip(disabled_tooltip)
-
-        self._on_disconnected_players_enabled_toggled()
-        self._update_high_rate_monitor_mode_state()
-        self._sync_follow_system_language_ui_state()
-        self._sync_follow_system_ui_state()
-        self._update_restart_notice()
-        self._refresh_interface_info_labels()
-        self._update_sort_column_options()
-        self._refresh_looky_language()
-        self._refresh_reset_layout_button_language()
-        self._webserver_section.refresh_language()
-        equalize_button_sizes(self._button_row)
 
     def _create_widget(self, key: str, meta: SettingMeta) -> QWidget:
         """Return the appropriate input widget for a single setting."""
@@ -598,12 +556,23 @@ class SettingsDialog(
 
     @override
     def _populate_widgets(self, getter: Callable[[str], SettingValue]) -> None:
-        """Populate every widget using values returned by *getter* without triggering intermediate notices."""
+        """Populate every built widget and pending value snapshot using *getter* without intermediate notices."""
         self._loading_settings = True
         try:
-            self._refresh_theme_combo_options()
+            for key in SETTING_METADATA:
+                self._pending_values[key] = getter(key)
+            self._manual_gui_language = normalize_language_code(self._pending_values.get('gui_language')) or 'en'
+            if 'Themes' in self._built_categories:
+                self._refresh_theme_combo_options()
             for key, widget in self._widgets.items():
-                self._set_widget_value(key, widget, getter(key), source_getter=getter)
+                self._set_widget_value(
+                    key,
+                    widget,
+                    self._pending_values.get(key),
+                    source_getter=self._pending_values.get,
+                    allow_sync_process_scan=False,
+                )
+            self._sync_game_tab_visibility(self._current_feature_set())
             self._sync_follow_system_language_ui_state()
             self._on_shortcuts_enabled_toggled()
             self._update_sort_column_options()
@@ -614,10 +583,18 @@ class SettingsDialog(
             self._loading_settings = False
 
     def _load_current_values(self) -> None:
-        """Populate every widget from the current in-memory Settings values."""
+        """Populate every built widget and pending snapshot from the current in-memory Settings values."""
         self._populate_widgets(lambda key: cast('SettingValue', getattr(Settings, key)))
 
-    def _set_widget_value(self, key: str, widget: QWidget, value: SettingValue, *, source_getter: Callable[[str], SettingValue] | None = None) -> None:
+    def _set_widget_value(
+        self,
+        key: str,
+        widget: QWidget,
+        value: SettingValue,
+        *,
+        source_getter: Callable[[str], SettingValue] | None = None,
+        allow_sync_process_scan: bool = True,
+    ) -> None:
         """Push *value* into the appropriate *widget*."""
         meta = SETTING_METADATA[key]
         if key == 'gui_language':
@@ -646,7 +623,12 @@ class SettingsDialog(
                     process_name = cast('str | None', source_getter('capture_filter_process_name')) if source_getter is not None else None
                     default_track_by_name = SETTING_DEFAULTS['capture_filter_process_track_by_name']
                     track_by_name = bool(source_getter('capture_filter_process_track_by_name')) if source_getter is not None else default_track_by_name
-                    cast('ProcessSelectorWidget', widget).set_value(pid_value, process_name, track_by_name=track_by_name)
+                    cast('ProcessSelectorWidget', widget).set_value(
+                        pid_value,
+                        process_name,
+                        track_by_name=track_by_name,
+                        allow_sync_scan=allow_sync_process_scan,
+                    )
                 else:
                     spin = cast('QSpinBox', widget)
                     raw_int = int(value) if isinstance(value, (int, float)) else 0
@@ -713,9 +695,17 @@ class SettingsDialog(
         checkboxes = {checkbox.objectName(): checkbox for checkbox in widget.findChildren(QCheckBox)}
         return tuple(column_name for column_name in allowed_columns if (checkbox := checkboxes.get(column_name)) is not None and checkbox.isChecked())
 
+    def _current_setting_value(self, key: str) -> SettingValue:
+        """Return the current dialog value for *key*, reading the widget if built or `_pending_values` otherwise."""
+        if (widget := self._widgets.get(key)) is not None:
+            return self._read_widget_value(key, widget)
+        return self._pending_values.get(key)
+
     def _validate(self) -> tuple[list[str], dict[str, SettingValue]]:
-        """Read every widget once and return validation errors alongside the collected values."""
-        values: dict[str, SettingValue] = {key: self._read_widget_value(key, widget) for key, widget in self._widgets.items()}
+        """Read every visible setting once and return validation errors alongside the collected values."""
+        values: dict[str, SettingValue] = {
+            key: self._current_setting_value(key) for key, meta in SETTING_METADATA.items() if not meta.hidden
+        }
         return validate_settings_values(values), values
 
     def _save_settings(self) -> None:
@@ -738,7 +728,7 @@ class SettingsDialog(
             'capture_filter_process_name': live_process_name,
         }
         process_selector = cast('ProcessSelectorWidget', self._widgets['capture_filter_process_pid']) if 'capture_filter_process_pid' in self._widgets else None
-        process_pid_modified = process_selector is not None and self._is_setting_modified('capture_filter_process_pid', process_selector)
+        process_pid_modified = self._is_setting_modified('capture_filter_process_pid')
 
         # Apply True datetime flags before False ones so rendering_core never sees all three False simultaneously.
         for key in sorted(new_values, key=lambda name: name.startswith('gui_columns_datetime_show_') and not bool(new_values[name])):
@@ -798,16 +788,23 @@ class SettingsDialog(
             self._initial_values['capture_filter_process_pid'] = resolved_pid
             self._initial_values['capture_filter_process_name'] = resolved_name
 
+    def _on_process_background_scan_completed(self) -> None:
+        """Re-align the unmodified process baseline after the initial background process scan completes."""
+        process_selector = self._widgets.get('capture_filter_process_pid')
+        if isinstance(process_selector, ProcessSelectorWidget) and not process_selector.user_interacted:
+            self._sync_loaded_process_baseline()
+            self._update_restart_notice()
+
     def update_capture(self, capture: PacketCapture) -> None:
         """Bind a replaced `PacketCapture` instance and refresh the Interface info summary labels."""
         self._capture = capture
         self._refresh_interface_info_labels()
 
     def refresh_process_list(self) -> None:
-        """Refresh the Target Process selector list synchronously."""
+        """Refresh the Target Process selector list asynchronously off the GUI thread."""
         process_selector = self._widgets.get('capture_filter_process_pid')
         if isinstance(process_selector, ProcessSelectorWidget):
-            process_selector.refresh_process_list(async_scan=False)
+            process_selector.refresh_process_list(show_overlay=False)
 
     def refresh_from_external_settings(self) -> None:
         """Reload widget values from `Settings`."""
@@ -818,8 +815,8 @@ class SettingsDialog(
         self._old_values = {key: getattr(Settings, key) for key in SETTING_METADATA}
         self._initial_values = dict(self._old_values)
         self._load_current_values()
-        self.refresh_process_list()
         self._sync_loaded_process_baseline()
+        self.refresh_process_list()
         self._update_restart_notice()
 
     @property
@@ -829,14 +826,16 @@ class SettingsDialog(
 
     def _reset_tab_to_defaults(self, category: str) -> None:
         """Populate widgets belonging to *category* with default values without saving."""
+        self._ensure_tab_built(category)
         defaults_dict = cast('dict[str, SettingValue]', SETTING_DEFAULTS)
-        preset_widget = self._widgets.get('capture_feature_set')
-        is_rdr2 = isinstance(preset_widget, QComboBox) and combo_canonical_value(preset_widget) == 'RDR2'
-        for key, widget in self._widgets.items():
-            if key in defaults_dict and SETTING_METADATA[key].category == category:
-                if is_rdr2 and category == 'GTA V' and SETTING_METADATA[key].group in ('Looky System', 'Session Relays'):
+        is_rdr2 = self._current_feature_set() == 'RDR2'
+        for key, meta in SETTING_METADATA.items():
+            if key in defaults_dict and meta.category == category:
+                if is_rdr2 and category == 'GTA V' and meta.group in ('Looky System', 'Session Relays'):
                     continue
-                self._set_widget_value(key, widget, defaults_dict[key])
+                self._pending_values[key] = defaults_dict[key]
+                if (widget := self._widgets.get(key)) is not None:
+                    self._set_widget_value(key, widget, defaults_dict[key], source_getter=defaults_dict.get, allow_sync_process_scan=False)
         self._apply_selected_language_live()
         self._on_shortcuts_enabled_toggled()
         self._update_sort_column_options()
@@ -857,9 +856,10 @@ class SettingsDialog(
         self._apply_live_appearance_previews()
         self._update_restart_notice()
 
-    def _connect_widget_change_signals(self) -> None:
-        """Connect change signals for all setting widgets to dynamically update dialog notices."""
-        for key, widget in self._widgets.items():
+    def _connect_widget_change_signals_for_keys(self, keys: list[str]) -> None:
+        """Connect change signals for the newly built setting widgets in *keys*."""
+        for key in keys:
+            widget = self._widgets[key]
             meta = SETTING_METADATA[key]
             match widget:
                 case QCheckBox():
@@ -909,27 +909,6 @@ class SettingsDialog(
         """Handle rows added or removed in IP range list widgets."""
         self._update_restart_notice()
 
-    def _update_sort_column_options(self, *_args: object) -> None:
-        """Update table sort column combo boxes based on currently enabled columns."""
-        specs = (
-            ('gui_columns_connected_shown', 'gui_connected_table_sort_column', Settings.GUI_ALL_CONNECTED_COLUMNS, 'Last Rejoin'),
-            ('gui_columns_disconnected_shown', 'gui_disconnected_table_sort_column', Settings.GUI_ALL_DISCONNECTED_COLUMNS, 'Last Seen'),
-        )
-        for shown_key, sort_key, all_columns, fallback_col in specs:
-            shown_widget = self._widgets.get(shown_key)
-            sort_widget = self._widgets.get(sort_key)
-            if shown_widget is None or not isinstance(sort_widget, QComboBox):
-                continue
-            checked = {cb.objectName() for cb in shown_widget.findChildren(QCheckBox) if cb.isChecked()}
-            available = [col for col in all_columns if col in checked or col in Settings.GUI_FORCED_COLUMNS]
-            current_selected = combo_canonical_value(sort_widget)
-            target_selected = current_selected if current_selected in available else fallback_col
-            with QSignalBlocker(sort_widget):
-                sort_widget.clear()
-                for col in available:
-                    sort_widget.addItem(tr(col), col)
-                set_combo_by_canonical(sort_widget, target_selected, fallback=fallback_col)
-
     def _on_process_selection_applied(self) -> None:
         """Synchronize dialog widgets after TargetProcessDialog updates the process selector."""
         process_selector = self._widgets.get('capture_filter_process_pid')
@@ -942,9 +921,10 @@ class SettingsDialog(
         process_selector.sync_scope_state(track_by_name=process_selector.track_by_name)
         self._update_restart_notice()
 
-    def _is_setting_modified(self, key: str, widget: QWidget) -> bool:
-        """Return `True` if *widget*'s current value for *key* differs from its initial value."""
-        current_value = self._read_widget_value(key, widget)
+    def _is_setting_modified(self, key: str) -> bool:
+        """Return `True` if *key*'s current value differs from its initial baseline value."""
+        widget = self._widgets.get(key)
+        current_value = self._read_widget_value(key, widget) if widget is not None else self._pending_values.get(key)
         original_value = self._old_values.get(key)
         if key == 'capture_filter_process_pid' and isinstance(widget, ProcessSelectorWidget):
             current_name = widget.process_name()
@@ -965,12 +945,12 @@ class SettingsDialog(
     @override
     def _has_unsaved_restart_changes(self) -> bool:
         """Return `True` if any modified setting requires a packet capture restart."""
-        return any(SETTING_METADATA[key].requires_capture_restart and self._is_setting_modified(key, widget) for key, widget in self._widgets.items())
+        return any(meta.requires_capture_restart and self._is_setting_modified(key) for key, meta in SETTING_METADATA.items() if not meta.hidden)
 
     @override
     def _has_unsaved_changes_for_close(self) -> bool:
         """Return `True` if there are unsaved changes that should be saved before closing."""
-        return self._pending_webhook_message_ids_reset or any(self._is_setting_modified(key, widget) for key, widget in self._widgets.items())
+        return self._pending_webhook_message_ids_reset or any(self._is_setting_modified(key) for key, meta in SETTING_METADATA.items() if not meta.hidden)
 
     @override
     def _save_on_close(self) -> bool:
@@ -980,16 +960,19 @@ class SettingsDialog(
         return self._saved
 
     def _on_tab_changed(self, index: int) -> None:
-        """Handle tab switching; automatically re-blurs sensitive fields and refreshes live Capture/Web Server info."""
+        """Handle tab switching; lazily build newly visited tabs, re-blur secrets, and trigger async refreshes."""
         self._hide_looky_account_sensitive_values()
         self._hide_secret_fields()
         page = self._tabs.widget(index)
         if page is not None:
             category = page.property('category')
-            if category == 'Web Server':
-                self._webserver_section.refresh_network_addresses()
-            elif category == 'Capture' and self.isVisible():
-                self.refresh_process_list()
+            if isinstance(category, str) and category:
+                newly_built = self._ensure_tab_built(category)
+                if not newly_built:
+                    if category == 'Web Server':
+                        self._webserver_section.refresh_network_addresses()
+                    elif category == 'Capture' and self.isVisible():
+                        self.refresh_process_list()
 
     def select_category(self, category: str) -> None:
         """Switch the active settings tab to *category* when it exists and is visible."""

@@ -1,6 +1,7 @@
 """Custom pill switches, tactile keycap shortcut recorders, and row cards for the Shortcuts settings tab."""
 
 import sys
+from functools import cache
 from typing import TYPE_CHECKING, Final, override
 
 from PySide6.QtCore import QEvent, QKeyCombination, QPoint, QRectF, QSize, Qt, Signal
@@ -239,6 +240,12 @@ class _ElidedDescriptionLabel(QLabel):
         self._sync_elided()
 
 
+@cache
+def _get_clear_shortcut_svg_renderer() -> QSvgRenderer:
+    """Return a shared SVG renderer for `circle-x.svg` (painted via `CompositionMode_SourceIn`, so untinted)."""
+    return QSvgRenderer(str(ICONS_DIR_PATH / 'circle-x.svg'))
+
+
 class _ClearShortcutButton(QToolButton):
     """Frameless inline `circle-x.svg` unbind button with crisp vector hover tinting and no background box."""
 
@@ -246,7 +253,6 @@ class _ClearShortcutButton(QToolButton):
         super().__init__(parent)
         self._hovered: bool = False
         self._on_hover_changed = on_hover_changed
-        self._svg_renderer = QSvgRenderer(str(ICONS_DIR_PATH / 'circle-x.svg'), self)
         self._pixmap_cache: dict[tuple[int, int], QPixmap] = {}
         btn_px = scale_by_ui(22)
         self.setFixedSize(btn_px, btn_px)
@@ -272,8 +278,7 @@ class _ClearShortcutButton(QToolButton):
                 self.update()
                 if self._on_hover_changed is not None:
                     self._on_hover_changed()
-        elif ev_type in (QEvent.Type.PaletteChange, QEvent.Type.StyleChange):
-            self._svg_renderer.load(str(ICONS_DIR_PATH / 'circle-x.svg'))
+        elif ev_type in (QEvent.Type.PaletteChange, QEvent.Type.StyleChange) and self._pixmap_cache:
             self._pixmap_cache.clear()
             self.update()
         return super().event(e)
@@ -281,7 +286,8 @@ class _ClearShortcutButton(QToolButton):
     @override
     def paintEvent(self, arg__1: QPaintEvent) -> None:
         del arg__1
-        if not self._svg_renderer.isValid():
+        svg_renderer = _get_clear_shortcut_svg_renderer()
+        if not svg_renderer.isValid():
             return
         dpr = max(1.0, self.devicePixelRatioF())
         icon_logical = scale_by_ui(16)
@@ -302,7 +308,7 @@ class _ClearShortcutButton(QToolButton):
             pixmap.fill(Qt.GlobalColor.transparent)
             icon_painter = QPainter(pixmap)
             icon_painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.SmoothPixmapTransform)
-            self._svg_renderer.render(icon_painter, QRectF(0.0, 0.0, float(icon_logical), float(icon_logical)))
+            svg_renderer.render(icon_painter, QRectF(0.0, 0.0, float(icon_logical), float(icon_logical)))
             icon_painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
             icon_painter.fillRect(QRectF(0.0, 0.0, float(icon_logical), float(icon_logical)), tint)
             icon_painter.end()

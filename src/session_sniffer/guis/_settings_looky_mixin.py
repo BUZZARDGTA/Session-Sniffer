@@ -123,8 +123,8 @@ class SettingsDialogLookyMixin(QDialog):
         `_widgets`, `_labels`, `_last_verified_key`, `_verify_worker`, `_verify_debounce`
     """
 
-    # -- Attribute stubs (Looky System widgets, set during _build_tab) --
-    _looky_group_box: QGroupBox
+    # -- Attribute stubs (Looky System widgets, set when the GTA V tab is built) --
+    _looky_group_box: QGroupBox | None = None
     _looky_info_label: QLabel
     _looky_account_card: QFrame
     _looky_account_info_group: QGroupBox
@@ -136,6 +136,14 @@ class SettingsDialogLookyMixin(QDialog):
     _looky_verifying: bool = False
     _last_rejected_key: str = ''
     _last_rejected_error: str = ''
+
+    def _current_feature_set(self) -> str:
+        """Return the effective capture feature set, even before the Capture tab is built."""
+        preset_widget = self._widgets.get('capture_feature_set')
+        if isinstance(preset_widget, QComboBox):
+            return combo_canonical_value(preset_widget)
+        raw_value = self._pending_values.get('capture_feature_set', self._old_values.get('capture_feature_set'))
+        return raw_value if isinstance(raw_value, str) else 'GTA V'
 
     def _apply_looky_info_text(self) -> None:
         """Apply localized RichText content to the Looky System info banner."""
@@ -192,6 +200,7 @@ class SettingsDialogLookyMixin(QDialog):
     _widgets: dict[str, QWidget]
     _labels: dict[str, QLabel]
     _old_values: dict[str, SettingValue]
+    _pending_values: dict[str, SettingValue]
     _last_verified_key: str
     _verify_worker: _LookyVerifyWorker | None
     _verify_debounce: QTimer
@@ -341,13 +350,14 @@ class SettingsDialogLookyMixin(QDialog):
 
     def _hide_looky_account_sensitive_values(self) -> None:
         """Re-blur any revealed sensitive values in the account info card."""
+        if not hasattr(self, '_looky_account_sensitive_widgets'):
+            return
         for widget in self._looky_account_sensitive_widgets:
             widget.set_revealed(revealed=False)
 
     def _on_looky_api_key_changed(self, text: str) -> None:
         """Show/hide Account Information and schedule a debounced verify when the key changes."""
-        preset_widget = self._widgets.get('capture_feature_set')
-        is_gta5 = not isinstance(preset_widget, QComboBox) or combo_canonical_value(preset_widget) == 'GTA V'
+        is_gta5 = self._current_feature_set() == 'GTA V'
         stripped = text.strip()
         self._looky_account_info_group.setVisible(bool(stripped) and is_gta5)
         if not stripped:
@@ -393,8 +403,7 @@ class SettingsDialogLookyMixin(QDialog):
 
     def _trigger_looky_verify(self) -> None:
         """Start a background `/api/whoami` verify for the current API key value."""
-        preset_widget = self._widgets.get('capture_feature_set')
-        if isinstance(preset_widget, QComboBox) and combo_canonical_value(preset_widget) != 'GTA V':
+        if self._current_feature_set() != 'GTA V':
             return
         api_key_widget = self._widgets.get('looky_api_key')
         if not isinstance(api_key_widget, QLineEdit):
@@ -418,8 +427,11 @@ class SettingsDialogLookyMixin(QDialog):
         self._last_verified_key = result.api_key
         self._last_rejected_key = ''
         self._last_rejected_error = ''
-        self._looky_verify_status_label.setVisible(False)
-        self._populate_looky_account_card(result.user_data)
+        if hasattr(self, '_looky_verify_status_label'):
+            self._looky_verify_status_label.setVisible(False)
+            self._populate_looky_account_card(result.user_data)
+        else:
+            self._looky_verified_data = result.user_data
 
     def _on_verify_failed(self, failure: _LookyVerifyFailure) -> None:
         """Handle a failed whoami response — show the error in the status label."""
@@ -435,9 +447,10 @@ class SettingsDialogLookyMixin(QDialog):
         else:
             self._last_rejected_key = ''
             self._last_rejected_error = ''
-        self._looky_verify_status_label.setText(failure.error)
-        self._looky_verify_status_label.setVisible(True)
-        self._looky_card_forms_container.setVisible(False)
+        if hasattr(self, '_looky_verify_status_label'):
+            self._looky_verify_status_label.setText(failure.error)
+            self._looky_verify_status_label.setVisible(True)
+            self._looky_card_forms_container.setVisible(False)
 
     def _clear_hidden_invalid_looky_key(self, new_values: dict[str, SettingValue]) -> None:
         """Suppress an invalid Looky API key from *new_values* and the hidden widget when GTA V is inactive."""

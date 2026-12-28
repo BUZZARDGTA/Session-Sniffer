@@ -19,7 +19,6 @@ from PySide6.QtWidgets import (
 )
 
 from session_sniffer.constants.standalone import DISCORD_INVITE_URL, TITLE
-from session_sniffer.discord.webhook import send_test_message
 from session_sniffer.guis._settings_widget_builders import (
     create_boolean_widget,
     create_setting_label,
@@ -36,6 +35,7 @@ from session_sniffer.guis.stylesheets import (
 from session_sniffer.guis.theming import ICONS_DIR_PATH, themed_qss
 from session_sniffer.i18n import tr
 from session_sniffer.settings.settings import Settings
+lazy from session_sniffer.discord.webhook import send_test_message
 
 if TYPE_CHECKING:
     from collections.abc import Callable

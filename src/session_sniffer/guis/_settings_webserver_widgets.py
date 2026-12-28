@@ -1,7 +1,7 @@
 """Web Server settings tab widgets: beginner-friendly Network Access selector, live Access Card, and QR code."""
 
 from functools import partial
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, cast
 
 from PySide6.QtCore import QRegularExpression, QSignalBlocker, Qt, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QIcon, QRegularExpressionValidator
@@ -22,8 +22,10 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from session_sniffer.constants.standalone import TITLE
+from session_sniffer.guis._crashing_qthread import AsyncCallableWorker
 from session_sniffer.guis._qrcode import render_qr_pixmap
 from session_sniffer.guis._settings_widget_builders import create_help_banner_group, create_standard_form_layout
 from session_sniffer.guis.live_language import set_i18n_colon_label
@@ -53,7 +55,6 @@ lazy from session_sniffer.webserver import (
     WEBSERVER_LOCAL_HOST,
     FirewallStatus,
     LocalNetworkAddress,
-    WebServer,
     allow_webserver_firewall_port,
     check_windows_firewall_status,
     detect_local_ipv4_addresses,
@@ -61,6 +62,7 @@ lazy from session_sniffer.webserver import (
     format_webserver_firewall_failure,
     format_webserver_firewall_warning,
     format_webserver_url,
+    get_webserver_status,
     is_loopback_ipv4,
     resolve_local_access_url,
 )
@@ -94,13 +96,7 @@ def _format_adapter_display(entry: LocalNetworkAddress) -> str:
     return f'{entry.ip_address} \u2014 {entry.interface_name}' if entry.interface_name else entry.ip_address
 
 
-def _make_compact_button(
-    text: str,
-    *,
-    icon_name: str | None = None,
-    tooltip: str | None = None,
-    on_click: Callable[[], None] | None = None,
-) -> QPushButton:
+def _make_compact_button(text: str, *, icon_name: str | None = None, tooltip: str | None = None, on_click: Callable[[], None] | None = None) -> QPushButton:
     """Create a styled compact action button with optional themed SVG icon and click slot."""
     btn = QPushButton(QIcon(str(ICONS_DIR_PATH / icon_name)), f' {text}') if icon_name is not None else QPushButton(text)
     btn.setStyleSheet(COMPACT_BUTTON_STYLESHEET)
@@ -112,11 +108,7 @@ def _make_compact_button(
     return btn
 
 
-def _make_inline_banner(
-    kind: Literal['warning', 'error'],
-    *,
-    icon_name: str = 'triangle-alert.svg',
-) -> tuple[QFrame, QHBoxLayout, QLabel]:
+def _make_inline_banner(kind: Literal['warning', 'error'], *, icon_name: str = 'triangle-alert.svg') -> tuple[QFrame, QHBoxLayout, QLabel]:
     """Create a hidden styled inline alert banner containing a tinted SVG icon and wrapping label."""
     is_error = kind == 'error'
     banner = QFrame()
@@ -126,23 +118,15 @@ def _make_inline_banner(
     vertical_pad = 8 if is_error else 6
     layout.setContentsMargins(10, vertical_pad, 10, vertical_pad)
     layout.setSpacing(8)
-
     icon_px = scale_by_ui(16 if is_error else 15)
     icon_label = QLabel()
     icon_label.setPixmap(render_svg_pixmap_from_resource(icon_name, icon_px, icon_px, '#f87171' if is_error else '#f59e0b'))
     layout.addWidget(icon_label)
-
     text_label = QLabel()
     text_label.setWordWrap(True)
-    text_label.setStyleSheet(
-        themed_qss(
-            'color: @danger[#fca5a5]; font-size: 8.5pt; font-weight: 600; background: transparent;'
-            if is_error
-            else 'color: @warning[#fbbf24]; font-size: 8.5pt; font-weight: 600; background: transparent;',
-        ),
-    )
+    text_color = '@danger[#fca5a5]' if is_error else '@warning[#fbbf24]'
+    text_label.setStyleSheet(themed_qss(f'color: {text_color}; font-size: 8.5pt; font-weight: 600; background: transparent;'))
     layout.addWidget(text_label, 1)
-
     banner.setVisible(False)
     return banner, layout, text_label
 
@@ -316,6 +300,49 @@ class WebServerAccessWidget(QWidget):
 class WebServerSettingsSection:
     """Encapsulates custom Web Server tab UI components (access card, QR code, port presets, password group, tips)."""
 
+    _access_card: QGroupBox | None = None
+    _password_group: QGroupBox | None = None
+    _help_group: QGroupBox | None = None
+    _error_banner: QFrame | None = None
+    _firewall_banner: QFrame | None = None
+    _pending_banner: QFrame | None = None
+    _partial_auth_banner: QFrame | None = None
+    _qr_card: QFrame | None = None
+    _active_container: QWidget | None = None
+    _phone_blocked_container: QWidget | None = None
+    _phone_url_container: QWidget | None = None
+    _adapter_row: QWidget | None = None
+    _adapter_combo: QComboBox | None = None
+    _status_badge: QLabel | None = None
+    _security_badge: QLabel | None = None
+    _error_label: QLabel | None = None
+    _firewall_label: QLabel | None = None
+    _pending_label: QLabel | None = None
+    _disabled_notice: QLabel | None = None
+    _local_section_title: QLabel | None = None
+    _local_url_label: QLabel | None = None
+    _phone_section_title: QLabel | None = None
+    _phone_blocked_label: QLabel | None = None
+    _phone_url_label: QLabel | None = None
+    _adapter_label: QLabel | None = None
+    _phone_hint_label: QLabel | None = None
+    _phone_unavailable_label: QLabel | None = None
+    _qr_image_label: QLabel | None = None
+    _qr_caption_label: QLabel | None = None
+    _password_intro_label: QLabel | None = None
+    _partial_auth_label: QLabel | None = None
+    _help_label: QLabel | None = None
+    _refresh_ips_button: QPushButton | None = None
+    _use_port_8080_button: QPushButton | None = None
+    _allow_firewall_button: QPushButton | None = None
+    _open_button: QPushButton | None = None
+    _copy_local_button: QPushButton | None = None
+    _enable_lan_button: QPushButton | None = None
+    _copy_phone_button: QPushButton | None = None
+    _current_local_url: str | None = None
+    _current_phone_url: str | None = None
+    _last_qr_url: str | None = None
+
     def __init__(self, widgets: dict[str, QWidget], labels: dict[str, QLabel], get_preferred_ip: Callable[[], str | None]) -> None:
         """Bind references to the dialog's setting widget registries."""
         self._widgets = widgets
@@ -323,57 +350,18 @@ class WebServerSettingsSection:
         self._get_preferred_ip = get_preferred_ip
         self._detected_addresses: tuple[LocalNetworkAddress, ...] = ()
         self._port_preset_buttons: list[tuple[QPushButton, int, str]] = []
-        self._current_local_url: str | None = None
-        self._current_phone_url: str | None = None
-        self._last_qr_url: str | None = None
         self._cached_firewall_check: tuple[int, str | None, FirewallStatus] | None = None
-
-        self._access_card: QGroupBox | None = None
-        self._status_badge: QLabel | None = None
-        self._security_badge: QLabel | None = None
-        self._refresh_ips_button: QPushButton | None = None
-        self._error_banner: QFrame | None = None
-        self._error_label: QLabel | None = None
-        self._use_port_8080_button: QPushButton | None = None
-        self._firewall_banner: QFrame | None = None
-        self._firewall_label: QLabel | None = None
-        self._allow_firewall_button: QPushButton | None = None
-        self._pending_banner: QFrame | None = None
-        self._pending_label: QLabel | None = None
-        self._disabled_notice: QLabel | None = None
-        self._active_container: QWidget | None = None
-        self._local_section_title: QLabel | None = None
-        self._local_url_label: QLabel | None = None
-        self._open_button: QPushButton | None = None
-        self._copy_local_button: QPushButton | None = None
-        self._phone_section_title: QLabel | None = None
-        self._phone_blocked_container: QWidget | None = None
-        self._phone_blocked_label: QLabel | None = None
-        self._enable_lan_button: QPushButton | None = None
-        self._phone_url_container: QWidget | None = None
-        self._phone_url_label: QLabel | None = None
-        self._copy_phone_button: QPushButton | None = None
-        self._adapter_row: QWidget | None = None
-        self._adapter_label: QLabel | None = None
-        self._adapter_combo: QComboBox | None = None
-        self._phone_hint_label: QLabel | None = None
-        self._phone_unavailable_label: QLabel | None = None
-        self._qr_card: QFrame | None = None
-        self._qr_image_label: QLabel | None = None
-        self._qr_caption_label: QLabel | None = None
-        self._password_group: QGroupBox | None = None
-        self._password_intro_label: QLabel | None = None
-        self._partial_auth_banner: QFrame | None = None
-        self._partial_auth_label: QLabel | None = None
-        self._help_group: QGroupBox | None = None
-        self._help_label: QLabel | None = None
+        self._signals_connected = False
+        self._address_probe_generation = self._firewall_probe_generation = 0
+        self._address_probe_worker: AsyncCallableWorker | None = None
+        self._firewall_probe_worker: AsyncCallableWorker | None = None
+        self._inflight_firewall_key: tuple[int, str | None] | None = None
 
     def build_access_card(self) -> QGroupBox:
         """Build the interactive Web Panel Access card displaying live status, URLs, and phone QR code."""
         group_box = QGroupBox(tr('Web Panel Access').replace('&', '&&'))
         group_box.setStyleSheet(INTERFACE_INFO_CARD_STYLESHEET)
         self._access_card = group_box
-
         outer = QVBoxLayout(group_box)
         outer.setContentsMargins(12, 8, 12, 12)
         outer.setSpacing(10)
@@ -383,16 +371,13 @@ class WebServerSettingsSection:
         header_icon = QLabel()
         header_icon.setPixmap(QIcon(str(ICONS_DIR_PATH / 'monitor-smartphone.svg')).pixmap(scale_by_ui(18), scale_by_ui(18)))
         header_row.addWidget(header_icon)
-
         self._status_badge = QLabel()
         self._status_badge.setStyleSheet(WEBSERVER_STATUS_BADGE_STOPPED_STYLESHEET)
         header_row.addWidget(self._status_badge)
-
         self._security_badge = QLabel()
         self._security_badge.setVisible(False)
         header_row.addWidget(self._security_badge)
         header_row.addStretch()
-
         self._refresh_ips_button = _make_compact_button(
             tr('Refresh IPs'), icon_name='refresh-cw.svg', tooltip=tr('Re-detect your PC network IP addresses'), on_click=self.refresh_network_addresses,
         )
@@ -423,7 +408,6 @@ class WebServerSettingsSection:
         active_layout = QHBoxLayout(active_container)
         active_layout.setContentsMargins(0, 0, 0, 0)
         active_layout.setSpacing(14)
-
         left_col = QVBoxLayout()
         left_col.setSpacing(8)
 
@@ -516,17 +500,14 @@ class WebServerSettingsSection:
         qr_layout.setContentsMargins(8, 8, 8, 6)
         qr_layout.setSpacing(4)
         qr_layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
         self._qr_image_label = QLabel()
         self._qr_image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._qr_image_label.setStyleSheet('background: transparent;')
         qr_layout.addWidget(self._qr_image_label)
-
         self._qr_caption_label = QLabel(tr('Scan on Phone'))
         self._qr_caption_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._qr_caption_label.setStyleSheet(WEBSERVER_QR_CAPTION_STYLESHEET)
         qr_layout.addWidget(self._qr_caption_label)
-
         qr_card.setVisible(False)
         self._qr_card = qr_card
         active_layout.addWidget(qr_card, 0, Qt.AlignmentFlag.AlignTop)
@@ -586,6 +567,9 @@ class WebServerSettingsSection:
 
     def connect_signals(self) -> None:
         """Connect Web Server setting widgets to keep the live access card and cascade synchronized."""
+        if self._signals_connected:
+            return
+        self._signals_connected = True
         if isinstance(enabled_widget := self._widgets.get('webserver_enabled'), QCheckBox):
             enabled_widget.toggled.connect(lambda _checked=False: self.update_state())
         if isinstance(host_widget := self._widgets.get('webserver_host'), WebServerAccessWidget):
@@ -597,19 +581,24 @@ class WebServerSettingsSection:
                 auth_widget.textChanged.connect(lambda _text='': self.update_state())
         self.refresh_network_addresses()
 
-    def refresh_network_addresses(self) -> None:
-        """Re-detect active local IPv4 addresses and update the access widget and adapter selector."""
-        previous_selected_ip: str | None = None
-        if self._adapter_combo is not None:
-            raw_ip = self._adapter_combo.currentData(Qt.ItemDataRole.UserRole)
-            if isinstance(raw_ip, str) and raw_ip:
-                previous_selected_ip = raw_ip
+    def cancel_pending_probes(self) -> None:
+        """Cancel any in-flight background network address or firewall probes without blocking close."""
+        self._address_probe_generation += 1
+        self._firewall_probe_generation += 1
+        self._inflight_firewall_key = None
+        for worker in (self._address_probe_worker, self._firewall_probe_worker):
+            if worker is not None and worker.isRunning():
+                worker.cancel(0)
+        self._address_probe_worker = None
+        self._firewall_probe_worker = None
 
-        detected = detect_local_ipv4_addresses(preferred_ip=self._get_preferred_ip())
+    def _apply_detected_addresses(self, detected: tuple[LocalNetworkAddress, ...]) -> None:
+        """Apply freshly detected IPv4 addresses on the GUI thread and refresh the live access card."""
+        raw_ip = self._adapter_combo.currentData(Qt.ItemDataRole.UserRole) if self._adapter_combo is not None else None
+        previous_selected_ip = raw_ip if isinstance(raw_ip, str) and raw_ip else None
         self._detected_addresses = detected
         if isinstance(host_widget := self._widgets.get('webserver_host'), WebServerAccessWidget):
             host_widget.set_detected_addresses(detected)
-
         if self._adapter_combo is not None:
             with QSignalBlocker(self._adapter_combo):
                 self._adapter_combo.clear()
@@ -620,12 +609,49 @@ class WebServerSettingsSection:
                         selected_index = idx
                 if detected:
                     self._adapter_combo.setCurrentIndex(selected_index)
-
         self._cached_firewall_check = None
         self.update_state()
 
+    def _start_probe(
+        self, *, worker_attr: str, gen_attr: str, probe_fn: Callable[[], object], name: str, on_ready: Callable[[object], None],
+    ) -> None:
+        """Start a generation-guarded background probe worker, cancelling any superseded probe."""
+        generation = getattr(self, gen_attr) + 1
+        setattr(self, gen_attr, generation)
+        if (prev := cast('AsyncCallableWorker | None', getattr(self, worker_attr))) is not None and prev.isRunning():
+            prev.requestInterruption()
+        worker = AsyncCallableWorker(probe_fn, name=name)
+
+        def _handle(raw_result: object) -> None:
+            if generation != getattr(self, gen_attr) or self._access_card is None or not isValid(self._access_card):
+                return
+            setattr(self, worker_attr, None)
+            on_ready(raw_result)
+
+        worker.result_ready.connect(_handle)
+        setattr(self, worker_attr, worker)
+        worker.start()
+
+    def refresh_network_addresses(self) -> None:
+        """Asynchronously re-detect active local IPv4 addresses and update the access widget and adapter selector."""
+        if self._access_card is None or not isValid(self._access_card):
+            return
+        preferred_ip = self._get_preferred_ip()
+        self._cached_firewall_check = None
+        self._inflight_firewall_key = None
+        self.update_state()
+        self._start_probe(
+            worker_attr='_address_probe_worker',
+            gen_attr='_address_probe_generation',
+            probe_fn=lambda: detect_local_ipv4_addresses(preferred_ip=preferred_ip),
+            name='WebServerAddressProbe',
+            on_ready=lambda raw: self._apply_detected_addresses(cast('tuple[LocalNetworkAddress, ...]', raw)),
+        )
+
     def update_state(self) -> None:
         """Synchronize enable cascade, status badges, preview URLs, QR code, and inline notices."""
+        if self._access_card is None or not isValid(self._access_card):
+            return
         enabled_widget = self._widgets.get('webserver_enabled')
         host_widget = self._widgets.get('webserver_host')
         port_widget = self._widgets.get('webserver_port')
@@ -653,7 +679,7 @@ class WebServerSettingsSection:
 
         self._update_help_text(port)
 
-        status = WebServer.get_status()
+        status = get_webserver_status()
         matches_running = enabled and status.running and status.host == host_value and status.port == port
         matches_error = enabled and not status.running and status.error_code is not None and status.host == host_value and status.port == port
 
@@ -710,14 +736,12 @@ class WebServerSettingsSection:
                 self._pending_label.setText(
                     tr('Click Save below to apply your updated address and port.') if status.running else tr('Click Save below to start the web server with these settings.'),
                 )
-
         if self._disabled_notice is not None:
             self._disabled_notice.setVisible(not enabled)
         if self._active_container is not None:
             self._active_container.setVisible(enabled)
         if not enabled:
-            self._current_local_url = None
-            self._current_phone_url = None
+            self._current_local_url = self._current_phone_url = None
             return
 
         local_url = resolve_local_access_url(host_value, port) if isinstance(host_value, str) else None
@@ -732,63 +756,57 @@ class WebServerSettingsSection:
             )
         if self._copy_local_button is not None:
             self._copy_local_button.setEnabled(local_url is not None)
-
         self._update_phone_access_state(access_mode=access_mode, host_value=host_value, port=port)
 
     def refresh_language(self) -> None:
         """Retranslate all custom Web Server tab widgets after a live language switch."""
-        if self._access_card is not None:
-            self._access_card.setTitle(tr('Web Panel Access').replace('&', '&&'))
-        if self._refresh_ips_button is not None:
-            self._refresh_ips_button.setText(f" {tr('Refresh IPs')}")
-            self._refresh_ips_button.setToolTip(tr('Re-detect your PC network IP addresses'))
-        if self._use_port_8080_button is not None:
-            self._use_port_8080_button.setText(tr('Use Port 8080'))
-            self._use_port_8080_button.setToolTip(tr('Switch the Web Server port to 8080'))
-        if self._allow_firewall_button is not None:
-            self._allow_firewall_button.setText(f" {tr('Allow in Firewall')}")
-        if self._disabled_notice is not None:
-            self._disabled_notice.setText(
-                tr('Turn on "Enable Web Server" below and click Save to view your live session in a web browser on this PC or on your phone.'),
-            )
-        if self._local_section_title is not None:
-            self._local_section_title.setText(tr('On This PC'))
-        if self._open_button is not None:
-            self._open_button.setText(f" {tr('Open')}")
-        if self._copy_local_button is not None:
-            self._copy_local_button.setText(f" {tr('Copy')}")
-            self._copy_local_button.setToolTip(tr('Copy this address to the clipboard'))
-        if self._phone_section_title is not None:
-            self._phone_section_title.setText(tr('On Phone, Tablet & Other Devices'))
-        if self._enable_lan_button is not None:
-            self._enable_lan_button.setText(f" {tr('Share on Local Network')}")
-            self._enable_lan_button.setToolTip(
+        for group, title_key in ((self._access_card, 'Web Panel Access'), (self._password_group, 'Authentication')):
+            if group is not None:
+                group.setTitle(tr(title_key).replace('&', '&&'))
+        copy_tip = tr('Copy this address to the clipboard')
+        for button, text_val, tip_val in (
+            (self._refresh_ips_button, f" {tr('Refresh IPs')}", tr('Re-detect your PC network IP addresses')),
+            (self._use_port_8080_button, tr('Use Port 8080'), tr('Switch the Web Server port to 8080')),
+            (self._allow_firewall_button, f" {tr('Allow in Firewall')}", None),
+            (self._open_button, f" {tr('Open')}", None),
+            (self._copy_local_button, f" {tr('Copy')}", copy_tip),
+            (
+                self._enable_lan_button,
+                f" {tr('Share on Local Network')}",
                 tr('Switch Network Access to Local Network so your phone and other devices on the same Wi-Fi can connect'),
-            )
-        if self._copy_phone_button is not None:
-            self._copy_phone_button.setText(f" {tr('Copy')}")
-            self._copy_phone_button.setToolTip(tr('Copy this address to the clipboard'))
+            ),
+            (self._copy_phone_button, f" {tr('Copy')}", copy_tip),
+        ):
+            if button is not None:
+                button.setText(text_val)
+                if tip_val is not None:
+                    button.setToolTip(tip_val)
+        for label, text_val in (
+            (
+                self._disabled_notice,
+                tr('Turn on "Enable Web Server" below and click Save to view your live session in a web browser on this PC or on your phone.'),
+            ),
+            (self._local_section_title, tr('On This PC')),
+            (self._phone_section_title, tr('On Phone, Tablet & Other Devices')),
+            (self._qr_caption_label, tr('Scan on Phone')),
+            (
+                self._password_intro_label,
+                tr('Optional. Set both a username and password to require a login prompt before viewing the web panel. Recommended when sharing on a network with others.'),
+            ),
+            (self._partial_auth_label, tr('Fill in both username and password to enable authentication (having only one leaves the web panel unlocked).')),
+        ):
+            if label is not None:
+                label.setText(text_val)
         if self._adapter_label is not None:
             set_i18n_colon_label(self._adapter_label, 'Network Adapter')
-        if self._qr_caption_label is not None:
-            self._qr_caption_label.setText(tr('Scan on Phone'))
         for preset_btn, _preset_port, tooltip_key in self._port_preset_buttons:
             preset_btn.setToolTip(tr(tooltip_key))
-        if self._password_group is not None:
-            self._password_group.setTitle(tr('Authentication').replace('&', '&&'))
-        if self._password_intro_label is not None:
-            self._password_intro_label.setText(
-                tr('Optional. Set both a username and password to require a login prompt before viewing the web panel. Recommended when sharing on a network with others.'),
-            )
-        if self._partial_auth_label is not None:
-            self._partial_auth_label.setText(tr('Fill in both username and password to enable authentication (having only one leaves the web panel unlocked).'))
         if isinstance(username_widget := self._widgets.get('webserver_username'), QLineEdit):
             username_widget.setPlaceholderText(tr('Optional username'))
         if isinstance(password_widget := self._widgets.get('webserver_password'), QLineEdit):
             password_widget.setPlaceholderText(tr('Optional password'))
         if isinstance(host_widget := self._widgets.get('webserver_host'), WebServerAccessWidget):
             host_widget.refresh_language()
-
         self.update_state()
 
     def _update_phone_access_state(self, *, access_mode: Literal['local', 'lan', 'custom'], host_value: str | None, port: int) -> None:
@@ -796,26 +814,19 @@ class WebServerSettingsSection:
         phone_url: str | None = None
         selected_adapter = self._selected_lan_adapter()
         show_blocked = False
-        blocked_text = ''
-        unavailable_text = ''
+        blocked_text = unavailable_text = ''
+        use_lan_adapter = access_mode == 'lan' or (isinstance(host_value, str) and host_value == WEBSERVER_LAN_HOST)
 
         if access_mode == 'local':
-            show_blocked = True
-            blocked_text = tr('Blocked while Network Access is set to This PC Only.')
-        elif access_mode == 'lan':
+            show_blocked, blocked_text = True, tr('Blocked while Network Access is set to This PC Only.')
+        elif use_lan_adapter:
             if selected_adapter is not None:
                 phone_url = format_webserver_url(selected_adapter.ip_address, port)
             else:
                 unavailable_text = tr('No active local network IP was detected. Connect this PC to Wi-Fi or Ethernet, then click Refresh IPs.')
         elif isinstance(host_value, str) and is_ipv4_address(host_value):
             if is_loopback_ipv4(host_value):
-                show_blocked = True
-                blocked_text = tr('Only this PC can connect to a loopback address (127.x.x.x).')
-            elif host_value == WEBSERVER_LAN_HOST:
-                if selected_adapter is not None:
-                    phone_url = format_webserver_url(selected_adapter.ip_address, port)
-                else:
-                    unavailable_text = tr('No active local network IP was detected. Connect this PC to Wi-Fi or Ethernet, then click Refresh IPs.')
+                show_blocked, blocked_text = True, tr('Only this PC can connect to a loopback address (127.x.x.x).')
             else:
                 phone_url = format_webserver_url(host_value, port)
         else:
@@ -826,7 +837,6 @@ class WebServerSettingsSection:
             self._phone_blocked_container.setVisible(show_blocked)
         if self._phone_blocked_label is not None and show_blocked:
             self._phone_blocked_label.setText(blocked_text)
-
         has_phone_url = phone_url is not None
         if self._phone_url_container is not None:
             self._phone_url_container.setVisible(has_phone_url)
@@ -893,10 +903,8 @@ class WebServerSettingsSection:
     def _selected_lan_adapter(self) -> LocalNetworkAddress | None:
         if not self._detected_addresses:
             return None
-        if self._adapter_combo is not None:
-            idx = self._adapter_combo.currentIndex()
-            if 0 <= idx < len(self._detected_addresses):
-                return self._detected_addresses[idx]
+        if self._adapter_combo is not None and 0 <= (idx := self._adapter_combo.currentIndex()) < len(self._detected_addresses):
+            return self._detected_addresses[idx]
         return self._detected_addresses[0]
 
     def _set_port_preset(self, port: int) -> None:
@@ -916,24 +924,20 @@ class WebServerSettingsSection:
             set_clipboard_text(self._current_local_url)
             animate_button_feedback(self._copy_local_button)
 
+    def _copy_phone_url(self) -> None:
+        if self._current_phone_url is not None and self._current_phone_url and self._copy_phone_button is not None:
+            set_clipboard_text(self._current_phone_url)
+            animate_button_feedback(self._copy_phone_button)
+
     def _resolve_firewall_target_ip(self, access_mode: Literal['local', 'lan', 'custom'], host_value: str | None) -> str | None:
         if access_mode == 'custom' and isinstance(host_value, str) and is_ipv4_address(host_value) and host_value != WEBSERVER_LAN_HOST:
             return host_value
         selected = self._selected_lan_adapter()
         return selected.ip_address if selected is not None else None
 
-    def _update_firewall_banner(self, port: int, *, can_check: bool, target_ip: str | None) -> None:
+    def _apply_firewall_banner_status(self, port: int, fw_status: FirewallStatus) -> None:
         if self._firewall_banner is None or self._firewall_label is None:
             return
-        if not can_check:
-            self._firewall_banner.setVisible(False)
-            return
-        if self._cached_firewall_check is not None and self._cached_firewall_check[0] == port and self._cached_firewall_check[1] == target_ip:
-            fw_status = self._cached_firewall_check[2]
-        else:
-            fw_status = check_windows_firewall_status(port, local_ip=target_ip)
-            self._cached_firewall_check = (port, target_ip, fw_status)
-
         is_warning = fw_status in ('blocked', 'explicitly_blocked', 'block_all_inbound')
         self._firewall_banner.setVisible(is_warning)
         if not is_warning:
@@ -942,9 +946,36 @@ class WebServerSettingsSection:
         if self._allow_firewall_button is not None:
             self._allow_firewall_button.setVisible(fw_status == 'blocked')
             if fw_status == 'blocked':
-                self._allow_firewall_button.setToolTip(
-                    tr('Add a Windows Firewall rule allowing devices on your local network to connect on port {port}', port=port),
-                )
+                self._allow_firewall_button.setToolTip(tr('Add a Windows Firewall rule allowing devices on your local network to connect on port {port}', port=port))
+
+    def _update_firewall_banner(self, port: int, *, can_check: bool, target_ip: str | None) -> None:
+        if self._firewall_banner is None or self._firewall_label is None:
+            return
+        if not can_check:
+            self._firewall_banner.setVisible(False)
+            return
+        if self._cached_firewall_check is not None and self._cached_firewall_check[:2] == (port, target_ip):
+            self._apply_firewall_banner_status(port, self._cached_firewall_check[2])
+            return
+        self._firewall_banner.setVisible(False)
+        probe_key = (port, target_ip)
+        if self._inflight_firewall_key == probe_key:
+            return
+        self._inflight_firewall_key = probe_key
+
+        def _on_firewall_ready(raw_status: object) -> None:
+            self._inflight_firewall_key = None
+            fw_status = cast('FirewallStatus', raw_status)
+            self._cached_firewall_check = (port, target_ip, fw_status)
+            self._apply_firewall_banner_status(port, fw_status)
+
+        self._start_probe(
+            worker_attr='_firewall_probe_worker',
+            gen_attr='_firewall_probe_generation',
+            probe_fn=lambda: check_windows_firewall_status(port, local_ip=target_ip),
+            name='WebServerFirewallProbe',
+            on_ready=_on_firewall_ready,
+        )
 
     def _allow_in_firewall(self) -> None:
         port = port_widget.value() if isinstance(port_widget := self._widgets.get('webserver_port'), QSpinBox) else 80
@@ -952,7 +983,6 @@ class WebServerSettingsSection:
         access_mode = host_widget.access_mode() if isinstance(host_widget, WebServerAccessWidget) else 'lan'
         host_value = host_widget.value() if isinstance(host_widget, WebServerAccessWidget) else WEBSERVER_LAN_HOST
         target_ip = self._resolve_firewall_target_ip(access_mode, host_value)
-
         if self._allow_firewall_button is not None:
             self._allow_firewall_button.setEnabled(False)
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
@@ -962,13 +992,7 @@ class WebServerSettingsSection:
             QApplication.restoreOverrideCursor()
             if self._allow_firewall_button is not None:
                 self._allow_firewall_button.setEnabled(True)
-
         self._cached_firewall_check = None
         self.update_state()
         if not allowed:
             QMessageBox.warning(self._access_card, TITLE, format_webserver_firewall_failure(port))
-
-    def _copy_phone_url(self) -> None:
-        if self._current_phone_url is not None and self._current_phone_url and self._copy_phone_button is not None:
-            set_clipboard_text(self._current_phone_url)
-            animate_button_feedback(self._copy_phone_button)

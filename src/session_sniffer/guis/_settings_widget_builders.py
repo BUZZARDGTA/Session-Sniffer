@@ -4,7 +4,7 @@ import re
 from functools import cache
 from typing import TYPE_CHECKING, cast, override
 
-from PySide6.QtCore import QPoint, QRect, QRectF, QRegularExpression, QSignalBlocker, QSize, Qt
+from PySide6.QtCore import QPoint, QRect, QRectF, QRegularExpression, QSignalBlocker, QSize, Qt, QTimer
 from PySide6.QtGui import (
     QAction,
     QColor,
@@ -38,6 +38,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from session_sniffer.guis.color_picker_dialog import ColorPickerButton
 from session_sniffer.guis.delegates import ElidedTextTooltipDelegate
@@ -50,12 +51,12 @@ from session_sniffer.guis.stylesheets import (
     WEBSERVER_HELP_LABEL_STYLESHEET,
 )
 from session_sniffer.guis.theming import ICONS_DIR_PATH
-from session_sniffer.guis.userip_manager_helpers import IPRangeBuilderDialog
 from session_sniffer.guis.utils import scale_by_ui
-from session_sniffer.i18n import LANGUAGE_COUNTRY_FLAGS, tr
+from session_sniffer.i18n import LANGUAGE_COUNTRY_FLAGS, get_active_language, tr
 from session_sniffer.rendering_core.country_flags import get_country_flag
 from session_sniffer.settings import SETTING_DEFAULTS, SettingMeta, SettingType
 from session_sniffer.settings.settings import Settings
+lazy from session_sniffer.guis.userip_manager_helpers import IPRangeBuilderDialog
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -327,19 +328,76 @@ def _build_language_flag_icon(country_code: str, width: int, height: int) -> QIc
     return QIcon(canvas)
 
 
-def create_language_widget(meta: SettingMeta) -> QComboBox:
-    """Create the language selector combo-box with country flag icons for every supported language."""
-    combo = create_enum_widget(meta)
-    flag_w = scale_by_ui(20)
-    flag_h = scale_by_ui(14)
-    combo.setIconSize(QSize(flag_w, flag_h))
-    for idx in range(combo.count()):
-        lang_code = combo.itemData(idx, Qt.ItemDataRole.UserRole)
+_LANGUAGE_FLAG_BATCH_SIZE = 6
+
+
+class _LanguageComboBox(QComboBox):
+    """Language selector `QComboBox` that lazily renders non-active country flag icons without blocking dialog open."""
+
+    def __init__(self, flag_width: int, flag_height: int) -> None:
+        super().__init__()
+        self._flag_width = flag_width
+        self._flag_height = flag_height
+        self._pending_flag_indices: list[int] = []
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setIconSize(QSize(flag_width, flag_height))
+
+    def apply_flag_icon_for_index(self, index: int) -> None:
+        """Render and assign the cached country flag icon for row *index*."""
+        lang_code = self.itemData(index, Qt.ItemDataRole.UserRole)
         if isinstance(lang_code, str):
             country_code = LANGUAGE_COUNTRY_FLAGS.get(lang_code)
-            flag_icon = _build_language_flag_icon(country_code, flag_w, flag_h) if country_code is not None else None
+            flag_icon = _build_language_flag_icon(country_code, self._flag_width, self._flag_height) if country_code is not None else None
             if flag_icon is not None:
-                combo.setItemIcon(idx, flag_icon)
+                self.setItemIcon(index, flag_icon)
+
+    def schedule_deferred_flags(self, indices: list[int]) -> None:
+        """Populate remaining flag icons in small event-loop slices so opening Settings stays responsive."""
+        self._pending_flag_indices = indices
+        if self._pending_flag_indices:
+            QTimer.singleShot(0, self._populate_next_flag_batch)
+
+    def _populate_next_flag_batch(self) -> None:
+        if not isValid(self) or not self._pending_flag_indices:
+            return
+        batch = self._pending_flag_indices[:_LANGUAGE_FLAG_BATCH_SIZE]
+        del self._pending_flag_indices[:_LANGUAGE_FLAG_BATCH_SIZE]
+        for index in batch:
+            self.apply_flag_icon_for_index(index)
+        if self._pending_flag_indices:
+            QTimer.singleShot(0, self._populate_next_flag_batch)
+
+    @override
+    def showPopup(self) -> None:
+        """Ensure every language flag icon is rendered before opening the dropdown popup."""
+        while self._pending_flag_indices:
+            index = self._pending_flag_indices.pop(0)
+            self.apply_flag_icon_for_index(index)
+        super().showPopup()
+
+
+def create_language_widget(meta: SettingMeta) -> QComboBox:
+    """Create the language selector combo-box with country flag icons for every supported language."""
+    flag_width = scale_by_ui(20)
+    flag_height = scale_by_ui(14)
+    combo = _LanguageComboBox(flag_width, flag_height)
+    if meta.allowed_values:
+        for val in meta.allowed_values:
+            display_text = meta.display_labels.get(val, val) if meta.display_labels is not None else tr(val)
+            combo.addItem(display_text, val)
+    tooltip = format_setting_tooltip(meta)
+    if tooltip is not None and tooltip:
+        combo.setToolTip(tooltip)
+
+    immediate_codes = {get_active_language(), Settings.gui_language}
+    deferred_indices: list[int] = []
+    for index in range(combo.count()):
+        lang_code = combo.itemData(index, Qt.ItemDataRole.UserRole)
+        if isinstance(lang_code, str) and lang_code in immediate_codes:
+            combo.apply_flag_icon_for_index(index)
+        else:
+            deferred_indices.append(index)
+    combo.schedule_deferred_flags(deferred_indices)
     return combo
 
 

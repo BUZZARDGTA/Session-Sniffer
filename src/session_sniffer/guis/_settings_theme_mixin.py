@@ -3,7 +3,7 @@
 from pathlib import Path
 from typing import TYPE_CHECKING, Final, cast, override
 
-from PySide6.QtCore import QSignalBlocker, Qt, QTimer, Signal
+from PySide6.QtCore import QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QAction, QCloseEvent, QColor, QIcon, QShowEvent
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -31,7 +31,7 @@ from session_sniffer.constants.standalone import TITLE
 from session_sniffer.error_messages import format_invalid_datetime_columns_settings_message
 from session_sniffer.guis._christmas_snowfall import apply_runtime_christmas_snowfall
 from session_sniffer.guis._crashing_qthread import CrashingQThread
-from session_sniffer.guis._dialog_mixins import UnsavedChangesMixin
+from session_sniffer.guis._dialog_mixins import UnsavedChangesMixin, equalize_button_sizes
 from session_sniffer.guis._settings_widget_builders import (
     combo_canonical_value,
     format_setting_tooltip,
@@ -59,7 +59,6 @@ from session_sniffer.guis.stylesheets import (
     INTERFACE_INFO_CARD_STYLESHEET,
     INTERFACE_INFO_VALUE_LABEL_STYLESHEET,
 )
-from session_sniffer.guis.theme_manager_dialog import ThemeManagerDialog
 from session_sniffer.guis.theming import (
     BUILTIN_THEMES,
     DEFAULT_THEME_NAME,
@@ -82,10 +81,12 @@ from session_sniffer.i18n import (
     tr,
 )
 from session_sniffer.models import GUIState
-from session_sniffer.settings import SETTING_METADATA
+from session_sniffer.rendering_core.types import CaptureState
+from session_sniffer.settings import SETTING_METADATA, SettingType
 from session_sniffer.settings.settings import Settings
 from session_sniffer.text_utils import format_triple_quoted_text
 from session_sniffer.utils_exceptions import InvalidFileError
+lazy from session_sniffer.guis.theme_manager_dialog import ThemeManagerDialog
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -93,6 +94,7 @@ if TYPE_CHECKING:
     from PySide6.QtWidgets import QTabWidget
 
     from session_sniffer.guis._settings_runtime import SettingValue
+    from session_sniffer.guis._settings_webserver_widgets import WebServerSettingsSection
     from session_sniffer.models.themes import ThemesFile
 
 _PREVIEW_GRID_COLUMNS: Final = 3
@@ -136,8 +138,18 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
     _widgets: dict[str, QWidget]
     _labels: dict[str, QLabel]
     _tabs: QTabWidget
+    _game_tab_index: int
+    _button_row: QHBoxLayout
+    _webserver_section: WebServerSettingsSection
+    _shortcut_group_boxes: list[QGroupBox]
     _old_values: dict[str, SettingValue]
     _initial_values: dict[str, SettingValue]
+    _pending_values: dict[str, SettingValue]
+
+    if TYPE_CHECKING:
+        def _current_feature_set(self) -> str: ...
+        def _update_high_rate_monitor_mode_state(self) -> None: ...
+        def _refresh_looky_language(self) -> None: ...
     _loading_settings: bool
     _saved: bool
     _restart_notice_banner: QFrame
@@ -203,6 +215,9 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         else:
             apply_runtime_theme(persisted_theme)
 
+    def _cancel_background_workers(self) -> None:
+        """Hook overridden by `SettingsDialog` to cancel in-flight tab background workers on close."""
+
     def _apply_selected_christmas_snowfall_live(self, *_args: object) -> None:
         """Preview the selected Christmas snowfall mode live on the main window top bar."""
         if self._loading_settings:
@@ -210,6 +225,10 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         combo = self._widgets.get('gui_christmas_snowfall')
         if isinstance(combo, QComboBox):
             apply_runtime_christmas_snowfall(combo_canonical_value(combo))
+            return
+        pending_mode = self._pending_values.get('gui_christmas_snowfall')
+        if isinstance(pending_mode, str) and pending_mode:
+            apply_runtime_christmas_snowfall(pending_mode)
 
     def _apply_live_appearance_previews(self) -> None:
         """Apply live theme, seasonal snowfall, and language previews after bulk widget repopulation."""
@@ -240,6 +259,7 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
     @override
     def done(self, result: int) -> None:
         """Revert any unsaved live-previewed language and theme when rejected, and persist window geometry."""
+        self._cancel_background_workers()
         self._save_dialog_layout_once()
         if result == QDialog.DialogCode.Rejected and not gui_closed__event.is_set():
             self._revert_live_language_to_persisted()
@@ -254,6 +274,7 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         """Revert any unsaved live-previewed language and theme on discard and persist window geometry."""
         super().closeEvent(event)
         if event.isAccepted():
+            self._cancel_background_workers()
             self._save_dialog_layout_once()
             if not self._saved and not gui_closed__event.is_set():
                 self._revert_live_language_to_persisted()
@@ -272,7 +293,10 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
 
     def _is_follow_system_checked(self) -> bool:
         follow_cb = self._widgets.get('gui_theme_follow_system')
-        return follow_cb.isChecked() if isinstance(follow_cb, QCheckBox) else Settings.gui_theme_follow_system
+        if isinstance(follow_cb, QCheckBox):
+            return follow_cb.isChecked()
+        pending_follow = self._pending_values.get('gui_theme_follow_system')
+        return bool(pending_follow) if pending_follow is not None else Settings.gui_theme_follow_system
 
     def _effective_dialog_theme_name(self) -> str:
         if self._is_follow_system_checked():
@@ -282,6 +306,9 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
             canonical = combo_canonical_value(combo)
             if canonical:
                 return canonical
+        pending_theme = self._pending_values.get('gui_theme')
+        if isinstance(pending_theme, str) and pending_theme:
+            return pending_theme
         return Settings.gui_theme
 
     def _sync_follow_system_ui_state(self) -> None:
@@ -413,7 +440,6 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         snowfall_widget = self._widgets.get('gui_christmas_snowfall')
         if isinstance(snowfall_widget, QComboBox):
             snowfall_widget.currentIndexChanged.connect(self._apply_selected_christmas_snowfall_live)
-        QTimer.singleShot(0, prime_current_theme_icon_tags)
 
     def _fill_preview_grid(self, grid: QGridLayout, themes: Sequence[Theme], selected_cf: str) -> None:
         _clear_grid_layout(grid)
@@ -586,7 +612,7 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
     def _on_custom_theme_renamed(self, old_name: str, new_name: str) -> None:
         """Keep `Settings.gui_theme` and the active runtime theme aligned when a custom theme is renamed."""
         sync_persisted_theme_after_rename(old_name, new_name)
-        for mapping in (self._old_values, self._initial_values):
+        for mapping in (self._old_values, self._initial_values, self._pending_values):
             existing = mapping.get('gui_theme')
             if isinstance(existing, str) and existing.casefold() == old_name.casefold():
                 mapping['gui_theme'] = new_name
@@ -600,7 +626,7 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         deleted_cf = sync_persisted_theme_after_delete(raw_deleted_names)
         if not deleted_cf:
             return
-        for mapping in (self._old_values, self._initial_values):
+        for mapping in (self._old_values, self._initial_values, self._pending_values):
             existing = mapping.get('gui_theme')
             if isinstance(existing, str) and existing.casefold() in deleted_cf:
                 mapping['gui_theme'] = DEFAULT_THEME_NAME
@@ -694,7 +720,12 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
     def _effective_dialog_language(self) -> str:
         """Return the active language code implied by the current dialog widget state."""
         follow_cb = self._widgets.get('gui_language_follow_system')
-        if isinstance(follow_cb, QCheckBox) and follow_cb.isChecked():
+        follow_enabled = (
+            follow_cb.isChecked()
+            if isinstance(follow_cb, QCheckBox)
+            else bool(self._pending_values.get('gui_language_follow_system', Settings.gui_language_follow_system))
+        )
+        if follow_enabled:
             return detect_system_language()
         lang_combo = self._widgets.get('gui_language')
         if isinstance(lang_combo, QComboBox):
@@ -787,6 +818,113 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
             QMessageBox.warning(self, TITLE, format_triple_quoted_text(format_invalid_datetime_columns_settings_message()))
         self._update_restart_notice()
         QMessageBox.information(self, TITLE, tr('Settings imported successfully.'))
+
+    def _on_disconnected_players_enabled_toggled(self) -> None:
+        """Update dependent controls and labels based on the Disconnected Players toggle."""
+        disconnected_enabled_widget = self._widgets.get('gui_disconnected_players_enabled')
+        checked = isinstance(disconnected_enabled_widget, QCheckBox) and disconnected_enabled_widget.isChecked()
+
+        connected_rpp_label = self._labels.get('gui_connected_table_rows_per_page')
+        connected_rpp_widget = self._widgets.get('gui_connected_table_rows_per_page')
+        if connected_rpp_label is not None:
+            set_i18n_colon_label(connected_rpp_label, 'Connected Rows Per Page' if checked else 'Rows Per Page')
+            rpp_tooltip = (
+                tr('Maximum rows per page in the connected-players table. 0 = show all.')
+                if checked
+                else tr('Maximum rows per page in the players table. 0 = show all.')
+            )
+            connected_rpp_label.setToolTip(rpp_tooltip)
+            if connected_rpp_widget is not None:
+                connected_rpp_widget.setToolTip(rpp_tooltip)
+
+        if (connected_sort_col_label := self._labels.get('gui_connected_table_sort_column')) is not None:
+            set_i18n_colon_label(connected_sort_col_label, 'Connected Sort Column' if checked else 'Sort Column')
+        if (connected_sort_order_label := self._labels.get('gui_connected_table_sort_order')) is not None:
+            set_i18n_colon_label(connected_sort_order_label, 'Connected Sort Order' if checked else 'Sort Order')
+        for dep_key in (
+            'gui_disconnected_table_rows_per_page',
+            'gui_disconnected_players_timer',
+            'gui_disconnected_players_limit',
+            'gui_disconnected_table_sort_column',
+            'gui_disconnected_table_sort_order',
+        ):
+            if (label := self._labels.get(dep_key)) is not None:
+                label.setEnabled(checked)
+            if (dep_widget := self._widgets.get(dep_key)) is not None:
+                dep_widget.setEnabled(checked)
+
+    def _on_shortcuts_enabled_toggled(self) -> None:
+        """Enable or disable all shortcut group boxes based on the master Enable Shortcuts toggle."""
+        shortcuts_enabled_widget = self._widgets.get('shortcuts_enabled')
+        enabled = not isinstance(shortcuts_enabled_widget, QCheckBox) or shortcuts_enabled_widget.isChecked()
+        for group_box in self._shortcut_group_boxes:
+            group_box.setEnabled(enabled)
+
+    def _update_sort_column_options(self, *_args: object) -> None:
+        """Update table sort column combo boxes based on currently enabled columns."""
+        specs = (
+            ('gui_columns_connected_shown', 'gui_connected_table_sort_column', Settings.GUI_ALL_CONNECTED_COLUMNS, 'Last Rejoin'),
+            ('gui_columns_disconnected_shown', 'gui_disconnected_table_sort_column', Settings.GUI_ALL_DISCONNECTED_COLUMNS, 'Last Seen'),
+        )
+        for shown_key, sort_key, all_columns, fallback_col in specs:
+            shown_widget = self._widgets.get(shown_key)
+            sort_widget = self._widgets.get(sort_key)
+            if shown_widget is None or not isinstance(sort_widget, QComboBox):
+                continue
+            checked = {cb.objectName() for cb in shown_widget.findChildren(QCheckBox) if cb.isChecked()}
+            available = [col for col in all_columns if col in checked or col in Settings.GUI_FORCED_COLUMNS]
+            current_selected = combo_canonical_value(sort_widget)
+            target_selected = current_selected if current_selected in available else fallback_col
+            with QSignalBlocker(sort_widget):
+                sort_widget.clear()
+                for col in available:
+                    sort_widget.addItem(tr(col), col)
+                set_combo_by_canonical(sort_widget, target_selected, fallback=fallback_col)
+
+    def _on_language_refreshed(self) -> None:
+        """Refresh window title, dynamic tabs, compound tooltips, and dependent UI states after a language switch."""
+        self.setWindowTitle(f"{tr('Settings')} - {TITLE}")
+        for i in range(self._tabs.count()):
+            page = self._tabs.widget(i)
+            if page is None:
+                continue
+            category = page.property('category')
+            if isinstance(category, str) and category:
+                self._tabs.setTabText(i, tr(category))
+
+        if self._game_tab_index != -1 and self._tabs.isTabVisible(self._game_tab_index):
+            self._tabs.setTabText(self._game_tab_index, tr(self._current_feature_set()))
+
+        for key, meta in SETTING_METADATA.items():
+            tooltip = format_setting_tooltip(meta) or ''
+            if (label := self._labels.get(key)) is not None:
+                label.setToolTip(tooltip)
+            if (widget := self._widgets.get(key)) is not None and meta.setting_type not in (
+                SettingType.COLUMN_TUPLE,
+                SettingType.IP_RANGE_TUPLE,
+                SettingType.STRING_TUPLE,
+                SettingType.THIRD_PARTY_SERVERS_TUPLE,
+            ):
+                widget.setToolTip(tooltip)
+
+        if not CaptureState.is_local_capture():
+            disabled_tooltip = tr('Process PID filtering is disabled when capturing traffic from an external device.')
+            if (pid_label := self._labels.get('capture_filter_process_pid')) is not None:
+                pid_label.setToolTip(disabled_tooltip)
+            if (pid_widget := self._widgets.get('capture_filter_process_pid')) is not None:
+                pid_widget.setToolTip(disabled_tooltip)
+
+        self._on_disconnected_players_enabled_toggled()
+        self._update_high_rate_monitor_mode_state()
+        self._sync_follow_system_language_ui_state()
+        self._sync_follow_system_ui_state()
+        self._update_restart_notice()
+        self._refresh_interface_info_labels()
+        self._update_sort_column_options()
+        self._refresh_looky_language()
+        self._refresh_reset_layout_button_language()
+        self._webserver_section.refresh_language()
+        equalize_button_sizes(self._button_row)
 
     def _hide_secret_fields(self) -> None:
         """Reset any revealed password / secret QLineEdits back to hidden."""
