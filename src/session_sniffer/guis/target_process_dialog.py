@@ -4,7 +4,7 @@ import html
 import re
 from typing import override
 
-from PySide6.QtCore import QPoint, QSignalBlocker, QSize, Qt
+from PySide6.QtCore import QPoint, QSignalBlocker, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QCloseEvent, QIcon, QKeySequence, QResizeEvent, QShortcut, QShowEvent
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -207,14 +207,15 @@ class TargetProcessDialog(QDialog):
         self._user_selected_name: str | None = None
         self._manual_pid_entered: bool = False
         self._refresh_generation: int = 0
+        self._initial_populated: bool = False
         if not CaptureState.is_local_capture():
             self._table.setEnabled(False)
             self._pid_spinbox.setEnabled(False)
             self._track_by_name_checkbox.setEnabled(False)
             self._sniff_selected_button.setEnabled(False)
-        self._populate_process_table()
+        self._update_status_label(allow_sync_scan=False)
 
-    def _update_status_label(self) -> None:
+    def _update_status_label(self, *, allow_sync_scan: bool = True) -> None:
         """Update the status label describing the dialog's target process filter state."""
         status_prefix = html.escape(tr('Status:'))
         if not CaptureState.is_local_capture():
@@ -238,7 +239,12 @@ class TargetProcessDialog(QDialog):
             self._status_label.setText(f'<b>{status_prefix}</b> {detail}')
             return
 
-        matched_pid, matched_name = self._resolve_running_target(current_pid, tracked_name, track_by_name=track_by_name)
+        matched_pid, matched_name = self._resolve_running_target(
+            current_pid,
+            tracked_name,
+            track_by_name=track_by_name,
+            allow_sync_scan=allow_sync_scan,
+        )
         self._cached_active_target_pid = matched_pid
         is_running = matched_pid > 0
         display_pid = matched_pid if is_running else current_pid
@@ -273,6 +279,7 @@ class TargetProcessDialog(QDialog):
         target_name: str | None,
         *,
         track_by_name: bool,
+        allow_sync_scan: bool = True,
     ) -> tuple[int, str | None]:
         """Resolve whether the dialog's target process is currently running."""
         if target_pid > 0:
@@ -294,7 +301,7 @@ class TargetProcessDialog(QDialog):
             for pid, name, _ in self._cached_processes:
                 if matches_process_name(name, target_name):
                     return pid, name
-            if self._user_apps_only_checkbox.isChecked():
+            if allow_sync_scan and self._user_apps_only_checkbox.isChecked():
                 for pid, name, _ in get_running_applications(user_apps_only=False):
                     if matches_process_name(name, target_name):
                         return pid, name
@@ -657,10 +664,13 @@ class TargetProcessDialog(QDialog):
 
     @override
     def showEvent(self, a0: QShowEvent) -> None:
-        """Handle dialog show event to maximize if required and adapt column widths."""
+        """Handle dialog show event to maximize if required, adapt column widths, and start initial async process scan."""
         super().showEvent(a0)
         apply_maximize_on_show(self)
         self._column_resizer.setup_column_resizing()
+        if not self._initial_populated:
+            self._initial_populated = True
+            QTimer.singleShot(0, self._populate_process_table)
 
     def _copy_selected_row(self) -> None:
         """Copy selected process row details to clipboard as tab-separated values."""

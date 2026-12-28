@@ -56,7 +56,6 @@ from session_sniffer.networking.hotspot import (
     MIN_SSID_LENGTH,
     ConnectedDevice,
     HotspotInfo,
-    has_wifi_adapter,
 )
 from session_sniffer.networking.interface import AllInterfaces
 lazy from session_sniffer.guis.ping_window import PingWindow
@@ -391,7 +390,7 @@ class HotspotManagerWidget(QWidget):
         buttons_layout.addWidget(self._toggle_hotspot_button)
 
         layout.addLayout(buttons_layout)
-        self._apply_hotspot_availability(is_available=has_wifi_adapter())
+        self._apply_hotspot_availability(is_available=False)
         return card
 
     def _build_bridge_card(self) -> QFrame:
@@ -905,7 +904,7 @@ class HotspotManagerWidget(QWidget):
         """Handle completion of background worker tasks."""
         self._close_action_overlay()
         self._action_worker = None
-        hotspot_available = self._current_hotspot_info.is_available if self._current_hotspot_info is not None else has_wifi_adapter()
+        hotspot_available = self._current_hotspot_info.is_available if self._current_hotspot_info is not None else self._hotspot_is_available
         self._save_hotspot_button.setEnabled(hotspot_available)
         self._toggle_hotspot_button.setEnabled(hotspot_available)
         self._enable_sharing_button.setEnabled(True)
@@ -923,7 +922,7 @@ class HotspotManagerWidget(QWidget):
 
     def _open_setup_guide(self) -> None:
         """Open the interactive setup guide walkthrough modal."""
-        guide_dialog = HotspotSetupGuideDialog(self)
+        guide_dialog = HotspotSetupGuideDialog(self, wifi_available=self._hotspot_is_available)
         guide_dialog.exec()
 
     def _show_device_context_menu(self, position: QPoint) -> None:

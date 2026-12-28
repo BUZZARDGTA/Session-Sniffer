@@ -178,9 +178,10 @@ class _ClickableOptionCard(QFrame):
 class HotspotSetupGuideDialog(DraggableDialogMixin, QDialog):
     """Walkthrough dialog explaining how to configure Wi-Fi Hotspot or Ethernet Bridge for console packet sniffing."""
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, *, wifi_available: bool | None = None) -> None:
         """Initialize the HotspotSetupGuideDialog."""
         super().__init__(parent)
+        self._wifi_available_hint = wifi_available
         self._text_bindings: list[tuple[QLabel | QPushButton, str]] = []
         self._apply_translations()
         register_language_refresh(self, self._apply_translations)
@@ -284,7 +285,7 @@ class HotspotSetupGuideDialog(DraggableDialogMixin, QDialog):
         layout.addSpacing(scale_by_ui(4))
 
         # Option Card 1: Wi-Fi Hotspot
-        wifi_available = has_wifi_adapter()
+        wifi_available = has_wifi_adapter() if self._wifi_available_hint is None else self._wifi_available_hint
         wifi_card = _ClickableOptionCard(lambda: self._stacked_widget.setCurrentIndex(1))
         wifi_card_layout = QHBoxLayout(wifi_card)
         wifi_card_layout.setContentsMargins(scale_by_ui(16), scale_by_ui(14), scale_by_ui(16), scale_by_ui(14))

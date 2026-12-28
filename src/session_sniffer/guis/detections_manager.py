@@ -91,6 +91,14 @@ _ALL_DETECTION_PREFIXES: tuple[str, ...] = (*_STANDARD_DETECTION_PREFIXES, 'gta5
 _DIRECT_DURATION_PREFIXES: frozenset[str] = frozenset({'player_join', 'player_rejoin', 'player_leave', 'gta5_relay'})
 
 
+_TAB_PREFIXES: dict[str, tuple[str, ...]] = {
+    'Player Events': ('player_join', 'player_rejoin', 'player_leave'),
+    'Network-Based': ('mobile', 'vpn', 'hosting'),
+    'Geography-Based': ('continent', 'country', 'isp', 'asn'),
+    'GTA5 Relays': ('gta5_relay',),
+}
+
+
 def _detection_setting_attrs(prefix: str) -> tuple[str, str]:
     """Return `(enabled_attr, duration_attr)` on `GUIDetectionSettings` for *prefix*."""
     if prefix in _DIRECT_DURATION_PREFIXES:
@@ -133,18 +141,25 @@ class DetectionsManagerDialog(DetectionsManagerTabsMixin, QDialog):
         self._header_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self._header_label)
 
-        # Tabs
         self._tabs = QTabWidget()
-        self._tab_title_keys: list[str] = ['Player Events', 'Network-Based', 'Geography-Based', 'Combo Rules']
-        self._tabs.addTab(self.create_player_events_tab(), QIcon(str(ICONS_DIR_PATH / 'user-round.svg')), tr('Player Events'))
-        self._tabs.addTab(self.create_network_based_tab(), QIcon(str(ICONS_DIR_PATH / 'ethernet-port.svg')), tr('Network-Based'))
-        self._tabs.addTab(self.create_geo_based_tab(), QIcon(str(ICONS_DIR_PATH / 'globe.svg')), tr('Geography-Based'))
-        self._tabs.addTab(self.create_combo_rules_tab(), QIcon(str(ICONS_DIR_PATH / 'link.svg')), tr('Combo Rules'))
-        if Settings.is_gta5_feature_set():
-            self._tab_title_keys.append('GTA5 Relays')
-            self._tabs.addTab(self.create_gta5_relays_tab(), QIcon(str(ICONS_DIR_PATH / 'route.svg')), tr('GTA5 Relays'))
-        if win_state is not None and win_state.active_tab_key is not None:
-            self.select_tab(win_state.active_tab_key)
+        self._built_tabs: set[str] = set()
+        self._tab_pages: dict[str, QWidget] = {}
+        tab_specs = [
+            ('Player Events', 'user-round.svg'),
+            ('Network-Based', 'ethernet-port.svg'),
+            ('Geography-Based', 'globe.svg'),
+            ('Combo Rules', 'link.svg'),
+            *((('GTA5 Relays', 'route.svg'),) if Settings.is_gta5_feature_set() else ()),
+        ]
+        self._tab_title_keys: list[str] = [title_key for title_key, _ in tab_specs]
+        with QSignalBlocker(self._tabs):
+            for title_key, icon_name in tab_specs:
+                placeholder = QWidget()
+                self._tab_pages[title_key] = placeholder
+                self._tabs.addTab(placeholder, QIcon(str(ICONS_DIR_PATH / icon_name)), tr(title_key))
+            if win_state is not None and win_state.active_tab_key is not None:
+                self.select_tab(win_state.active_tab_key)
+        self._tabs.currentChanged.connect(self._on_tab_changed)
         layout.addWidget(self._tabs)
 
         # Bottom buttons
@@ -185,12 +200,31 @@ class DetectionsManagerDialog(DetectionsManagerTabsMixin, QDialog):
 
         layout.addLayout(self._button_row)
 
-        self.load_current_settings()
-        self.refresh_detection_availability()
-        if hasattr(self, 'gta5_relay_duration_combo'):
-            self.gta5_relay_duration_combo.currentIndexChanged.connect(self._on_gta5_relay_suspend_mode_changed)
-        self._connect_auto_save_signals()
+        self._on_tab_changed(self._tabs.currentIndex())
         register_language_refresh(self, self._retranslate)
+
+    def _on_tab_changed(self, index: int) -> None:
+        """Lazily construct and load a detections tab on first activation."""
+        if 0 <= index < len(self._tab_title_keys):
+            self._ensure_tab_built(self._tab_title_keys[index])
+
+    def _ensure_tab_built(self, title_key: str) -> None:
+        """Build, connect, and populate the widgets for *title_key* if not yet built."""
+        if title_key in self._built_tabs or title_key not in self._tab_pages:
+            return
+        self._built_tabs.add(title_key)
+        content = self._build_tab_by_key(title_key)
+        if content is None:
+            return
+        page_layout = QVBoxLayout(self._tab_pages[title_key])
+        page_layout.setContentsMargins(0, 0, 0, 0)
+        page_layout.addWidget(content)
+        if title_key == 'GTA5 Relays' and hasattr(self, 'gta5_relay_duration_combo'):
+            self.gta5_relay_duration_combo.currentIndexChanged.connect(self._on_gta5_relay_suspend_mode_changed)
+        if (prefixes := _TAB_PREFIXES.get(title_key)) is not None:
+            self._connect_auto_save_signals_for_prefixes(prefixes)
+        self._load_tab_settings(title_key)
+        self.refresh_detection_availability()
 
     def select_tab(self, title_key: str) -> None:
         """Switch the active detections tab to *title_key* when present."""
@@ -205,20 +239,21 @@ class DetectionsManagerDialog(DetectionsManagerTabsMixin, QDialog):
             self._tabs.setTabText(index, tr(title_key))
         self._retranslate_tabs()
 
-        self._combo_desc_label.setText(
-            tr(
-                'Combine multiple conditions into a single rule using AND logic. '
-                'All conditions in a rule must match for it to trigger. '
-                'Rules with an event condition require at least one IP-based condition.',
-            ),
-        )
-        self._combo_add_button.setText(f" {tr('Add Rule')}")
-        self._combo_edit_button.setText(f" {tr('Edit')}")
-        self._combo_export_button.setToolTip(tr('Export the selected combo rule(s) to a JSON file'))
-        self._combo_clear_button.setText(f" {tr('Clear All')}")
-        self._update_combo_rule_buttons()
-        if viewport := self._combo_rules_list.viewport():
-            viewport.update()
+        if 'Combo Rules' in self._built_tabs:
+            self._combo_desc_label.setText(
+                tr(
+                    'Combine multiple conditions into a single rule using AND logic. '
+                    'All conditions in a rule must match for it to trigger. '
+                    'Rules with an event condition require at least one IP-based condition.',
+                ),
+            )
+            self._combo_add_button.setText(f" {tr('Add Rule')}")
+            self._combo_edit_button.setText(f" {tr('Edit')}")
+            self._combo_export_button.setToolTip(tr('Export the selected combo rule(s) to a JSON file'))
+            self._combo_clear_button.setText(f" {tr('Clear All')}")
+            self._update_combo_rule_buttons()
+            if viewport := self._combo_rules_list.viewport():
+                viewport.update()
 
         self._import_button.setText(f" {tr('Import')}")
         self._import_button.setToolTip(tr('Import detection settings from a JSON file'))
@@ -263,16 +298,6 @@ class DetectionsManagerDialog(DetectionsManagerTabsMixin, QDialog):
     # Settings load / save
     # ------------------------------------------------------------------
 
-    @staticmethod
-    def _populate_unique_text_list(list_widget: QListWidget, values: list[str]) -> None:
-        """Clear *list_widget* and populate it with unique strings from *values* preserving order."""
-        list_widget.clear()
-        seen: set[str] = set()
-        for value in values:
-            if value not in seen:
-                seen.add(value)
-                list_widget.addItem(value)
-
     def _load_prefix_widgets(self, prefix: str) -> None:
         """Load duration, voice, logging, and message-box widgets for a single detection *prefix*."""
         enabled_attr, duration_attr = _detection_setting_attrs(prefix)
@@ -300,44 +325,34 @@ class DetectionsManagerDialog(DetectionsManagerTabsMixin, QDialog):
         setattr(GUIDetectionSettings, f'{prefix}_logging', getattr(self, f'{prefix}_logging_checkbox').isChecked())
         setattr(GUIDetectionSettings, f'{prefix}_message_box', getattr(self, f'{prefix}_msgbox_checkbox').isChecked())
 
-    def load_current_settings(self) -> None:
-        """Read GUIDetectionSettings and populate all widgets."""
+    def _load_tab_settings(self, title_key: str) -> None:
+        """Populate widgets for a single built *title_key* tab from `GUIDetectionSettings`."""
         self._loading_settings = True
         try:
-            self.continent_list.clear()
-            seen_continents: set[str] = set()
-            for continent in GUIDetectionSettings.continent_detection_list:
-                canonical_continent = normalize_continent_name(continent) or continent
-                if canonical_continent not in seen_continents:
-                    seen_continents.add(canonical_continent)
-                    self._add_continent_item(canonical_continent)
-
-            self.country_list.clear()
-            seen_countries: set[str] = set()
-            for country in GUIDetectionSettings.country_detection_list:
-                canonical_country = normalize_country_name(country) or country
-                if canonical_country not in seen_countries:
-                    seen_countries.add(canonical_country)
-                    self._add_country_item(canonical_country)
-            self._populate_unique_text_list(self.isp_list, GUIDetectionSettings.isp_detection_list)
-            self._populate_unique_text_list(self.asn_list, GUIDetectionSettings.asn_detection_list)
-
-            for prefix in _STANDARD_DETECTION_PREFIXES:
-                self._load_prefix_widgets(prefix)
-
-            if hasattr(self, 'gta5_relay_duration_combo'):
+            if title_key == 'Geography-Based':
+                self._populate_geo_lists_from_settings(
+                    GUIDetectionSettings.continent_detection_list,
+                    GUIDetectionSettings.country_detection_list,
+                    GUIDetectionSettings.isp_detection_list,
+                    GUIDetectionSettings.asn_detection_list,
+                )
+            elif title_key == 'GTA5 Relays':
                 self._relay_filter_warning.setVisible(any(name in Settings.capture_block_third_party_servers for name in ('TAKETWO_INTERACTIVE', 'MICROSOFT')))
-                self._load_prefix_widgets('gta5_relay')
-
-            # Combo Rules
-            self.refresh_combo_rules_list()
+            elif title_key == 'Combo Rules':
+                self.refresh_combo_rules_list()
+                return
+            for prefix in _TAB_PREFIXES.get(title_key, ()):
+                self._load_prefix_widgets(prefix)
         finally:
             self._loading_settings = False
 
-    def _connect_auto_save_signals(self) -> None:
-        """Connect all detection widget change signals to auto-save."""
-        prefixes: tuple[str, ...] = _ALL_DETECTION_PREFIXES if hasattr(self, 'gta5_relay_duration_combo') else _STANDARD_DETECTION_PREFIXES
+    def load_current_settings(self) -> None:
+        """Read GUIDetectionSettings and populate all currently built tab widgets."""
+        for title_key in tuple(self._built_tabs):
+            self._load_tab_settings(title_key)
 
+    def _connect_auto_save_signals_for_prefixes(self, prefixes: tuple[str, ...]) -> None:
+        """Connect widget change signals for *prefixes* to auto-save."""
         for prefix in prefixes:
             cast('QComboBox', getattr(self, f'{prefix}_duration_combo')).currentIndexChanged.connect(self._auto_save_detections)
             cast('QSpinBox', getattr(self, f'{prefix}_duration_spin')).valueChanged.connect(self._auto_save_detections)
@@ -410,7 +425,8 @@ class DetectionsManagerDialog(DetectionsManagerTabsMixin, QDialog):
                 except (OSError, ValueError):
                     ComboRulesManager.rules = previous_rules
                     raise
-                self.refresh_combo_rules_list(selected_rows=list(range(start_index, len(ComboRulesManager.rules))))
+                if 'Combo Rules' in self._built_tabs:
+                    self.refresh_combo_rules_list(selected_rows=list(range(start_index, len(ComboRulesManager.rules))))
                 if any(rule.enabled for rule in imported_rules):
                     retrigger_detections_scan()
                 QMessageBox.information(
@@ -429,10 +445,12 @@ class DetectionsManagerDialog(DetectionsManagerTabsMixin, QDialog):
         QMessageBox.information(self, TITLE, tr('Detection settings imported successfully.'))
 
     def _reset_tab_to_defaults(self, prefixes: tuple[str, ...]) -> None:
-        """Reset all detection widgets for the given *prefixes* to their default values and persist."""
+        """Reset all built detection widgets for the given *prefixes* to their default values and persist."""
         self._loading_settings = True
         try:
             for prefix in prefixes:
+                if not hasattr(self, f'{prefix}_duration_combo'):
+                    continue
                 set_duration_widgets_helper(
                     getattr(self, f'{prefix}_duration_combo'),
                     getattr(self, f'{prefix}_duration_spin'),
@@ -497,24 +515,22 @@ class DetectionsManagerDialog(DetectionsManagerTabsMixin, QDialog):
         self._reset_tab_to_defaults(prefixes)
 
     def _save_widgets_to_singleton(self) -> None:
-        """Write current widget state to GUIDetectionSettings without persisting to disk."""
-        GUIDetectionSettings.continent_detection_list = [
-            item.data(Qt.ItemDataRole.UserRole) for i in range(self.continent_list.count()) if (item := self.continent_list.item(i))
-        ]
-        GUIDetectionSettings.country_detection_list = [item.data(Qt.ItemDataRole.UserRole) for i in range(self.country_list.count()) if (item := self.country_list.item(i))]
-        GUIDetectionSettings.isp_detection_list = [item.text() for i in range(self.isp_list.count()) if (item := self.isp_list.item(i))]
-        GUIDetectionSettings.asn_detection_list = [item.text() for i in range(self.asn_list.count()) if (item := self.asn_list.item(i))]
-
-        for prefix in _STANDARD_DETECTION_PREFIXES:
-            self._save_prefix_widgets(prefix)
-
-        if hasattr(self, 'gta5_relay_duration_combo'):
-            self._save_prefix_widgets('gta5_relay')
+        """Write built widget state to GUIDetectionSettings without persisting to disk."""
+        if 'Geography-Based' in self._built_tabs:
+            role = Qt.ItemDataRole.UserRole
+            GUIDetectionSettings.continent_detection_list = [item.data(role) for i in range(self.continent_list.count()) if (item := self.continent_list.item(i))]
+            GUIDetectionSettings.country_detection_list = [item.data(role) for i in range(self.country_list.count()) if (item := self.country_list.item(i))]
+            GUIDetectionSettings.isp_detection_list = [item.text() for i in range(self.isp_list.count()) if (item := self.isp_list.item(i))]
+            GUIDetectionSettings.asn_detection_list = [item.text() for i in range(self.asn_list.count()) if (item := self.asn_list.item(i))]
+        for prefix in _ALL_DETECTION_PREFIXES:
+            if hasattr(self, f'{prefix}_duration_combo'):
+                self._save_prefix_widgets(prefix)
 
     # ------------------------------------------------------------------
     # Combo Rules tab & management
     # ------------------------------------------------------------------
 
+    @override
     def create_combo_rules_tab(self) -> QWidget:
         """Create the combo rules tab with rule list and management buttons."""
         widget = QWidget()
@@ -907,13 +923,14 @@ class DetectionsManagerDialog(DetectionsManagerTabsMixin, QDialog):
             clear_voice_notification_queue()
         ComboRulesManager.rules.clear()
         ComboRulesManager.save_to_file(COMBO_RULES_PATH)
-        self.refresh_combo_rules_list(selected_rows=[])
+        if 'Combo Rules' in self._built_tabs:
+            self.refresh_combo_rules_list(selected_rows=[])
         retrigger_detections_scan()
 
     @override
     def keyPressEvent(self, event: QKeyEvent) -> None:
         """Consume Enter/Return when the combo rules list has focus to prevent triggering the default button."""
-        if event and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and self._combo_rules_list.hasFocus():
+        if event and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and 'Combo Rules' in self._built_tabs and self._combo_rules_list.hasFocus():
             return
         super().keyPressEvent(event)
 

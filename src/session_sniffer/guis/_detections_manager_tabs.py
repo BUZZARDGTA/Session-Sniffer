@@ -691,6 +691,57 @@ class DetectionsManagerTabsMixin(QDialog):
                 self.isp_list.addItem(stripped)
                 self._auto_save_detections()
 
+    def _build_tab_by_key(self, title_key: str) -> QWidget | None:
+        """Build and return the tab widget corresponding to *title_key*."""
+        builders = {
+            'Player Events': self.create_player_events_tab,
+            'Network-Based': self.create_network_based_tab,
+            'Geography-Based': self.create_geo_based_tab,
+            'Combo Rules': self.create_combo_rules_tab,
+            'GTA5 Relays': self.create_gta5_relays_tab,
+        }
+        builder = builders.get(title_key)
+        return builder() if builder is not None else None
+
+    def create_combo_rules_tab(self) -> QWidget:
+        """Stub implemented by `DetectionsManagerDialog`."""
+        raise NotImplementedError
+
+    def _populate_unique_text_list(self, list_widget: QListWidget, values: list[str]) -> None:
+        """Clear *list_widget* and populate it with unique strings from *values* preserving order."""
+        list_widget.clear()
+        seen: set[str] = set()
+        for value in values:
+            if value not in seen:
+                seen.add(value)
+                list_widget.addItem(value)
+
+    def _populate_geo_lists_from_settings(
+        self,
+        continents: list[str],
+        countries: list[str],
+        isps: list[str],
+        asns: list[str],
+    ) -> None:
+        """Populate the continent, country, ISP, and ASN list widgets from canonical lists."""
+        self.continent_list.clear()
+        seen_continents: set[str] = set()
+        for continent in continents:
+            canonical_continent = normalize_continent_name(continent) or continent
+            if canonical_continent not in seen_continents:
+                seen_continents.add(canonical_continent)
+                self._add_continent_item(canonical_continent)
+
+        self.country_list.clear()
+        seen_countries: set[str] = set()
+        for country in countries:
+            canonical_country = normalize_country_name(country) or country
+            if canonical_country not in seen_countries:
+                seen_countries.add(canonical_country)
+                self._add_country_item(canonical_country)
+        self._populate_unique_text_list(self.isp_list, isps)
+        self._populate_unique_text_list(self.asn_list, asns)
+
     def _add_asn(self) -> None:
         """Add an ASN to the list."""
         text, success = QInputDialog.getText(
