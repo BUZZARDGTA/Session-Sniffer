@@ -9,7 +9,7 @@ from ipaddress import IPv4Address
 from pathlib import Path
 from typing import TYPE_CHECKING, cast, override
 
-from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPersistentModelIndex, QPoint, QSignalBlocker, Qt, Signal
+from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPoint, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QAction, QIcon, QKeySequence, QResizeEvent, QShortcut, QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -44,7 +44,6 @@ from session_sniffer.guis.logs_manager._helpers import (
     MAX_CSV_ROWS,
     CsvTableModel,
     DeferredLogTabMixin,
-    MultiColumnFilterProxy,
     add_purge_and_location_buttons,
     create_search_input,
     file_has_csv_rows,
@@ -170,12 +169,8 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         self._model = CsvTableModel(self)
         self._set_model_headers(self._expected_headers)
 
-        self._proxy = MultiColumnFilterProxy(self)
-        self._proxy.setSourceModel(self._model)
-        self._proxy.setFilterCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
-
         self._table = QTableView()
-        self._table.setModel(self._proxy)
+        self._table.setModel(self._model)
         self._table.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self._table.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self._table.setShowGrid(True)
@@ -268,6 +263,7 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
 
         if selection_model := self._table.selectionModel():
             selection_model.selectionChanged.connect(self._update_selection_buttons)
+        self._model.modelReset.connect(self._update_selection_buttons)
 
         layout.addLayout(button_row)
 
@@ -358,15 +354,25 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         self._load_worker = worker
         worker.start()
 
+    def _resolve_initial_sort(self, headers: Sequence[str]) -> tuple[list[tuple[int, Qt.SortOrder]], tuple[int, Qt.SortOrder] | None]:
+        """Compute initial sort specs and primary header sort indicator for *headers*."""
+        saved = self._saved_table_state
+        if saved is not None and saved.sort_column is not None and saved.sort_column in headers:
+            col = headers.index(saved.sort_column)
+            order = Qt.SortOrder.DescendingOrder if saved.sort_order == 1 else Qt.SortOrder.AscendingOrder
+            return [(col, order)], (col, order)
+        default_specs = [(headers.index(name), self._default_sort_order) for name in self._default_sort_columns if name in headers]
+        indicator = default_specs[0] if default_specs else None
+        return default_specs, indicator
+
     def _apply_parsed_csv(
         self, file_headers: list[str] | None, valid_rows: list[list[str]], skipped: int, *, truncated: bool, previous_scroll: int,
     ) -> None:
-        """Apply parsed CSV data to the model, proxy, sorting, and column layout on the GUI thread."""
+        """Apply parsed CSV data to the model, sorting, and column layout on the GUI thread."""
         self._open_file_button.setEnabled(self._file_path.is_file())
         self._truncated = truncated
         if file_headers is None:
             self._model.clear_rows()
-            self._proxy.set_source_rows(())
             self._update_counts()
             self._metadata_label.setText(file_metadata_text(self._file_path))
             self._purge_button.setEnabled(False)
@@ -376,18 +382,22 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         prev_col = self._get_active_search_column()
         prev_canonical = self._raw_csv_headers[prev_col] if 0 <= prev_col < len(self._raw_csv_headers) else None
         headers_changed = list(file_headers) != self._raw_csv_headers
-        dynamic_sort_filter = self._proxy.dynamicSortFilter()
-        self._proxy.setDynamicSortFilter(False)
-        try:
-            self._set_model_headers(file_headers)
-            if headers_changed:
-                self._column_layout.reapply_column_order()
-            self._rebuild_column_combo(file_headers, prev_canonical)
-            self._model.set_rows(valid_rows)
-            self._proxy.set_source_rows(valid_rows)
-        finally:
-            self._proxy.setDynamicSortFilter(dynamic_sort_filter)
-            self._proxy.invalidate()
+        initial_sort_specs: list[tuple[int, Qt.SortOrder]] | None = None
+        initial_indicator: tuple[int, Qt.SortOrder] | None = None
+        if not self._initial_loaded:
+            initial_sort_specs, initial_indicator = self._resolve_initial_sort(file_headers)
+
+        self._raw_csv_headers = list(file_headers)
+        self._model.set_dataset(file_headers, self._display_header, valid_rows, sort_specs=initial_sort_specs)
+        if headers_changed:
+            self._column_layout.reapply_column_order()
+        self._rebuild_column_combo(file_headers, prev_canonical)
+        if not self._initial_loaded and (horizontal_header := self._table.horizontalHeader()):
+            with QSignalBlocker(horizontal_header):
+                if initial_indicator is not None:
+                    horizontal_header.setSortIndicator(initial_indicator[0], initial_indicator[1])
+                else:
+                    horizontal_header.setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
 
         if skipped and not self._initial_loaded:
             QMessageBox.warning(
@@ -408,8 +418,6 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
                 self._column_layout.apply_column_widths(self._column_layout.custom_widths)
             self._adjust_stretch_column_width()
         else:
-            if not apply_table_sort_state(self._table, self._saved_table_state):
-                self._apply_default_sort()
             self._initial_loaded = True
             if self._column_layout.custom_widths is not None:
                 self._column_layout.apply_column_widths(self._column_layout.custom_widths)
@@ -418,26 +426,8 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
                 self._apply_default_column_widths()
         self._update_counts()
         self._metadata_label.setText(file_metadata_text(self._file_path))
-        self._purge_button.setEnabled(self._model.rowCount() > 0)
+        self._purge_button.setEnabled(self._model.total_row_count() > 0)
         self.purge_state_changed.emit()
-
-    def _apply_default_sort(self) -> None:
-        """Apply the default sort using stable-sort chaining."""
-        if not self._default_sort_columns:
-            return
-        header_labels = list(self._raw_csv_headers)
-        primary_column_index: int | None = None
-        # Sort in reverse order so the first column in the tuple ends up as the primary sort key.
-        for column_name in reversed(self._default_sort_columns):
-            if column_name in header_labels:
-                column_index = header_labels.index(column_name)
-                self._proxy.sort(column_index, self._default_sort_order)
-                primary_column_index = column_index
-        # Sync the header sort indicator with the primary sort column.
-        if primary_column_index is not None:
-            h_header = self._table.horizontalHeader()
-            if h_header:
-                h_header.setSortIndicator(primary_column_index, self._default_sort_order)
 
     # ------------------------------------------------------------------
     # Filtering
@@ -454,7 +444,7 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
                 restored_index = self._column_combo.findData(headers.index(previous_canonical))
                 if restored_index >= 0:
                     self._column_combo.setCurrentIndex(restored_index)
-        self._proxy.set_filter_column(self._get_active_search_column())
+        self._model.set_filter_column(self._get_active_search_column())
 
     def _get_active_search_column(self) -> int:
         column_data = self._column_combo.currentData()
@@ -466,7 +456,7 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         self._search_input.setFocus()
 
     def _on_search_changed(self, text: str) -> None:
-        self._proxy.setFilterFixedString(text)
+        self._model.set_filter_text(text)
         self._update_counts()
         viewport = self._table.viewport()
         if viewport:
@@ -476,7 +466,7 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         column = self._column_combo.currentData()
         if column is None:
             column = -1
-        self._proxy.set_filter_column(column)
+        self._model.set_filter_column(column)
         self._update_counts()
         viewport = self._table.viewport()
         if viewport:
@@ -495,7 +485,7 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         elif choice == DATE_FILTER_30_DAYS:
             cutoff = (now - timedelta(days=30)).replace(hour=0, minute=0, second=0, microsecond=0)
 
-        self._proxy.set_date_filter(date_column, cutoff)
+        self._model.set_date_filter(date_column, cutoff)
         self._update_counts()
 
     def _update_selection_buttons(self, *_args: object) -> None:
@@ -511,8 +501,8 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         )
 
     def _update_counts(self) -> None:
-        total = self._model.rowCount()
-        visible = self._proxy.rowCount()
+        total = self._model.total_row_count()
+        visible = self._model.rowCount()
         parts = [tr_plural('{count} entry', '{count} entries', total)]
         if visible != total:
             parts.append(tr('{count} visible', count=visible))
@@ -703,7 +693,7 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
 
         copy_all_action = QAction(QIcon(str(ICONS_DIR_PATH / 'copy.svg')), tr('Copy All'), menu)
         copy_all_action.setToolTip(tr('Copy all visible rows to the clipboard as comma-separated values.'))
-        copy_all_action.setEnabled(self._proxy.rowCount() > 0)
+        copy_all_action.setEnabled(self._model.rowCount() > 0)
         copy_all_action.triggered.connect(self._copy_all)
         menu.addAction(copy_all_action)
 
@@ -712,7 +702,7 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         select_all_action = QAction(QIcon(str(ICONS_DIR_PATH / 'square-check.svg')), tr('Select All'), menu)
         select_all_action.setShortcut('Ctrl+A')
         select_all_action.setToolTip(tr('Select all visible rows.'))
-        select_all_action.setEnabled(self._proxy.rowCount() > 0)
+        select_all_action.setEnabled(self._model.rowCount() > 0)
         select_all_action.triggered.connect(self._table.selectAll)
         menu.addAction(select_all_action)
 
@@ -770,12 +760,10 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         selected_ips: list[str] = []
         if selection_model:
             for selected_model_index in selection_model.selectedRows():
-                source_model_index = self._proxy.mapToSource(selected_model_index)
-                self._extract_ips_from_row(source_model_index.row(), selected_ips)
+                self._extract_ips_from_row(selected_model_index.row(), selected_ips)
 
         if not selected_ips and index.isValid():
-            source_index = self._proxy.mapToSource(index)
-            self._extract_ips_from_row(source_index.row(), selected_ips)
+            self._extract_ips_from_row(index.row(), selected_ips)
 
         return selected_ips
 
@@ -826,20 +814,13 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         indexes = selection_model.selectedRows()
         if not indexes:
             return
-        lines: list[str] = []
-        for model_index in sorted(indexes, key=lambda index: index.row()):
-            source_row = self._proxy.mapToSource(model_index).row()
-            lines.append(','.join(self._model.row_values(source_row)))
+        lines = [','.join(self._model.row_values(model_index.row())) for model_index in sorted(indexes, key=lambda index: index.row())]
 
         set_clipboard_text('\n'.join(lines))
         animate_button_feedback(self._copy_button, feedback_text=f" {tr('Copied!')}", feedback_tooltip=tr('Copied to clipboard!'))
 
     def _copy_all(self) -> None:
-        lines: list[str] = []
-        row_count = self._proxy.rowCount()
-        for row_index in range(row_count):
-            source_row = self._proxy.mapToSource(self._proxy.index(row_index, 0)).row()
-            lines.append(','.join(self._model.row_values(source_row)))
+        lines: list[str] = [','.join(self._model.row_values(row_index)) for row_index in range(self._model.rowCount())]
 
         if not lines:
             return
@@ -884,9 +865,10 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
     def _delete_selected_rows(self) -> None:
         if not (selection_model := self._table.selectionModel()) or not (indexes := selection_model.selectedRows()):
             return
-        # Map to persistent source indexes before the modal prompt so disk reloads cannot invalidate them.
-        persistent_indexes = [QPersistentModelIndex(source_index) for proxy_index in indexes if (source_index := self._proxy.mapToSource(proxy_index)).isValid()]
-        if not persistent_indexes:
+        reload_generation = self._load_generation
+        dataset_revision = self._model.dataset_revision
+        source_rows = sorted({src for idx in indexes if idx.isValid() and (src := self._model.source_row_at(idx.row())) >= 0}, reverse=True)
+        if not source_rows:
             return
         reply = QMessageBox.question(
             self,
@@ -894,25 +876,15 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
             tr_plural(
                 'Delete {count} selected row from {filename}?\n\nThis cannot be undone.',
                 'Delete {count} selected rows from {filename}?\n\nThis cannot be undone.',
-                len(persistent_indexes),
+                len(source_rows),
                 filename=self._file_path.name,
             ),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
-        if reply != QMessageBox.StandardButton.Yes:
+        if reply != QMessageBox.StandardButton.Yes or self._load_generation != reload_generation or self._model.dataset_revision != dataset_revision:
             return
 
-        source_rows = sorted({persistent_index.row() for persistent_index in persistent_indexes if persistent_index.isValid()}, reverse=True)
-        if not source_rows:
-            return
-        dynamic_sort_filter = self._proxy.dynamicSortFilter()
-        self._proxy.setDynamicSortFilter(False)
-        try:
-            self._model.remove_rows(source_rows)
-            self._proxy.remove_source_rows(source_rows)
-        finally:
-            self._proxy.setDynamicSortFilter(dynamic_sort_filter)
-            self._proxy.invalidate()
+        self._model.remove_source_rows(source_rows)
 
         was_truncated = self._truncated
         if not self._rewrite_csv_from_model():
@@ -923,11 +895,11 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         else:
             self._update_counts()
             self._metadata_label.setText(file_metadata_text(self._file_path))
-            self._purge_button.setEnabled(self._model.rowCount() > 0)
+            self._purge_button.setEnabled(self._model.total_row_count() > 0)
             self.purge_state_changed.emit()
 
     def _purge_file(self) -> None:
-        if not self._model.rowCount() and not file_has_csv_rows(self._file_path):
+        if not self._model.total_row_count() and not file_has_csv_rows(self._file_path):
             self._purge_button.setEnabled(False)
             return
         message = purge_log_file(self, self._file_path, item_label='entries')
@@ -938,7 +910,7 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
     def _rewrite_csv_from_model(self) -> bool:
         """Rewrite the CSV file from the current model contents and return `True` on success."""
         headers = list(self._raw_csv_headers)
-        model_rows = [list(row) for row in self._model.rows()]
+        model_rows = [list(row) for row in self._model.all_rows()]
         truncated = self._truncated
         file_path = self._file_path
 

@@ -85,7 +85,7 @@ class SessionsLogTab(QWidget):
         """Initialize the sessions log tab for *sessions_dir*."""
         super().__init__(parent)
         self._sessions_dir = sessions_dir
-        self._multi_selected = self._global_search_active = self._load_requested = False
+        self._multi_selected = self._global_search_active = self._load_requested = self._fs_root_initialized = False
         self._current_rendered_text = ''
         self._global_search_generation = self._loading_spinner_index = self._metadata_generation = 0
         self._global_search_thread: threading.Thread | None = None
@@ -125,18 +125,15 @@ class SessionsLogTab(QWidget):
         layout.addLayout(top_bar)
 
         self._splitter = QSplitter(Qt.Orientation.Horizontal)
-        self._sessions_dir.mkdir(parents=True, exist_ok=True)
         self._tree_container = QWidget()
         tree_container_layout = QVBoxLayout(self._tree_container)
         tree_container_layout.setContentsMargins(0, 0, 0, 0)
         tree_container_layout.setSpacing(0)
         self._fs_model = QFileSystemModel(self)
-        self._fs_model.setRootPath(str(self._sessions_dir))
         self._fs_model.setNameFilters(['*.json'])
         self._fs_model.setNameFilterDisables(False)
         self._tree = QTreeView()
         self._tree.setModel(self._fs_model)
-        self._tree.setRootIndex(self._fs_model.index(str(self._sessions_dir)))
         self._tree.setHeaderHidden(True)
         self._tree.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self._tree.setItemDelegate(ElidedTextTooltipDelegate(self._tree))
@@ -195,7 +192,7 @@ class SessionsLogTab(QWidget):
         self._watching_stopped: bool = False
         self._file_watcher = DebouncedFileWatcher(self, self._on_current_file_changed)
         if not defer_load:
-            self.update_dir_metadata()
+            self.ensure_loaded()
         register_language_refresh(self, self._retranslate)
 
     @property
@@ -204,7 +201,12 @@ class SessionsLogTab(QWidget):
         return self._load_requested
 
     def ensure_loaded(self) -> None:
-        """Trigger the initial asynchronous metadata scan once when a deferred tab is first activated."""
+        """Attach `QFileSystemModel` to the sessions directory and trigger the initial asynchronous metadata scan once."""
+        if not self._fs_root_initialized:
+            self._fs_root_initialized = True
+            self._sessions_dir.mkdir(parents=True, exist_ok=True)
+            self._fs_model.setRootPath(str(self._sessions_dir))
+            self._tree.setRootIndex(self._fs_model.index(str(self._sessions_dir)))
         if not self._load_requested:
             self.update_dir_metadata()
 

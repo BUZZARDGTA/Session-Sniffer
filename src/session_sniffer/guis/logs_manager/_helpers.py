@@ -5,13 +5,12 @@ import shutil
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, cast, override
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, QSortFilterProxyModel, Qt, QTimer, QUrl
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, QPersistentModelIndex, Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QColor,
     QDesktopServices,
     QFont,
     QIcon,
-    QStandardItemModel,
     QSyntaxHighlighter,
     QTextCharFormat,
     QTextCursor,
@@ -169,7 +168,7 @@ class LogLevelHighlighter(QSyntaxHighlighter):
 
 
 # ---------------------------------------------------------------------------
-# Lightweight CSV table model and filter proxy
+# Lightweight virtual CSV table model (filtering & sorting in pure Python)
 # ---------------------------------------------------------------------------
 
 
@@ -262,13 +261,28 @@ class DeferredLogTabMixin:
 
 
 class CsvTableModel(QAbstractTableModel):
-    """Lightweight read-only table model backed directly by Python string rows (zero per-cell `QStandardItem` overhead)."""
+    """Lightweight virtual CSV table model with pure-Python filtering and sorting (zero `QSortFilterProxyModel` or `QStandardItem` overhead)."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._raw_headers: list[str] = []
         self._display_headers: list[str] = []
-        self._rows: list[list[str]] = []
+        self._all_rows: list[list[str]] = []
+        self._rows_lower: list[tuple[str, ...]] = []
+        self._rows_joined_lower: list[str] = []
+        self._visible_indices: list[int] = []
+        self._sort_specs: list[tuple[int, Qt.SortOrder]] = []
+        self._filter_column: int = -1
+        self._filter_text_lower: str = ''
+        self._date_column: int = -1
+        self._date_cutoff: datetime | None = None
+        self._date_cutoff_iso: str | None = None
+        self._dataset_revision: int = 0
+
+    @property
+    def dataset_revision(self) -> int:
+        """Return a monotonic counter incremented whenever backing rows change."""
+        return self._dataset_revision
 
     def set_headers(self, raw_headers: Sequence[str], display_fn: Callable[[str], str]) -> None:
         """Update canonical and localized horizontal header labels."""
@@ -285,43 +299,183 @@ class CsvTableModel(QAbstractTableModel):
         if new_raw:
             self.headerDataChanged.emit(Qt.Orientation.Horizontal, 0, len(new_raw) - 1)
 
-    def set_rows(self, rows: list[list[str]]) -> None:
-        """Replace all table rows atomically in a single model reset."""
+    def set_dataset(
+        self,
+        raw_headers: Sequence[str],
+        display_fn: Callable[[str], str],
+        rows: list[list[str]],
+        *,
+        sort_specs: Sequence[tuple[int, Qt.SortOrder]] | None = None,
+    ) -> None:
+        """Atomically replace headers, rows, and optional sort specs in a single model reset."""
         self.beginResetModel()
-        self._rows = rows
+        self._dataset_revision += 1
+        self._raw_headers = list(raw_headers)
+        self._display_headers = [display_fn(header) for header in self._raw_headers]
+        self._all_rows = rows
+        self._rows_lower.clear()
+        self._rows_joined_lower.clear()
+        if sort_specs is not None:
+            self._sort_specs = list(sort_specs)
+        self._rebuild_visible_indices()
         self.endResetModel()
 
     def clear_rows(self) -> None:
         """Remove all rows from the model."""
-        if not self._rows:
+        if not self._all_rows:
             return
         self.beginResetModel()
-        self._rows = []
+        self._dataset_revision += 1
+        self._all_rows = []
+        self._rows_lower.clear()
+        self._rows_joined_lower.clear()
+        self._visible_indices = []
         self.endResetModel()
 
-    def remove_rows(self, sorted_descending_rows: Sequence[int]) -> None:
-        """Remove specific source row indices (in descending order) while keeping model indices coherent."""
+    def remove_source_rows(self, sorted_descending_rows: Sequence[int]) -> None:
+        """Remove source row indices (in descending order) and refresh filtered/sorted view in one reset."""
+        if not sorted_descending_rows:
+            return
+        self.beginResetModel()
+        self._dataset_revision += 1
         for row_index in sorted_descending_rows:
-            if 0 <= row_index < len(self._rows):
-                self.beginRemoveRows(QModelIndex(), row_index, row_index)
-                del self._rows[row_index]
-                self.endRemoveRows()
+            if 0 <= row_index < len(self._all_rows):
+                del self._all_rows[row_index]
+        self._rows_lower.clear()
+        self._rows_joined_lower.clear()
+        self._rebuild_visible_indices()
+        self.endResetModel()
 
-    def row_values(self, row: int) -> Sequence[str]:
-        """Return the cell strings for *row*, or an empty tuple if out of range."""
-        if 0 <= row < len(self._rows):
-            return self._rows[row]
+    def total_row_count(self) -> int:
+        """Return the total unfiltered number of CSV rows loaded."""
+        return len(self._all_rows)
+
+    def source_row_at(self, visible_row: int) -> int:
+        """Map a visible table row index to its underlying CSV source row index, or `-1` if out of range."""
+        if 0 <= visible_row < len(self._visible_indices):
+            return self._visible_indices[visible_row]
+        return -1
+
+    def row_values(self, visible_row: int) -> Sequence[str]:
+        """Return the cell strings for *visible_row*, or an empty tuple if out of range."""
+        source_row = self.source_row_at(visible_row)
+        if 0 <= source_row < len(self._all_rows):
+            return self._all_rows[source_row]
         return ()
 
-    def rows(self) -> list[list[str]]:
-        """Return the backing list of row string lists."""
-        return self._rows
+    def all_rows(self) -> list[list[str]]:
+        """Return the backing list of all rows in original CSV file order."""
+        return self._all_rows
+
+    def _ensure_lower_cache(self) -> None:
+        if len(self._rows_lower) == len(self._all_rows):
+            return
+        self._rows_lower = [tuple(cell.lower() for cell in row) for row in self._all_rows]
+        self._rows_joined_lower = ['\x00'.join(row_lower) for row_lower in self._rows_lower]
+
+    def _row_passes_date_filter(self, date_text: str) -> bool:
+        if self._date_cutoff is None:
+            return True
+        if self._date_cutoff_iso is not None and len(date_text) == _ISO_DATE_LENGTH and date_text[4] == '-' and date_text[7] == '-':
+            return date_text >= self._date_cutoff_iso
+        try:
+            row_date = datetime.strptime(date_text, '%Y-%m-%d').replace(tzinfo=LOCAL_TZ)
+        except ValueError:
+            return True
+        return row_date >= self._date_cutoff
+
+    def _sort_visible_indices(self) -> None:
+        if not self._sort_specs or len(self._visible_indices) <= 1:
+            return
+        all_rows = self._all_rows
+        col_count = len(self._raw_headers)
+        for column, order in reversed(self._sort_specs):
+            if not 0 <= column < col_count:
+                continue
+            keys = [row[column] if column < len(row) else '' for row in all_rows]
+            self._visible_indices.sort(key=keys.__getitem__, reverse=order == Qt.SortOrder.DescendingOrder)
+
+    def _rebuild_visible_indices(self) -> None:
+        all_rows = self._all_rows
+        has_date_filter = self._date_cutoff is not None and 0 <= self._date_column < len(self._raw_headers)
+        query = self._filter_text_lower
+        if not has_date_filter and not query:
+            self._visible_indices = list(range(len(all_rows)))
+            self._sort_visible_indices()
+            return
+
+        if query:
+            self._ensure_lower_cache()
+        filter_col = self._filter_column
+        date_col = self._date_column
+        rows_lower = self._rows_lower
+        rows_joined = self._rows_joined_lower
+        visible: list[int] = []
+        for row_idx, raw_row in enumerate(all_rows):
+            if has_date_filter and date_col < len(raw_row) and not self._row_passes_date_filter(raw_row[date_col]):
+                continue
+            if query:
+                if filter_col >= 0:
+                    lower_row = rows_lower[row_idx]
+                    if filter_col >= len(lower_row) or query not in lower_row[filter_col]:
+                        continue
+                elif query not in rows_joined[row_idx]:
+                    continue
+            visible.append(row_idx)
+        self._visible_indices = visible
+        self._sort_visible_indices()
+
+    def set_filter_text(self, pattern: str) -> None:
+        """Update the case-insensitive substring filter and rebuild visible rows."""
+        lowered = pattern.lower()
+        if lowered == self._filter_text_lower:
+            return
+        self.beginResetModel()
+        self._filter_text_lower = lowered
+        self._rebuild_visible_indices()
+        self.endResetModel()
+
+    def set_filter_column(self, column: int) -> None:
+        """Set which column to filter on (`-1` for all columns)."""
+        if column == self._filter_column:
+            return
+        self._filter_column = column
+        if not self._filter_text_lower:
+            return
+        self.beginResetModel()
+        self._rebuild_visible_indices()
+        self.endResetModel()
+
+    def set_date_filter(self, date_column: int, cutoff: datetime | None) -> None:
+        """Set an optional date-range cutoff on *date_column*."""
+        cutoff_iso = cutoff.strftime('%Y-%m-%d') if cutoff is not None else None
+        if date_column == self._date_column and cutoff == self._date_cutoff and cutoff_iso == self._date_cutoff_iso:
+            return
+        self.beginResetModel()
+        self._date_column = date_column
+        self._date_cutoff = cutoff
+        self._date_cutoff_iso = cutoff_iso
+        self._rebuild_visible_indices()
+        self.endResetModel()
+
+    @override
+    def sort(self, column: int, order: Qt.SortOrder = Qt.SortOrder.AscendingOrder) -> None:
+        """Sort visible rows in pure Python by *column* and *order*."""
+        if not 0 <= column < len(self._raw_headers):
+            return
+        new_specs = [(column, order)]
+        if self._sort_specs == new_specs:
+            return
+        self.beginResetModel()
+        self._sort_specs = new_specs
+        self._sort_visible_indices()
+        self.endResetModel()
 
     @override
     def rowCount(self, parent: QModelIndex | QPersistentModelIndex | None = None) -> int:
         if parent is not None and parent.isValid():
             return 0
-        return len(self._rows)
+        return len(self._visible_indices)
 
     @override
     def columnCount(self, parent: QModelIndex | QPersistentModelIndex | None = None) -> int:
@@ -335,8 +489,8 @@ class CsvTableModel(QAbstractTableModel):
             return None
         row = index.row()
         column = index.column()
-        if 0 <= row < len(self._rows):
-            row_cells = self._rows[row]
+        if 0 <= row < len(self._visible_indices):
+            row_cells = self._all_rows[self._visible_indices[row]]
             if 0 <= column < len(row_cells):
                 return row_cells[column]
         return ''
@@ -355,136 +509,6 @@ class CsvTableModel(QAbstractTableModel):
         if role == CANONICAL_HEADER_ROLE:
             return self._raw_headers[section]
         return None
-
-
-class MultiColumnFilterProxy(QSortFilterProxyModel):
-    """Proxy model that filters rows by text match across a specific column or all columns."""
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self._filter_column: int = -1  # -1 means all columns
-        self._date_column: int = -1
-        self._date_cutoff: datetime | None = None
-        self._date_cutoff_iso: str | None = None
-        self._filter_text_lower: str = ''
-        self._rows_raw: list[tuple[str, ...]] = []
-        self._rows_lower: list[tuple[str, ...]] = []
-        self._rows_joined_lower: list[str] = []
-        self._accepted_rows: set[int] | None = None
-
-    def set_source_rows(self, rows: Sequence[Sequence[str]]) -> None:
-        """Populate pre-indexed row cells so filtering runs in pure Python without per-cell Qt calls."""
-        self._rows_raw = [tuple(row) for row in rows]
-        self._rows_lower = [tuple(cell.lower() for cell in row) for row in rows]
-        self._rows_joined_lower = ['\x00'.join(row_lower) for row_lower in self._rows_lower]
-        self._recompute_accepted_rows()
-
-    def remove_source_rows(self, sorted_descending_rows: Sequence[int]) -> None:
-        """Remove deleted source row indices (in descending order) from the pre-indexed row cache."""
-        for row_idx in sorted_descending_rows:
-            if 0 <= row_idx < len(self._rows_raw):
-                del self._rows_raw[row_idx]
-                del self._rows_lower[row_idx]
-                del self._rows_joined_lower[row_idx]
-        self._recompute_accepted_rows()
-
-    def _ensure_rows_indexed(self) -> None:
-        source_model = self.sourceModel()
-        row_count = source_model.rowCount()
-        if len(self._rows_raw) == row_count:
-            return
-        if isinstance(source_model, CsvTableModel):
-            self.set_source_rows(source_model.rows())
-            return
-        if isinstance(source_model, QStandardItemModel):
-            col_count = source_model.columnCount()
-            raw_rows = [
-                tuple((item.text() if (item := source_model.item(r, c)) else '') for c in range(col_count))
-                for r in range(row_count)
-            ]
-            self.set_source_rows(raw_rows)
-            return
-        col_count = source_model.columnCount()
-        raw_rows = [
-            tuple(str(source_model.data(source_model.index(r, c), Qt.ItemDataRole.DisplayRole) or '') for c in range(col_count))
-            for r in range(row_count)
-        ]
-        self.set_source_rows(raw_rows)
-
-    def _row_passes_date_filter(self, date_text: str) -> bool:
-        if self._date_cutoff is None:
-            return True
-        if self._date_cutoff_iso is not None and len(date_text) == _ISO_DATE_LENGTH and date_text[4] == '-' and date_text[7] == '-':
-            return date_text >= self._date_cutoff_iso
-        try:
-            row_date = datetime.strptime(date_text, '%Y-%m-%d').replace(tzinfo=LOCAL_TZ)
-        except ValueError:
-            return True
-        return row_date >= self._date_cutoff
-
-    def _recompute_accepted_rows(self) -> None:
-        has_date_filter = self._date_cutoff is not None and self._date_column >= 0
-        query = self._filter_text_lower
-        if not has_date_filter and not query:
-            self._accepted_rows = None
-            return
-
-        self._ensure_rows_indexed()
-        filter_col = self._filter_column
-        date_col = self._date_column
-        rows_raw = self._rows_raw
-        rows_lower = self._rows_lower
-        rows_joined = self._rows_joined_lower
-        accepted: set[int] = set()
-
-        for row_idx, lower_row in enumerate(rows_lower):
-            if has_date_filter:
-                raw_row = rows_raw[row_idx]
-                if date_col < len(raw_row) and not self._row_passes_date_filter(raw_row[date_col]):
-                    continue
-            if query:
-                if filter_col >= 0:
-                    if filter_col >= len(lower_row) or query not in lower_row[filter_col]:
-                        continue
-                elif query not in rows_joined[row_idx]:
-                    continue
-            accepted.add(row_idx)
-
-        self._accepted_rows = accepted
-
-    @override
-    def setFilterFixedString(self, pattern: str) -> None:
-        """Update the case-insensitive substring filter and recompute accepted rows."""
-        lowered = pattern.lower()
-        if lowered == self._filter_text_lower:
-            return
-        self._filter_text_lower = lowered
-        self._recompute_accepted_rows()
-        self.invalidateFilter()
-
-    def set_filter_column(self, column: int) -> None:
-        """Set which column to filter on (-1 for all)."""
-        if column == self._filter_column:
-            return
-        self._filter_column = column
-        self._recompute_accepted_rows()
-        self.invalidateFilter()
-
-    def set_date_filter(self, date_column: int, cutoff: datetime | None) -> None:
-        """Set an optional date-range cutoff on a specific column."""
-        self._date_column = date_column
-        self._date_cutoff = cutoff
-        self._date_cutoff_iso = cutoff.strftime('%Y-%m-%d') if cutoff is not None else None
-        self._recompute_accepted_rows()
-        self.invalidateFilter()
-
-    @override
-    def filterAcceptsRow(self, source_row: int, source_parent: QModelIndex | QPersistentModelIndex) -> bool:
-        """Determine whether a source row passes the current text and date filters."""
-        _ = source_parent
-        if self._accepted_rows is None:
-            return True
-        return source_row in self._accepted_rows
 
 
 # ---------------------------------------------------------------------------
