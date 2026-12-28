@@ -487,7 +487,8 @@ class _UserIPLogHistoryCache:
                         with ThreadPoolExecutor(max_workers=workers) as executor:
                             parsed_results = list(executor.map(_parse_session_file_task, to_parse, chunksize=max(1, len(to_parse) // (workers * 2))))
                     except RuntimeError as e:
-                        if _is_shutting_down() or 'interpreter shutdown' in str(e):
+                        error_text = str(e)
+                        if _is_shutting_down() or 'interpreter shutdown' in error_text or 'cannot schedule new futures after shutdown' in error_text:
                             return
                         raise
                 if _is_shutting_down():

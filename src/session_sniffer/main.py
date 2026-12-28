@@ -292,6 +292,7 @@ def main() -> None:
         before_dialog=splash.lower_to_back,
     )
     if selected_interface is None:
+        gui_closed__event.set()
         sys.exit(0)
 
     CaptureState.apply_interface_names(
