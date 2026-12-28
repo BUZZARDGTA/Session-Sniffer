@@ -382,12 +382,14 @@ class TargetProcessDialog(QDialog):
 
     def _populate_process_table(self) -> None:
         """Populate the process table with running applications and games."""
+        if not isValid(self):
+            return
+        if not self.isVisible():
+            self._initial_populated = False
+            return
         self._refresh_generation += 1
         generation = self._refresh_generation
         user_apps_only = self._user_apps_only_checkbox.isChecked()
-        if not self.isVisible():
-            self._apply_loaded_processes(get_running_applications(user_apps_only=user_apps_only))
-            return
 
         def _apply_if_current(processes: list[tuple[int, str, str]]) -> None:
             if isValid(self) and generation == self._refresh_generation:
@@ -646,13 +648,15 @@ class TargetProcessDialog(QDialog):
 
     @override
     def done(self, result: int) -> None:
-        """Persist window and table layout before finalizing the dialog."""
+        """Invalidate pending async refreshes and persist window/table layout before finalizing the dialog."""
+        self._refresh_generation += 1
         self._save_layout_once()
         super().done(result)
 
     @override
     def closeEvent(self, event: QCloseEvent) -> None:
-        """Persist window and table layout on close."""
+        """Invalidate pending async refreshes and persist window/table layout on close."""
+        self._refresh_generation += 1
         self._save_layout_once()
         super().closeEvent(event)
 

@@ -148,10 +148,7 @@ class HotspotManagerWidget(QWidget):
         if self._current_hotspot_info is not None:
             self._render_hotspot_info(self._current_hotspot_info, update_inputs=False)
         else:
-            self._apply_hotspot_availability(
-                is_available=self._hotspot_is_available,
-                unavailable_reason=self._hotspot_unavailable_reason,
-            )
+            self._apply_hotspot_availability(is_available=None)
 
         self._bridge_title_label.setText(tr('Sharing / Bridge'))
         self._bridge_status_badge.setText(tr('ACTIVE') if self._ics_active else tr('OFF'))
@@ -390,7 +387,7 @@ class HotspotManagerWidget(QWidget):
         buttons_layout.addWidget(self._toggle_hotspot_button)
 
         layout.addLayout(buttons_layout)
-        self._apply_hotspot_availability(is_available=False)
+        self._apply_hotspot_availability(is_available=None)
         return card
 
     def _build_bridge_card(self) -> QFrame:
@@ -613,30 +610,45 @@ class HotspotManagerWidget(QWidget):
         self._active_worker = worker
         worker.start()
 
-    def _apply_hotspot_availability(self, *, is_available: bool, unavailable_reason: str | None = None) -> None:
-        """Enable or grey out the Wi-Fi Hotspot card controls based on adapter availability."""
-        self._hotspot_is_available = is_available
-        self._hotspot_unavailable_reason = unavailable_reason
-        unavailable_flag = 'false' if is_available else 'true'
+    def _apply_hotspot_availability(self, *, is_available: bool | None, unavailable_reason: str | None = None) -> None:
+        """Enable, show neutral loading state, or grey out the Wi-Fi Hotspot card controls based on adapter availability."""
+        controls_enabled = is_available is True
+        self._hotspot_is_available = controls_enabled
+        self._hotspot_unavailable_reason = unavailable_reason if is_available is False else None
+        unavailable_flag = 'true' if is_available is False else 'false'
         if self._hotspot_card.property('unavailable') != unavailable_flag:
             self._hotspot_card.setProperty('unavailable', unavailable_flag)
             style = self._hotspot_card.style()
             style.unpolish(self._hotspot_card)
             style.polish(self._hotspot_card)
 
-        self._hotspot_icon_label.setEnabled(is_available)
-        self._hotspot_title_label.setEnabled(is_available)
-        self._ssid_label.setEnabled(is_available)
-        self._ssid_input.setEnabled(is_available)
-        self._password_label.setEnabled(is_available)
-        self._password_input.setEnabled(is_available)
-        self._toggle_password_button.setEnabled(is_available)
-        self._save_hotspot_button.setEnabled(is_available)
-        self._toggle_hotspot_button.setEnabled(is_available)
-        self._hotspot_ssid_pill.setVisible(is_available)
-        self._hotspot_clients_pill.setVisible(is_available)
+        label_enabled = is_available is not False
+        self._hotspot_icon_label.setEnabled(label_enabled)
+        self._hotspot_title_label.setEnabled(label_enabled)
+        self._ssid_label.setEnabled(label_enabled)
+        self._ssid_input.setEnabled(controls_enabled)
+        self._password_label.setEnabled(label_enabled)
+        self._password_input.setEnabled(controls_enabled)
+        self._toggle_password_button.setEnabled(controls_enabled)
+        self._save_hotspot_button.setEnabled(controls_enabled)
+        self._toggle_hotspot_button.setEnabled(controls_enabled)
+        self._hotspot_ssid_pill.setVisible(controls_enabled)
+        self._hotspot_clients_pill.setVisible(controls_enabled)
 
-        if not is_available:
+        if is_available is None:
+            primary_tint = themed_text_qcolor('#ffffff', '#007acc').name(QColor.NameFormat.HexArgb)
+            self._hotspot_band_pill.setVisible(False)
+            self._hotspot_status_badge.setText(tr('Loading...'))
+            self._hotspot_status_badge.setStyleSheet(HOTSPOT_BADGE_INACTIVE_STYLESHEET)
+            self._hotspot_status_badge.setToolTip('')
+            self._toggle_hotspot_button.setText(f" {tr('Start Hotspot')}")
+            self._toggle_hotspot_button.setIcon(render_svg_icon_from_resource('circle-play.svg', scale_by_ui(16), scale_by_ui(16), primary_tint))
+            self._toggle_hotspot_button.setStyleSheet(DIALOG_PRIMARY_BUTTON_STYLESHEET)
+            self._ssid_input.setPlaceholderText(tr('Enter Wi-Fi network name...'))
+            self._password_input.setPlaceholderText(tr('Minimum 8 characters...'))
+            self._password_hint_label.setText(tr('Password can be revealed locally.'))
+            self._password_hint_label.setStyleSheet(themed_qss('color: #8fa2b8; font-size: 8pt;'))
+        elif not is_available:
             reason = unavailable_reason or tr('No Wi-Fi adapter detected on this PC.')
             primary_tint = themed_text_qcolor('#ffffff', '#007acc').name(QColor.NameFormat.HexArgb)
             self._hotspot_band_pill.setVisible(False)
@@ -922,7 +934,8 @@ class HotspotManagerWidget(QWidget):
 
     def _open_setup_guide(self) -> None:
         """Open the interactive setup guide walkthrough modal."""
-        guide_dialog = HotspotSetupGuideDialog(self, wifi_available=self._hotspot_is_available)
+        wifi_available = self._current_hotspot_info.is_available if self._current_hotspot_info is not None else None
+        guide_dialog = HotspotSetupGuideDialog(self, wifi_available=wifi_available)
         guide_dialog.exec()
 
     def _show_device_context_menu(self, position: QPoint) -> None:
