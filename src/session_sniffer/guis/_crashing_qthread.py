@@ -94,6 +94,7 @@ class CrashingQThread(QThread):
     @classmethod
     def stop_all_active_threads(cls) -> None:
         """Interrupt, quit, and wait for all active threads to terminate before destruction."""
+        gui_closed__event.set()
         active_threads = [thread for thread in cls._active_threads if thread.isRunning()]
         logger.debug(
             'CrashingQThread stop_all_active_threads: stopping %d active threads: %s',

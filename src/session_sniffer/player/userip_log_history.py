@@ -6,6 +6,7 @@ import json
 import os
 import re
 import socket
+import sys
 import time
 from bisect import bisect_left, bisect_right
 from concurrent.futures import ThreadPoolExecutor
@@ -14,6 +15,7 @@ from pathlib import Path
 from threading import Lock, Thread
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, cast
 
+from session_sniffer.background.events import gui_closed__event
 from session_sniffer.constants.local import SESSIONS_LOGGING_DIR_PATH, USERIP_LOGGING_PATH
 from session_sniffer.models.userip_settings_model import MAX_DETECTIONS_COUNT, UserIPEntryModel, pick_earliest_iso, pick_latest_iso
 from session_sniffer.networking.ip_range import parse_ip_range
@@ -182,9 +184,16 @@ def _parse_session_file_fallback(data: bytes) -> dict[str, list[_RawSessionRecor
     return records_by_ip
 
 
+def _is_shutting_down() -> bool:
+    """Return True once the GUI has closed or the Python interpreter is finalizing."""
+    return gui_closed__event.is_set() or sys.is_finalizing()
+
+
 def _parse_session_file_task(item: tuple[str, float, int]) -> tuple[str, float, int, dict[str, list[_RawSessionRecord]]]:
     """Fast byte-level extractor for a single session `.json` file."""
     path_str, mtime, size = item
+    if _is_shutting_down():
+        return path_str, mtime, size, {}
     try:
         with Path(path_str).open('rb') as file:
             data = file.read()
@@ -367,8 +376,11 @@ class _UserIPLogHistoryCache:
             cls._stats_by_ip.pop(ip_str, None)
 
     @classmethod
-    def _collect_session_files(cls, *, full_tree: bool) -> dict[str, tuple[float, int]]:
-        """Collect `{file_path: (mtime, size)}` across `SESSIONS_LOGGING_DIR_PATH`, skipping unchanged folders."""
+    def _collect_session_files(cls, *, full_tree: bool) -> dict[str, tuple[float, int]] | None:
+        """Collect `{file_path: (mtime, size)}` across `SESSIONS_LOGGING_DIR_PATH`, skipping unchanged folders.
+
+        Returns `None` if aborted early during application or interpreter shutdown.
+        """
         root_str = str(SESSIONS_LOGGING_DIR_PATH)
         if not SESSIONS_LOGGING_DIR_PATH.is_dir():
             cls._dir_mtimes.clear()
@@ -382,6 +394,8 @@ class _UserIPLogHistoryCache:
                 leaf_files: dict[str, tuple[float, int]] = {}
                 with os.scandir(leaf) as it:
                     for entry in it:
+                        if _is_shutting_down():
+                            return None
                         if entry.name.endswith('.json') and entry.is_file(follow_symlinks=False):
                             st = entry.stat(follow_symlinks=False)
                             leaf_files[entry.path] = (st.st_mtime, st.st_size)
@@ -392,6 +406,8 @@ class _UserIPLogHistoryCache:
         newest_leaf: str | None = None
         stack = [root_str]
         while stack:
+            if _is_shutting_down():
+                return None
             cur_dir = stack.pop()
             try:
                 st_dir = Path(cur_dir).stat()
@@ -408,6 +424,8 @@ class _UserIPLogHistoryCache:
             try:
                 with os.scandir(cur_dir) as it:
                     for entry in it:
+                        if _is_shutting_down():
+                            return None
                         if entry.is_dir(follow_symlinks=False):
                             has_subdirs = True
                             stack.append(entry.path)
@@ -434,17 +452,18 @@ class _UserIPLogHistoryCache:
     @classmethod
     def _ensure_fresh(cls) -> None:
         """Scan log file metadata at most once per throttle window and incrementally update modified files."""
-        now = time.monotonic()
-        if cls._initialized and (now - cls._last_scan_monotonic) < cls._SCAN_THROTTLE_SECONDS:
+        if _is_shutting_down() or (cls._initialized and (time.monotonic() - cls._last_scan_monotonic) < cls._SCAN_THROTTLE_SECONDS):
             return
 
         with cls._cache_lock:
             now = time.monotonic()
-            if cls._initialized and (now - cls._last_scan_monotonic) < cls._SCAN_THROTTLE_SECONDS:
+            if _is_shutting_down() or (cls._initialized and (now - cls._last_scan_monotonic) < cls._SCAN_THROTTLE_SECONDS):
                 return
 
             do_full_tree = not cls._initialized or (now - cls._last_full_tree_scan_monotonic) >= cls._FULL_TREE_SCAN_INTERVAL_SECONDS
             current_files = cls._collect_session_files(full_tree=do_full_tree)
+            if current_files is None:
+                return
             if do_full_tree:
                 cls._last_full_tree_scan_monotonic = now
 
@@ -464,8 +483,15 @@ class _UserIPLogHistoryCache:
                     parsed_results = [_parse_session_file_task(to_parse[0])]
                 else:
                     workers = min(_SESSION_SCAN_WORKERS, len(to_parse))
-                    with ThreadPoolExecutor(max_workers=workers) as executor:
-                        parsed_results = list(executor.map(_parse_session_file_task, to_parse, chunksize=max(1, len(to_parse) // (workers * 2))))
+                    try:
+                        with ThreadPoolExecutor(max_workers=workers) as executor:
+                            parsed_results = list(executor.map(_parse_session_file_task, to_parse, chunksize=max(1, len(to_parse) // (workers * 2))))
+                    except RuntimeError as e:
+                        if _is_shutting_down() or 'interpreter shutdown' in str(e):
+                            return
+                        raise
+                if _is_shutting_down():
+                    return
 
                 for fpath, mtime, size, file_map in parsed_results:
                     old_cached = cls._session_file_cache.get(fpath)
@@ -576,6 +602,8 @@ class _UserIPLogHistoryCache:
     @classmethod
     def warm_async(cls) -> None:
         """Start a one-time background warm-up scan if the cache has not been initialized yet."""
+        if _is_shutting_down():
+            return
         with cls._warmup_lock:
             if cls._initialized or cls._warmup_started:
                 return
