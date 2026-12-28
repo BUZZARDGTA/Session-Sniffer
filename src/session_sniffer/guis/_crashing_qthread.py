@@ -9,15 +9,18 @@ import atexit
 import logging
 import threading
 import time
-from typing import ClassVar, override
+from typing import TYPE_CHECKING, ClassVar, override
 
 import shiboken6
-from PySide6.QtCore import QCoreApplication, QObject, QThread, QTimer
+from PySide6.QtCore import QCoreApplication, QObject, QThread, QTimer, Signal
 
 from session_sniffer.background.events import gui_closed__event
 from session_sniffer.core import terminate_on_uncaught_exception
 from session_sniffer.logging_setup import register_diagnostic_provider
 from session_sniffer.text_utils import pluralize
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 logger = logging.getLogger(__name__)
 
@@ -175,6 +178,22 @@ class CrashingQThread(QThread):
 
     def _run(self) -> None:
         """Override in subclasses to define the thread's work."""
+
+
+class AsyncCallableWorker(CrashingQThread):
+    """Generic background `CrashingQThread` executing a callable and emitting its result via `result_ready`."""
+
+    result_ready: Signal = Signal(object)
+
+    def __init__(self, work_fn: Callable[[], object], *, name: str) -> None:
+        super().__init__(name=name)
+        self._work_fn = work_fn
+
+    @override
+    def _run(self) -> None:
+        result = self._work_fn()
+        if not self.isInterruptionRequested():
+            self.result_ready.emit(result)
 
 
 def _crashing_qthread_diagnostic_provider() -> list[str]:

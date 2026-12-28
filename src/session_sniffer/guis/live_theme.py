@@ -165,13 +165,18 @@ def _sync_root_window_stylesheet(win: QWidget, global_qss: str) -> None:
         win.setStyleSheet(merged_unthemed)
 
 
+_STYLE_FILTER_EVENT_TYPES: Final[frozenset[QEvent.Type]] = frozenset({QEvent.Type.Polish, QEvent.Type.Show})
+
+
 class _LiveThemeStyleFilter(QObject):
     """Apply the active global and inline theme stylesheets to newly created or shown widgets."""
 
     @override
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if _SYNC_STATE.applying:
+            return False
         ev_type = event.type()
-        if ev_type not in (QEvent.Type.Polish, QEvent.Type.Show) or _SYNC_STATE.applying or not get_theme_generation():
+        if ev_type not in _STYLE_FILTER_EVENT_TYPES or not get_theme_generation():
             return False
         if not isinstance(watched, QWidget) or not isValid(watched) or _is_in_preview_subtree(watched):
             return False
@@ -599,7 +604,7 @@ def prepare_theme_assets(theme: Theme, ui_scale: float) -> PreparedTheme:
 def apply_prepared_runtime_theme(prepared: PreparedTheme) -> None:
     """Commit a `PreparedTheme` on the GUI thread while continuously pumping active loading spinners."""
     if prepared.theme == get_active_theme():
-        _set_style_filter_attached(attached=True)
+        _set_style_filter_attached(attached=get_theme_generation() > 0)
         return
 
     QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
@@ -678,11 +683,11 @@ def apply_runtime_theme(theme: Theme) -> None:
     """Apply *theme* immediately across the running QApplication and all open widgets without restarting."""
     active = get_active_theme()
     if theme == active:
-        _set_style_filter_attached(attached=True)
+        _set_style_filter_attached(attached=get_theme_generation() > 0)
         return
     if theme.colors == active.colors:
         commit_prepared_theme(theme, get_theme_transform(theme.colors))
-        _set_style_filter_attached(attached=True)
+        _set_style_filter_attached(attached=get_theme_generation() > 0)
         wake_rendering_core()
         return
     prime_current_theme_icon_tags()

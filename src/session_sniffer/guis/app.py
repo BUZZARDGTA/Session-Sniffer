@@ -80,14 +80,11 @@ def _configure_platform_qt_environment() -> None:
     qInstallMessageHandler(_qt_message_handler)
 
 
-_FOCUS_POLICY_CHECK_EVENT_TYPES = (
+_FOCUS_POLICY_CHECK_EVENT_TYPES: frozenset[QEvent.Type] = frozenset({
     QEvent.Type.Show,
-    QEvent.Type.Polish,
     QEvent.Type.Enter,
-    QEvent.Type.HoverEnter,
-    QEvent.Type.ChildAdded,
     QEvent.Type.Wheel,
-)
+})
 
 _ALLOW_WHEEL_SCROLL_PROPERTY = '_ss_allow_wheel_scroll'
 
@@ -102,23 +99,27 @@ class _DisableScrollValueChangeFilter(QObject):
 
     @override
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        if event.type() in _FOCUS_POLICY_CHECK_EVENT_TYPES and isinstance(watched, QWidget):
+        event_type = event.type()
+        if event_type not in _FOCUS_POLICY_CHECK_EVENT_TYPES:
+            return False
+
+        if isinstance(watched, QWidget):
             if watched.focusPolicy() == Qt.FocusPolicy.WheelFocus:
                 watched.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
             if (parent := watched.parentWidget()) is not None and parent.focusPolicy() == Qt.FocusPolicy.WheelFocus:
                 parent.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
-        if event.type() == QEvent.Type.Wheel and isinstance(event, QWheelEvent):
+        if event_type == QEvent.Type.Wheel and isinstance(event, QWheelEvent):
             is_target, target = self._is_scroll_value_change_widget(watched)
             if is_target and target is not None:
                 if target.focusPolicy() == Qt.FocusPolicy.WheelFocus:
                     target.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
                 # Allow explicitly opted-in controls (such as live volume sliders) to handle mouse-wheel scrolling.
                 if target.property(_ALLOW_WHEEL_SCROLL_PROPERTY):
-                    return super().eventFilter(watched, event)
+                    return False
                 # If a combo box popup view is open and active, let the user scroll through the popup list
                 if isinstance(target, QComboBox) and target.view().isVisible():
-                    return super().eventFilter(watched, event)
+                    return False
 
                 event.ignore()
                 ancestor = target.parentWidget()
@@ -128,7 +129,7 @@ class _DisableScrollValueChangeFilter(QObject):
                         return True
                     ancestor = ancestor.parentWidget()
                 return True
-        return super().eventFilter(watched, event)
+        return False
 
     @staticmethod
     def _is_scroll_value_change_widget(watched: QObject) -> tuple[bool, QWidget | None]:

@@ -7,12 +7,12 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, cast, override
 
-from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QObject, QRectF, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QObject, QRectF, Qt, QThread, QTimer
 from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPaintEvent, QPen, QShowEvent
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from shiboken6 import isValid
 
-from session_sniffer.guis._crashing_qthread import CrashingQThread
+from session_sniffer.guis._crashing_qthread import AsyncCallableWorker
 from session_sniffer.guis.fonts import get_ui_font
 from session_sniffer.guis.theming import themed_qcolor, themed_qss
 from session_sniffer.guis.utils import scale_by_ui
@@ -346,22 +346,6 @@ def run_blocking_with_loading[T](
         return run_with_active_loading(work_fn)
 
 
-class _AsyncOverlayWorker(CrashingQThread):
-    """Background `CrashingQThread` executing a single callable for `run_async_with_loading`."""
-
-    result_ready: Signal = Signal(object)
-
-    def __init__(self, work_fn: Callable[[], object], *, name: str = 'GuiAsyncTask') -> None:
-        super().__init__(name=name)
-        self._work_fn = work_fn
-
-    @override
-    def _run(self) -> None:
-        result = self._work_fn()
-        if not self.isInterruptionRequested():
-            self.result_ready.emit(result)
-
-
 @contextmanager
 def loading_overlay_scope(parent: QWidget, title: str, status: str = '') -> Generator[LoadingOverlay]:
     """Display an immediate `LoadingOverlay` on *parent* for the duration of a block."""
@@ -384,7 +368,7 @@ def run_async_with_loading[T](
     overlay = LoadingOverlay(parent, title, status)
     overlay.present_immediately()
 
-    worker = _AsyncOverlayWorker(work_fn)
+    worker = AsyncCallableWorker(work_fn, name='GuiAsyncTask')
 
     def _handle_result(raw_result: object) -> None:
         overlay.close_overlay()
