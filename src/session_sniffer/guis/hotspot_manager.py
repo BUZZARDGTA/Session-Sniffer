@@ -244,9 +244,6 @@ class HotspotManagerWidget(QWidget):
         self._action_task_name = worker.task_name
         self._status_bar_label.setText(status_message)
         self._close_action_overlay()
-        overlay = LoadingOverlay(self, overlay_title, status_message)
-        overlay.present_immediately()
-        self._action_overlay = overlay
 
         def _handle_completed(result: HotspotActionResult) -> None:
             if not self._cleaned_up and isValid(self) and action_gen == self._action_generation:
@@ -260,7 +257,10 @@ class HotspotManagerWidget(QWidget):
         worker.action_completed.connect(_handle_completed)
         worker.finished.connect(_handle_finished)
         self._action_worker = worker
+        overlay = LoadingOverlay(self, overlay_title, status_message)
+        self._action_overlay = overlay
         worker.start()
+        overlay.present_immediately()
 
     def cleanup(self) -> None:
         """Stop refresh timer and non-blockingly cancel any active background workers."""
