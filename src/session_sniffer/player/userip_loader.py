@@ -52,16 +52,36 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+type _PublishedCacheEntry = tuple[FileSignature, UserIPSettingsModel, bool, tuple[UserIPEntryModel, ...]]
+
 _update_userip_databases_lock = RLock()
 _last_userip_db_mod_times: dict[Path, FileSignature] = {}
 _last_in_app_db_digests: dict[Path, bytes] = {}
 _last_userip_groups_token: list[tuple[int, FileSignature | None]] = []
 _parsed_userip_databases: dict[Path, tuple[UserIPSettings, list[UserIPEntryModel]]] = {}
 _parsed_userip_settings_models: dict[Path, UserIPSettingsModel] = {}
+_published_userip_cache: list[dict[Path, _PublishedCacheEntry]] = [{}]
 _pending_in_app_prev_entries: dict[Path, list[UserIPEntryModel] | None] = {}
 _in_app_rebuild_pending: list[bool] = [False]
 _db_username_variants_cache: list[dict[str, set[str]] | None] = [None]
 _warned_default_db_dir_collisions: set[Path] = set()
+
+
+def _evict_cached_userip_paths(*paths: Path) -> None:
+    """Drop cached signature, parsed entries, and settings for *paths* (caller must hold `_update_userip_databases_lock`)."""
+    for path in paths:
+        _last_userip_db_mod_times.pop(path, None)
+        _parsed_userip_databases.pop(path, None)
+        _parsed_userip_settings_models.pop(path, None)
+
+
+def _publish_userip_cache_snapshot() -> None:
+    """Atomically publish a lock-free read snapshot of all parsed databases (caller must hold `_update_userip_databases_lock`)."""
+    _published_userip_cache[0] = {
+        path: (sig, settings_model, settings.enabled, tuple(entries))
+        for path, (settings, entries) in _parsed_userip_databases.items()
+        if (settings_model := _parsed_userip_settings_models.get(path)) is not None and (sig := _last_userip_db_mod_times.get(path)) is not None
+    }
 
 
 def _invalidate_db_username_variants_cache() -> None:
@@ -139,11 +159,10 @@ def rebind_in_app_userip_db_path(old_path: Path, new_path: Path) -> None:
     old_key = _normalize_db_key(old_path)
     with _update_userip_databases_lock:
         for tracked_path in [path for path in _last_userip_db_mod_times if path == old_key or old_key in path.parents]:
-            _last_userip_db_mod_times.pop(tracked_path, None)
-            _parsed_userip_databases.pop(tracked_path, None)
-            _parsed_userip_settings_models.pop(tracked_path, None)
+            _evict_cached_userip_paths(tracked_path)
             _pending_in_app_prev_entries.pop(tracked_path, None)
         _invalidate_db_username_variants_cache()
+        _publish_userip_cache_snapshot()
         for tracked_key in [path for path in _last_in_app_db_digests if path == old_key or old_key in path.parents]:
             _last_in_app_db_digests.pop(tracked_key, None)
         if new_path.is_file() and new_path.suffix.lower() == '.json':
@@ -282,14 +301,10 @@ def userip_database_write(db_path: Path, *, content: str | bytes | None = None) 
         try:
             yield
         finally:
-            _last_userip_db_mod_times.pop(key, None)
-            _last_userip_db_mod_times.pop(db_path, None)
-            _parsed_userip_databases.pop(key, None)
-            _parsed_userip_databases.pop(db_path, None)
-            _parsed_userip_settings_models.pop(key, None)
-            _parsed_userip_settings_models.pop(db_path, None)
+            _evict_cached_userip_paths(key, db_path)
             _pending_in_app_prev_entries.pop(key, None)
             _invalidate_db_username_variants_cache()
+            _publish_userip_cache_snapshot()
             if db_path.is_file():
                 _record_in_app_db_write(key, content)
             else:
@@ -316,11 +331,9 @@ def write_userip_database_file(db_path: Path, db_model: UserIPDatabaseFile) -> s
             _last_userip_db_mod_times[key] = new_sig
             _in_app_rebuild_pending[0] = True
         else:
-            _last_userip_db_mod_times.pop(key, None)
-            _last_userip_db_mod_times.pop(db_path, None)
-            _parsed_userip_databases.pop(key, None)
-            _parsed_userip_settings_models.pop(key, None)
+            _evict_cached_userip_paths(key, db_path)
         _invalidate_db_username_variants_cache()
+        _publish_userip_cache_snapshot()
     return serialized
 
 
@@ -484,6 +497,7 @@ def _update_userip_databases_locked() -> tuple[float, bool]:
     _last_userip_db_mod_times.clear()
     _last_userip_db_mod_times.update(parsed_mod_times)
     _last_userip_groups_token[:] = [current_groups_token]
+    _publish_userip_cache_snapshot()
 
     return time.monotonic(), True
 
@@ -500,11 +514,7 @@ def _try_userip_databases_lock(*, blocking: bool) -> Generator[bool]:
 
 
 def update_userip_databases(*, blocking: bool = True) -> tuple[float, bool]:
-    """Check for changes in UserIP database files, re-parsing and rebuilding when modified.
-
-    Returns:
-        A tuple of (current monotonic timestamp or `0.0` when skipped non-blocking, whether databases were rebuilt).
-    """
+    """Check for changes in UserIP database files, returning `(monotonic_ts_or_0, rebuilt)`."""
     with _try_userip_databases_lock(blocking=blocking) as acquired:
         if not acquired:
             return 0.0, False
@@ -512,40 +522,33 @@ def update_userip_databases(*, blocking: bool = True) -> tuple[float, bool]:
 
 
 def _snapshot_cached_or_published_databases() -> dict[Path, tuple[bool, list[UserIPEntryModel]]]:
-    with _try_userip_databases_lock(blocking=False) as acquired:
-        if acquired and _parsed_userip_databases:
-            return {path: (settings.enabled, list(entries)) for path, (settings, entries) in _parsed_userip_databases.items()}
+    if snapshot := _published_userip_cache[0]:
+        return {path: (enabled, list(entries)) for path, (_sig, _model, enabled, entries) in snapshot.items()}
     return {_normalize_db_key(db.db_path): (db.settings.enabled, [*db.single_entries, *db.range_entries]) for db in UserIPDatabases.userip_databases}
 
 
 def get_cached_userip_usernames() -> list[str]:
     """Return all non-empty usernames currently cached across parsed UserIP databases without blocking."""
-    with _try_userip_databases_lock(blocking=False) as acquired:
-        if acquired and _parsed_userip_databases:
-            return [cleaned for _, entries in _parsed_userip_databases.values() for entry in entries if (cleaned := entry.username.strip())]
+    if snapshot := _published_userip_cache[0]:
+        return [cleaned for _sig, _model, _enabled, entries in snapshot.values() for entry in entries if (cleaned := entry.username.strip())]
     return [cleaned for db in UserIPDatabases.userip_databases for entry in (*db.single_entries, *db.range_entries) if (cleaned := entry.username.strip())]
 
 
 def get_cached_userip_databases(*, allow_refresh: bool = True) -> list[tuple[Path, list[UserIPEntryModel]]]:
     """Return sorted `(database_path, entries)` pairs from cached UserIP databases."""
     if not allow_refresh:
-        with _try_userip_databases_lock(blocking=False) as acquired:
-            if acquired and _parsed_userip_databases:
-                return [(path, list(entries)) for path, (_, entries) in sorted(_parsed_userip_databases.items())]
+        if snapshot := _published_userip_cache[0]:
+            return [(path, list(entries)) for path, (_sig, _model, _enabled, entries) in sorted(snapshot.items())]
         return sorted(((db.db_path, [*db.single_entries, *db.range_entries]) for db in UserIPDatabases.userip_databases), key=lambda item: item[0])
     with _update_userip_databases_lock:
         update_userip_databases()
         return [(path, list(entries)) for path, (_, entries) in sorted(_parsed_userip_databases.items())]
 
 
-def _get_cached_userip_pair_nonblocking(db_path: Path) -> tuple[UserIPSettingsModel, list[UserIPEntryModel]] | None:
+def _get_cached_userip_pair_nonblocking(db_path: Path) -> tuple[UserIPSettingsModel, tuple[UserIPEntryModel, ...]] | None:
     key = _normalize_db_key(db_path)
-    with _try_userip_databases_lock(blocking=False) as acquired:
-        if not acquired:
-            return None
-        cached, settings_model = _parsed_userip_databases.get(key), _parsed_userip_settings_models.get(key)
-        if cached is not None and settings_model is not None and (sig := get_file_signature(key)) is not None and _last_userip_db_mod_times.get(key) == sig:
-            return settings_model.model_copy(), cached[1]
+    if (cached := _published_userip_cache[0].get(key)) is not None and (sig := get_file_signature(key)) is not None and cached[0] == sig:
+        return cached[1].model_copy(), cached[3]
     return None
 
 
@@ -617,11 +620,9 @@ def _write_userip_db(
                 UserIPDatabases.populate(new_databases)
                 UserIPDatabases.build()
             else:
-                _last_userip_db_mod_times.pop(key, None)
-                _last_userip_db_mod_times.pop(db_path, None)
-                _parsed_userip_databases.pop(key, None)
-                _parsed_userip_settings_models.pop(key, None)
+                _evict_cached_userip_paths(key, db_path)
                 _invalidate_db_username_variants_cache()
+            _publish_userip_cache_snapshot()
     except OSError as e:
         logger.warning('Failed to write UserIP database "%s" for %s: %s', db_path, action_label, e)
         return False

@@ -561,9 +561,9 @@ class SplitGroupsSnapshot(NamedTuple):
     details_by_side: dict[_SplitSide, SideDetails]
 
 
-def build_split_groups_snapshot(*, include_disabled: bool) -> SplitGroupsSnapshot:
+def build_split_groups_snapshot(*, include_disabled: bool, allow_refresh: bool = True) -> SplitGroupsSnapshot:
     """Compute split account groups and per-side details off the GUI thread."""
-    groups, disabled_dbs = collect_split_account_groups(include_disabled=include_disabled)
+    groups, disabled_dbs = collect_split_account_groups(include_disabled=include_disabled, allow_refresh=allow_refresh)
     entries_by_db: dict[Path, list[UserIPEntryModel]] = {}
     sides_per_group: list[list[_SplitSide]] = []
     details_by_side: dict[_SplitSide, SideDetails] = {}
@@ -589,6 +589,7 @@ class SplitGroupsResolverTab(QWidget):
         self._side_rows: list[tuple[UserIPAccountGroup, _SplitSide]] = []
         self._details_by_side: dict[_SplitSide, SideDetails] = {}
         self._pending_focus_username_cf: str | None = None
+        self._refreshing: bool = False
 
         layout = QVBoxLayout(self)
 
@@ -625,10 +626,7 @@ class SplitGroupsResolverTab(QWidget):
         buttons_layout.addWidget(self._ungroup_button)
 
         self._edit_button, self._delete_button, self._close_button = create_resolver_tail_buttons(
-            buttons_layout,
-            on_edit=self._edit_selected,
-            on_delete=self._delete_selected,
-            on_close=on_close,
+            buttons_layout, on_edit=self._edit_selected, on_delete=self._delete_selected, on_close=on_close,
         )
 
         layout.addLayout(buttons_layout)
@@ -679,6 +677,11 @@ class SplitGroupsResolverTab(QWidget):
     def include_disabled(self) -> bool:
         """Return whether disabled UserIP databases are included in the split-group scan."""
         return self._include_disabled_checkbox.isChecked()
+
+    def set_refreshing(self, *, refreshing: bool) -> None:
+        """Enable or disable mutation controls while an asynchronous refresh is in flight."""
+        self._refreshing = refreshing
+        self._update_buttons()
 
     def refresh(self, *_args: object) -> None:
         """Request an asynchronous refresh of the resolver dialog."""
@@ -740,13 +743,7 @@ class SplitGroupsResolverTab(QWidget):
 
     @staticmethod
     def _unique_groups(selections: Sequence[tuple[UserIPAccountGroup, _SplitSide]]) -> list[UserIPAccountGroup]:
-        seen_ids: set[int] = set()
-        groups: list[UserIPAccountGroup] = []
-        for group, _ in selections:
-            if id(group) not in seen_ids:
-                seen_ids.add(id(group))
-                groups.append(group)
-        return groups
+        return list({id(group): group for group, _ in selections}.values())
 
     def _update_buttons(self) -> None:
         selections = self._selected_sides()
@@ -755,7 +752,8 @@ class SplitGroupsResolverTab(QWidget):
         unique_groups = self._unique_groups(selections)
         can_consolidate = len(target_dbs) == 1
         can_ungroup = single is not None and len(single[0].usernames) >= MIN_GROUP_USERNAMES
-        self._consolidate_button.setEnabled(can_consolidate)
+        interactive = not self._refreshing
+        self._consolidate_button.setEnabled(interactive and can_consolidate)
         self._consolidate_button.setText(
             f" {tr('Move Groups Here ({count})\u2026', count=len(unique_groups))}"
             if can_consolidate and len(unique_groups) > 1
@@ -766,21 +764,20 @@ class SplitGroupsResolverTab(QWidget):
             if can_consolidate or not selections
             else tr('Select entries from a single target database (or right-click to choose a target database)'),
         )
-        self._ungroup_button.setEnabled(can_ungroup)
+        self._ungroup_button.setEnabled(interactive and can_ungroup)
         self._ungroup_button.setToolTip(
             tr('Unlink false-positive or separate accounts from this group so they can remain in different databases')
             if can_ungroup
             else tr('Select a single entry in a group with at least 2 distinct usernames to ungroup'),
         )
-        self._edit_button.setEnabled(single is not None)
-        self._delete_button.setEnabled(bool(selections))
+        self._edit_button.setEnabled(interactive and single is not None)
+        self._delete_button.setEnabled(interactive and bool(selections))
         self._delete_button.setText(
             f" {tr('Delete Selected ({count})\u2026', count=len(selections))}" if len(selections) > 1 else f" {tr('Delete This Entry\u2026')}",
         )
 
     def _on_item_changed(self, item: QTreeWidgetItem, column: int) -> None:
-        edited = resolver_edited_side_details(item, column, self._side_rows, self._details_by_side)
-        if edited is None:
+        if self._refreshing or (edited := resolver_edited_side_details(item, column, self._side_rows, self._details_by_side)) is None:
             return
         side, details = edited
         db_label = self._format_db_label(side.db_path)
@@ -797,10 +794,10 @@ class SplitGroupsResolverTab(QWidget):
             return
         if _rewrite_split_side_usernames(side, new_usernames) is None:
             QMessageBox.warning(self, TITLE, tr('The selected entry no longer exists in its database, nothing was changed.'))
-            QTimer.singleShot(0, self.refresh)
+            QTimer.singleShot(0, self, self.refresh)
             return
         refresh_userip_and_wake_renderer()
-        QTimer.singleShot(0, self.refresh)
+        QTimer.singleShot(0, self, self.refresh)
 
     def _apply_notes_edit(self, item: QTreeWidgetItem, side: _SplitSide, details: SideDetails, db_label: str) -> None:
         new_note = item.text(NOTES_COLUMN).strip()
@@ -811,7 +808,7 @@ class SplitGroupsResolverTab(QWidget):
         updated_details = _rewrite_split_side_notes(side, new_note)
         if updated_details is None:
             QMessageBox.warning(self, TITLE, tr('The selected entry no longer exists in its database, nothing was changed.'))
-            QTimer.singleShot(0, self.refresh)
+            QTimer.singleShot(0, self, self.refresh)
             return
         self._details_by_side[side] = updated_details
         with QSignalBlocker(self._tree):
@@ -824,6 +821,8 @@ class SplitGroupsResolverTab(QWidget):
         return f'<li>"{html.escape(self._format_db_label(side.db_path))}": {html.escape(usernames_text)} = {html.escape(side.entry)}</li>'
 
     def _consolidate_groups_into(self, groups: Sequence[UserIPAccountGroup], target_db_path: Path) -> None:
+        if self._refreshing:
+            return
         group_ids = {id(g) for g in groups}
         moving_sides = [side for g, side in self._side_rows if id(g) in group_ids and side.db_path != target_db_path]
         if not moving_sides:
@@ -866,12 +865,11 @@ class SplitGroupsResolverTab(QWidget):
 
     def _move_sides_to_db(self, sides: Sequence[_SplitSide], target_db_path: Path) -> None:
         keys = frozenset((side.db_path, u_cf, side.entry) for side in sides if side.db_path != target_db_path for u_cf in side.usernames_cf)
-        if keys and move_userip_entries_to_database(target_db_path, entry_keys=keys).moved_by_db:
+        if not self._refreshing and keys and move_userip_entries_to_database(target_db_path, entry_keys=keys).moved_by_db:
             self.refresh()
 
     def _ungroup_selected(self) -> None:
-        selection = self._selected_side()
-        if selection is None:
+        if self._refreshing or (selection := self._selected_side()) is None:
             return
         group, side = selection
         members = list(group.usernames)
@@ -881,15 +879,13 @@ class SplitGroupsResolverTab(QWidget):
         dlg = SelectUsernamesDialog(self, members, UsernameSelectionConfig.for_ungroup(selected_ips=selected_ips))
         if dlg.exec() != SelectUsernamesDialog.DialogCode.Accepted:
             return
-        chosen = dlg.selected_usernames()
-        if chosen:
+        if chosen := dlg.selected_usernames():
             ungroup_usernames(chosen, members)
             refresh_userip_and_wake_renderer()
             self.refresh()
 
     def _edit_selected(self) -> None:
-        prompted = prompt_selected_resolver_ip(self, self._selected_side(), lambda s: s.entry)
-        if prompted is None:
+        if self._refreshing or (prompted := prompt_selected_resolver_ip(self, self._selected_side(), lambda s: s.entry)) is None:
             return
         side, new_entry = prompted
         if not _rewrite_split_side_ip(side, new_entry):
@@ -900,8 +896,7 @@ class SplitGroupsResolverTab(QWidget):
         self.refresh()
 
     def _delete_selected(self) -> None:
-        selections = self._selected_sides()
-        if not selections:
+        if self._refreshing or not (selections := self._selected_sides()):
             return
         sides = [side for _, side in selections]
         items_html = ''.join(self._format_side_html(side) for side in sides)
@@ -922,6 +917,9 @@ class SplitGroupsResolverTab(QWidget):
         self.refresh()
 
     def _show_context_menu(self, position: QPoint) -> None:
+        if self._refreshing:
+            return
+
         def _single(menu: QMenu, row: tuple[UserIPAccountGroup, _SplitSide]) -> None:
             group, side = row
             details = self._details_by_side.get(side) or SideDetails()

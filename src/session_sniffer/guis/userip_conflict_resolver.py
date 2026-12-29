@@ -90,6 +90,7 @@ from session_sniffer.player.userip_loader import (
     collect_split_account_groups,
     find_userip_insert_index,
     move_userip_entries_to_database,
+    update_userip_databases,
     userip_databases_lock,
 )
 from session_sniffer.player.userip_log_history import enrich_userip_entry_from_logs
@@ -341,10 +342,13 @@ class _ResolverSnapshot(NamedTuple):
     split_snapshot: SplitGroupsSnapshot
 
 
-def _build_resolver_snapshot(*, include_disabled: bool) -> _ResolverSnapshot:
-    """Compute both resolver tabs' data snapshots off the GUI thread in one pass."""
-    split_snapshot = build_split_groups_snapshot(include_disabled=include_disabled)
+def _build_resolver_snapshot(*, include_disabled: bool, split_only: bool = False) -> _ResolverSnapshot:
+    """Compute resolver tab data snapshots off the GUI thread in one pass."""
+    update_userip_databases()
     build_version = UserIPDatabases.build_version
+    split_snapshot = build_split_groups_snapshot(include_disabled=include_disabled, allow_refresh=False)
+    if split_only:
+        return _ResolverSnapshot(build_version, 0, [], {}, split_snapshot)
     conflicts = UserIPDatabases.get_conflicts()
     groups = _build_conflict_groups(conflicts)
     details_by_side = _collect_side_details([side for group in groups for side in group.sides])
@@ -369,6 +373,9 @@ class UserIPConflictResolverDialog(QDialog):
         self._refresh_generation: int = 0
         self._refresh_worker: AsyncCallableWorker | None = None
         self._auto_select_relevant_tab: bool = True
+        self._closed: bool = False
+        self._refreshing: bool = False
+        self._pending_full_refresh: bool = False
 
         root_layout = QVBoxLayout(self)
         self._tabs = QTabWidget()
@@ -426,6 +433,7 @@ class UserIPConflictResolverDialog(QDialog):
 
         self._tabs.addTab(conflicts_tab, QIcon(str(ICONS_DIR_PATH / 'scale.svg')), tr('IP Conflicts'))
         self._tabs.addTab(self._split_groups_tab, QIcon(str(ICONS_DIR_PATH / 'link.svg')), tr('Split Groups'))
+        self._tabs.currentChanged.connect(self._on_tab_changed)
 
         # Follow rebuilds triggered elsewhere (UserIP Manager edits, external file changes, ...)
         self._refresh_timer = QTimer(self)
@@ -439,12 +447,20 @@ class UserIPConflictResolverDialog(QDialog):
             self._refresh()
         register_language_refresh(self, self._retranslate)
 
+    def _on_tab_changed(self, _index: int) -> None:
+        """Stop overriding the active tab once the user manually chooses a tab."""
+        self._auto_select_relevant_tab = False
+
     def _cancel_refresh_workers(self) -> None:
         """Invalidate and non-blockingly cancel any in-flight resolver refresh worker."""
         self._refresh_generation += 1
+        self._refreshing = False
+        self._pending_full_refresh = False
         if self._refresh_worker is not None and self._refresh_worker.isRunning():
             self._refresh_worker.cancel(0)
         self._refresh_worker = None
+        if isValid(self._split_groups_tab):
+            self._split_groups_tab.set_refreshing(refreshing=False)
 
     @override
     def showEvent(self, event: QShowEvent) -> None:
@@ -455,6 +471,7 @@ class UserIPConflictResolverDialog(QDialog):
     @override
     def done(self, result: int) -> None:
         """Stop polling and cancel background refreshes when the dialog is dismissed (e.g. via Escape)."""
+        self._closed = True
         self._refresh_timer.stop()
         self._cancel_refresh_workers()
         super().done(result)
@@ -462,6 +479,7 @@ class UserIPConflictResolverDialog(QDialog):
     @override
     def closeEvent(self, event: QCloseEvent) -> None:
         """Stop auto-refresh and persist window geometry and tree column layouts on close."""
+        self._closed = True
         self._refresh_timer.stop()
         self._cancel_refresh_workers()
         if should_save_window_layout(self):
@@ -477,12 +495,10 @@ class UserIPConflictResolverDialog(QDialog):
         self.setWindowTitle(tr('UserIP Conflict Resolver - {title}', title=TITLE))
         apply_resolver_tree_headers(self._tree)
         retranslate_resolver_tail_buttons(self._edit_button, self._delete_button, self._close_button)
+        self._update_buttons()
+        self._split_groups_tab.retranslate(refresh_tree=False)
         if self._tree.state() != QAbstractItemView.State.EditingState and not self._split_groups_tab.is_editing:
             self._refresh()
-            self._split_groups_tab.retranslate(refresh_tree=False)
-        else:
-            self._update_buttons()
-            self._split_groups_tab.retranslate(refresh_tree=False)
 
     def _update_split_groups_tab_title(self, count: int) -> None:
         self._tabs.setTabText(_SPLIT_GROUPS_TAB_INDEX, tr('Split Groups ({count})', count=count))
@@ -530,30 +546,48 @@ class UserIPConflictResolverDialog(QDialog):
         """Return `True` when 1+ entries are selected with at most one entry per conflict group."""
         return bool(selections) and len({id(group) for group, _ in selections}) == len(selections)
 
-    def _refresh(self) -> None:
-        """Asynchronously rebuild both resolver tabs off the GUI thread."""
+    def _refresh(self, *, split_only: bool = False) -> None:
+        """Asynchronously rebuild resolver tabs off the GUI thread."""
+        if self._closed or not isValid(self):
+            return
+        effective_split_only = split_only and not self._pending_full_refresh
+        self._pending_full_refresh = not effective_split_only
         self._refresh_generation += 1
         generation = self._refresh_generation
         include_disabled = self._split_groups_tab.include_disabled
+        if not effective_split_only:
+            self._refreshing = True
+            self._update_buttons()
+        self._split_groups_tab.set_refreshing(refreshing=True)
         if self._refresh_worker is not None and self._refresh_worker.isRunning():
             self._refresh_worker.requestInterruption()
-        worker = AsyncCallableWorker(lambda: _build_resolver_snapshot(include_disabled=include_disabled), name='UserIPConflictResolverRefresh')
+        worker = AsyncCallableWorker(
+            lambda: _build_resolver_snapshot(include_disabled=include_disabled, split_only=effective_split_only),
+            name='UserIPConflictResolverRefresh',
+        )
 
         def _on_loaded(raw_snapshot: object) -> None:
-            if not isValid(self) or generation != self._refresh_generation:
+            if self._closed or not isValid(self) or generation != self._refresh_generation:
                 return
             self._refresh_worker = None
-            if self._tree.state() == QAbstractItemView.State.EditingState or self._split_groups_tab.is_editing:
+            self._refreshing = False
+            self._pending_full_refresh = False
+            self._split_groups_tab.set_refreshing(refreshing=False)
+            if (not effective_split_only and self._tree.state() == QAbstractItemView.State.EditingState) or self._split_groups_tab.is_editing:
                 self._last_build_version = -1
+                self._update_buttons()
                 return
-            self._apply_resolver_snapshot(cast('_ResolverSnapshot', raw_snapshot))
+            self._apply_resolver_snapshot(cast('_ResolverSnapshot', raw_snapshot), split_only=effective_split_only)
 
         worker.result_ready.connect(_on_loaded)
         self._refresh_worker = worker
         worker.start()
 
-    def _apply_resolver_snapshot(self, snapshot: _ResolverSnapshot) -> None:
-        """Apply a precomputed `_ResolverSnapshot` to both tabs on the GUI thread."""
+    def _apply_resolver_snapshot(self, snapshot: _ResolverSnapshot, *, split_only: bool = False) -> None:
+        """Apply a precomputed `_ResolverSnapshot` to resolver tabs on the GUI thread."""
+        if split_only:
+            self._split_groups_tab.apply_snapshot(snapshot.split_snapshot)
+            return
         self._last_build_version = snapshot.build_version
         previous_selection = self._selected_side()
         previous_side = previous_selection[1] if previous_selection is not None else None
@@ -614,7 +648,7 @@ class UserIPConflictResolverDialog(QDialog):
             self.select_most_relevant_tab()
 
     def _add_username_to_side(self, side: _ConflictSide) -> None:
-        if not side.db_path.is_file():
+        if self._refreshing or not side.db_path.is_file():
             return
         db_name = format_userip_db_display_name(side.db_path)
         new_usernames, entered_notes, accepted = prompt_usernames_and_notes_input(
@@ -652,10 +686,13 @@ class UserIPConflictResolverDialog(QDialog):
         self._refresh()
 
     def _move_sides(self, sides: Sequence[_ConflictSide], target_db_path: Path) -> None:
-        if _move_sides_to_database(sides, target_db_path):
+        if not self._refreshing and _move_sides_to_database(sides, target_db_path):
             self._refresh()
 
     def _show_context_menu(self, position: QPoint) -> None:
+        if self._refreshing:
+            return
+
         def _single(menu: QMenu, row: tuple[_ConflictGroup, _ConflictSide]) -> None:
             _, side = row
             details = self._details_by_side.get(side) or SideDetails()
@@ -744,6 +781,8 @@ class UserIPConflictResolverDialog(QDialog):
         delete_action.setShortcut('Delete')
 
     def _on_item_changed(self, item: QTreeWidgetItem, column: int) -> None:
+        if self._refreshing:
+            return
         edited = resolver_edited_side_details(item, column, self._side_rows, self._details_by_side)
         if edited is None:
             return
@@ -766,7 +805,7 @@ class UserIPConflictResolverDialog(QDialog):
 
         if updated_details is None:
             QMessageBox.warning(self, TITLE, tr('The selected entry no longer exists in its database, nothing was changed.'))
-            QTimer.singleShot(0, self._refresh)
+            QTimer.singleShot(0, self, self._refresh)
             return
 
         self._details_by_side[side] = updated_details
@@ -774,28 +813,29 @@ class UserIPConflictResolverDialog(QDialog):
             self._populate_side_item(item, side, updated_details)
         refresh_userip_and_wake_renderer()
         self._last_build_version = UserIPDatabases.build_version
-        self._split_groups_tab.refresh()
+        self._refresh(split_only=True)
 
     def _update_buttons(self) -> None:
         selections = self._selected_sides()
         count = len(selections)
         can_keep = self._can_keep_selections(selections)
-        self._keep_button.setEnabled(can_keep)
+        interactive = not self._refreshing
+        self._keep_button.setEnabled(interactive and can_keep)
         self._keep_button.setText(f" {tr('Keep Selected ({count})\u2026', count=count)}" if can_keep and count > 1 else f" {tr('Keep This Entry\u2026')}")
         self._keep_button.setToolTip(
             tr('Keep the selected entry(ies) and delete conflicting entries (you will be asked to confirm)')
             if can_keep or not selections
             else tr('Cannot keep multiple entries from the same conflict group \u2014 select at most one winner per group'),
         )
-        self._keep_merge_button.setEnabled(can_keep)
+        self._keep_merge_button.setEnabled(interactive and can_keep)
         self._keep_merge_button.setText(f" {tr('Keep && Merge ({count})\u2026', count=count)}" if can_keep and count > 1 else f" {tr('Keep && Merge\u2026')}")
         self._keep_merge_button.setToolTip(
             tr('Keep the selected entry(ies), merge usernames, notes, and metadata from conflicting entries, and delete conflicting entries')
             if can_keep or not selections
             else tr('Cannot keep & merge multiple entries from the same conflict group \u2014 select at most one winner per group'),
         )
-        self._edit_button.setEnabled(count == 1)
-        self._delete_button.setEnabled(count >= 1)
+        self._edit_button.setEnabled(interactive and count == 1)
+        self._delete_button.setEnabled(interactive and count >= 1)
         self._delete_button.setText(f" {tr('Delete Selected ({count})\u2026', count=count)}" if count > 1 else f" {tr('Delete This Entry\u2026')}")
 
     def _confirm_deletion(self, header: str, sides: Sequence[_ConflictSide]) -> bool:
@@ -810,6 +850,8 @@ class UserIPConflictResolverDialog(QDialog):
         return message_box.exec() == QMessageBox.StandardButton.Yes
 
     def _keep_selected(self) -> None:
+        if self._refreshing:
+            return
         selections = self._selected_sides()
         if not self._can_keep_selections(selections):
             return
@@ -838,6 +880,8 @@ class UserIPConflictResolverDialog(QDialog):
         self._refresh()
 
     def _keep_and_merge_selected(self) -> None:
+        if self._refreshing:
+            return
         selections = self._selected_sides()
         if not self._can_keep_selections(selections):
             return
@@ -871,6 +915,8 @@ class UserIPConflictResolverDialog(QDialog):
         self._refresh()
 
     def _edit_selected(self) -> None:
+        if self._refreshing:
+            return
         prompted = prompt_selected_resolver_ip(self, self._selected_side(), lambda s: s.entry)
         if prompted is None:
             return
@@ -883,6 +929,8 @@ class UserIPConflictResolverDialog(QDialog):
         self._refresh()
 
     def _delete_selected(self) -> None:
+        if self._refreshing:
+            return
         selections = self._selected_sides()
         if not selections:
             return
@@ -916,12 +964,6 @@ def apply_resolve_conflicts_button_state(button: QPushButton, conflicts_n: int, 
         )
     else:
         button.setToolTip(tr('Open the UserIP Conflict Resolver to review IP/range conflicts or account groups split across databases'))
-
-
-def update_resolve_conflicts_button(button: QPushButton) -> None:
-    """Refresh the label and tooltip of a 'Resolve Conflicts…' button with active conflict and split-group counts."""
-    conflicts_n, split_n = count_userip_resolver_issues()
-    apply_resolve_conflicts_button_state(button, conflicts_n, split_n)
 
 
 def close_userip_conflict_resolver() -> None:

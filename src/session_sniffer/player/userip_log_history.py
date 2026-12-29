@@ -479,6 +479,8 @@ class _UserIPLogHistoryCache:
                     cls._remove_file_records(old_cached[2])
 
             if to_parse:
+                if _is_shutting_down():
+                    return
                 if len(to_parse) == 1:
                     parsed_results = [_parse_session_file_task(to_parse[0])]
                 else:
