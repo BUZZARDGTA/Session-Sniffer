@@ -572,12 +572,12 @@ class UserIPConflictResolverDialog(QDialog):
                 return
             self._refresh_worker = None
             self._refreshing = False
-            self._pending_full_refresh = False
             self._split_groups_tab.set_refreshing(refreshing=False)
             if (not effective_split_only and self._tree.state() == QAbstractItemView.State.EditingState) or self._split_groups_tab.is_editing:
                 self._last_build_version = -1
                 self._update_buttons()
                 return
+            self._pending_full_refresh = False
             self._apply_resolver_snapshot(cast('_ResolverSnapshot', raw_snapshot), split_only=effective_split_only)
 
         worker.result_ready.connect(_on_loaded)
@@ -810,9 +810,12 @@ class UserIPConflictResolverDialog(QDialog):
         self._details_by_side[side] = updated_details
         with QSignalBlocker(self._tree):
             self._populate_side_item(item, side, updated_details)
+        prev_build_version = UserIPDatabases.build_version
+        needs_full_refresh = self._pending_full_refresh or self._last_build_version != prev_build_version
         refresh_userip_and_wake_renderer()
-        self._last_build_version = UserIPDatabases.build_version
-        self._refresh(split_only=True)
+        if not needs_full_refresh:
+            self._last_build_version = UserIPDatabases.build_version
+        self._refresh(split_only=not needs_full_refresh)
 
     def _update_buttons(self) -> None:
         selections = self._selected_sides()
