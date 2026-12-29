@@ -294,10 +294,8 @@ class SessionsLogTab(QWidget):
 
     def resume_after_cleanup(self) -> None:
         """Re-arm file watching and refresh directory metadata after an external sessions cleanup."""
-        self._watching_stopped = False
-        if not self._global_search_active and not self._multi_selected and self._selected_path is not None and self._selected_path.is_file():
-            self._file_watcher.watch(files=[self._selected_path])
-        self.update_dir_metadata()
+        self._watching_stopped = True
+        self.start_watching()
 
     def stop_watching(self) -> None:
         """Stop watching session files and cancel any in-flight global search or metadata scan."""
