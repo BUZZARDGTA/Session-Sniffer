@@ -213,6 +213,7 @@ def file_has_csv_rows(file_path: Path) -> bool:
 class DeferredLogTabMixin:
     """Shared deferred-loading, watcher-teardown, and purge-button state mixin for log tabs."""
 
+    _file_path: Path
     _load_requested: bool = False
     _load_generation: int = 0
     _load_worker: AsyncCallableWorker | None = None
@@ -251,14 +252,48 @@ class DeferredLogTabMixin:
         """Return whether this log currently contains purgeable content."""
         return self._purge_button.isEnabled()
 
-    def stop_watching(self) -> None:
-        """Stop auto-refresh watcher and cancel any in-flight background log load."""
-        self._watching_stopped = True
-        self._watcher.stop()
+    @property
+    def has_pending_load(self) -> bool:
+        """Return whether a background log load worker is currently running."""
+        return self._load_worker is not None and self._load_worker.isRunning()
+
+    def cancel_pending_load(self) -> None:
+        """Invalidate and non-blockingly cancel any in-flight background log load."""
         self._load_generation += 1
         if self._load_worker is not None and self._load_worker.isRunning():
             self._load_worker.cancel(0)
         self._load_worker = None
+
+    def pause_watching_for_write(self) -> None:
+        """Cancel any in-flight load and suspend the watcher during a destructive file write."""
+        self.cancel_pending_load()
+        self._watcher.stop()
+
+    def resume_watching_after_write(self) -> None:
+        """Re-arm the watcher after a destructive file write when the tab is still actively watching."""
+        if not self._watching_stopped and self._load_requested:
+            self._watcher.watch(files=[self._file_path], directories=[self._file_path.parent])
+
+    def _purge_file_with_paused_watcher(self, *, item_label: str) -> str | None:
+        """Confirm and purge `self._file_path` while cancelling in-flight loads and suspending the watcher."""
+        paused_watcher = False
+
+        def _on_confirmed() -> None:
+            nonlocal paused_watcher
+            paused_watcher = True
+            self.pause_watching_for_write()
+
+        try:
+            return purge_log_file(cast('QWidget', self), self._file_path, item_label=item_label, on_confirmed=_on_confirmed)
+        finally:
+            if paused_watcher:
+                self.resume_watching_after_write()
+
+    def stop_watching(self) -> None:
+        """Stop auto-refresh watcher and cancel any in-flight background log load."""
+        self._watching_stopped = True
+        self._watcher.stop()
+        self.cancel_pending_load()
 
 
 class CsvTableModel(QAbstractTableModel):
@@ -626,6 +661,7 @@ def purge_log_file(
     file_path: Path,
     *,
     item_label: str = 'contents',
+    on_confirmed: Callable[[], None] | None = None,
 ) -> str | None:
     """Confirm and purge *file_path*; return a status message or None if cancelled/missing."""
     if not file_path.exists():
@@ -646,6 +682,8 @@ def purge_log_file(
     )
     if reply != QMessageBox.StandardButton.Yes:
         return None
+    if on_confirmed is not None:
+        on_confirmed()
     try:
         bak = (
             run_blocking_with_loading(

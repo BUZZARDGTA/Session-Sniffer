@@ -35,7 +35,6 @@ from session_sniffer.guis.logs_manager._helpers import (
     file_metadata_text,
     find_and_highlight_matches,
     prepare_search,
-    purge_log_file,
     setup_copy_save_button_row,
     setup_metadata_label,
 )
@@ -379,6 +378,9 @@ class TextLogTab(DeferredLogTabMixin, QWidget):
                 self._total_line_count = line_count
                 self._entries = entries
                 self._has_loaded_content = True
+                self._open_file_button.setEnabled(True)
+                self._purge_button.setEnabled(file_size > 0)
+                self.purge_state_changed.emit()
                 self._viewer.setPlaceholderText('')
                 self._apply_filter(preserve_scroll=True)
             self._metadata_label.setText(file_metadata_text(self._file_path))
@@ -509,7 +511,7 @@ class TextLogTab(DeferredLogTabMixin, QWidget):
         QMessageBox.information(self, TITLE, tr('Saved to {path}', path=path))
 
     def _purge_file(self) -> None:
-        message = purge_log_file(self, self._file_path, item_label='contents')
+        message = self._purge_file_with_paused_watcher(item_label='contents')
         if message is not None:
             QMessageBox.information(self, TITLE, message)
             self.load_data()

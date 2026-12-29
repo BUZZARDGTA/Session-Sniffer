@@ -49,7 +49,6 @@ from session_sniffer.guis.logs_manager._helpers import (
     file_has_csv_rows,
     file_metadata_text,
     parse_csv_log_file,
-    purge_log_file,
 )
 from session_sniffer.guis.stylesheets import DIALOG_BUTTON_STYLESHEET, DIALOG_DANGER_BUTTON_STYLESHEET, SVG_ICON_CONTEXT_MENU_STYLESHEET
 from session_sniffer.guis.table_column_resizing import (
@@ -125,6 +124,7 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         self._on_reset_persisted_order = config.on_reset_persisted_order
         self._truncated = False
         self._initial_loaded = False
+        self._load_completed = False
         self._load_requested = False
         self._load_generation = 0
         self._load_worker: AsyncCallableWorker | None = None
@@ -354,8 +354,18 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         self._load_worker = worker
         worker.start()
 
-    def _resolve_initial_sort(self, headers: Sequence[str]) -> tuple[list[tuple[int, Qt.SortOrder]], tuple[int, Qt.SortOrder] | None]:
+    def _resolve_initial_sort(
+        self,
+        headers: Sequence[str],
+        *,
+        preserve_header_sort: bool = False,
+    ) -> tuple[list[tuple[int, Qt.SortOrder]], tuple[int, Qt.SortOrder] | None]:
         """Compute initial sort specs and primary header sort indicator for *headers*."""
+        if preserve_header_sort and (horizontal_header := self._table.horizontalHeader()) and horizontal_header.isSortIndicatorShown():
+            section = horizontal_header.sortIndicatorSection()
+            if 0 <= section < len(headers) and self._canonical_header(section) == headers[section]:
+                order = horizontal_header.sortIndicatorOrder()
+                return [(section, order)], (section, order)
         saved = self._saved_table_state
         if saved is not None and saved.sort_column is not None and saved.sort_column in headers:
             col = headers.index(saved.sort_column)
@@ -369,6 +379,8 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         self, file_headers: list[str] | None, valid_rows: list[list[str]], skipped: int, *, truncated: bool,
     ) -> None:
         """Apply parsed CSV data to the model, sorting, and column layout on the GUI thread."""
+        was_previously_loaded = self._load_completed
+        self._load_completed = True
         self._open_file_button.setEnabled(self._file_path.is_file())
         self._truncated = truncated
         if file_headers is None:
@@ -388,7 +400,7 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         initial_sort_specs: list[tuple[int, Qt.SortOrder]] | None = None
         initial_indicator: tuple[int, Qt.SortOrder] | None = None
         if was_initial_load:
-            initial_sort_specs, initial_indicator = self._resolve_initial_sort(file_headers)
+            initial_sort_specs, initial_indicator = self._resolve_initial_sort(file_headers, preserve_header_sort=was_previously_loaded)
 
         self._raw_csv_headers = list(file_headers)
         self._model.set_dataset(file_headers, self._display_header, valid_rows, sort_specs=initial_sort_specs)
@@ -548,13 +560,13 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         self._adjust_stretch_column_width()
 
     @property
-    def is_initial_loaded(self) -> bool:
-        """Return whether the initial CSV parse and sort/width setup has completed."""
-        return self._initial_loaded
+    def can_save_table_layout(self) -> bool:
+        """Return whether this tab has completed at least one load and its table layout can be safely persisted."""
+        return self._load_completed
 
     def populate_table_layout_state(self, table_state: TableLayoutState) -> None:
         """Store this tab's column widths, order, hidden columns, and sort state into *table_state*."""
-        if not self._initial_loaded:
+        if not self._load_completed:
             return
         table_state.column_widths = self._column_layout.get_persisted_widths()
         table_state.column_order = self._column_layout.get_persisted_order()
@@ -884,9 +896,15 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
             ),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
-        if reply != QMessageBox.StandardButton.Yes or self._load_generation != reload_generation or self._model.dataset_revision != dataset_revision:
+        if (
+            reply != QMessageBox.StandardButton.Yes
+            or self._load_generation != reload_generation
+            or self._model.dataset_revision != dataset_revision
+            or self.has_pending_load
+        ):
             return
 
+        self.cancel_pending_load()
         self._model.remove_source_rows(source_rows)
 
         was_truncated = self._truncated
@@ -905,7 +923,7 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         if not self._model.total_row_count() and not file_has_csv_rows(self._file_path):
             self._purge_button.setEnabled(False)
             return
-        message = purge_log_file(self, self._file_path, item_label='entries')
+        message = self._purge_file_with_paused_watcher(item_label='entries')
         if message is not None:
             self._show_status(message)
             self.load_data()
@@ -932,6 +950,7 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
                 if overflow_rows:
                     writer.writerows(overflow_rows)
 
+        self.pause_watching_for_write()
         try:
             if self.isVisible():
                 run_blocking_with_loading(
@@ -946,6 +965,8 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
             logger.warning('Failed to update CSV log "%s": %s', file_path, e)
             QMessageBox.critical(self, TITLE, tr('Failed to update "{filename}":\n{error}', filename=file_path.name, error=e))
             return False
+        finally:
+            self.resume_watching_after_write()
         return True
 
     def _show_status(self, message: str) -> None:

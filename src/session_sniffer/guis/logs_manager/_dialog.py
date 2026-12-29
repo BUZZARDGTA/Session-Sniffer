@@ -299,6 +299,9 @@ class LogsManager(QDialog):
             if tab.can_purge and path.exists()
         ]
 
+        for tab in self._purgeable_tabs:
+            tab.pause_watching_for_write()
+
         def _backup_and_purge() -> tuple[list[str], list[str]]:
             purged: list[str] = []
             errors: list[str] = []
@@ -314,6 +317,7 @@ class LogsManager(QDialog):
         def _on_purge_done(outcome: tuple[list[str], list[str]]) -> None:
             purged, errors = outcome
             for tab in self._purgeable_tabs:
+                tab.resume_watching_after_write()
                 if tab.is_loaded:
                     tab.load_data()
                 else:
@@ -374,7 +378,7 @@ class LogsManager(QDialog):
                 (self._detection_tab, 'logs_manager_detection'),
                 (self._protection_tab, 'logs_manager_protection'),
             ):
-                if tab.is_initial_loaded:
+                if tab.can_save_table_layout:
                     tab.populate_table_layout_state(gui_state.ensure_table(table_key))
             gui_state.save()
 
