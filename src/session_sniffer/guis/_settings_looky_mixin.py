@@ -382,9 +382,10 @@ class SettingsDialogLookyMixin(QDialog):
         pending_key = raw_pending.strip() if isinstance(raw_pending, str) else ''
         if pending_key and pending_key == self._last_verified_key and self._looky_verified_data is not None:
             return
-        if pending_key and LookyState.user_data is not None and LookyState.verified_api_key == pending_key:
+        live_looky_data = LookyState.user_data
+        if pending_key and live_looky_data is not None and LookyState.verified_api_key == pending_key:
             self._last_verified_key = pending_key
-            self._looky_verified_data = LookyState.user_data
+            self._looky_verified_data = live_looky_data
         else:
             self._last_verified_key = ''
             self._looky_verified_data = None
@@ -448,7 +449,7 @@ class SettingsDialogLookyMixin(QDialog):
         if not isinstance(api_key_widget, QLineEdit):
             return
         api_key = api_key_widget.text().strip()
-        if not api_key or api_key in (self._last_verified_key, self._last_rejected_key):
+        if not api_key or api_key == self._last_rejected_key or (api_key == self._last_verified_key and self._looky_verified_data is not None):
             return
         if self._verify_worker is not None and self._verify_worker.isRunning() and self._verify_worker.api_key == api_key:
             return
@@ -597,6 +598,6 @@ class SettingsDialogLookyMixin(QDialog):
         if not isinstance(api_key_widget, QLineEdit) or not isValid(api_key_widget):
             return
         stripped = api_key_widget.text().strip()
-        if stripped and stripped != self._last_verified_key:
+        if stripped and (stripped != self._last_verified_key or self._looky_verified_data is None):
             self._verify_debounce.stop()
             self._trigger_looky_verify()

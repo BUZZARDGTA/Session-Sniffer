@@ -143,9 +143,10 @@ class SettingsDialog(
         self._process_values_overridden = self._awaiting_initial_process_baseline = False
         self._manual_gui_language: str = normalize_language_code(Settings.gui_language) or 'en'
         initial_looky_key = (Settings.looky_api_key or '').strip()
-        looky_matches_live = bool(initial_looky_key) and LookyState.user_data is not None and LookyState.verified_api_key == initial_looky_key
+        live_looky_data = LookyState.user_data
+        looky_matches_live = bool(initial_looky_key) and live_looky_data is not None and LookyState.verified_api_key == initial_looky_key
         self._last_verified_key: str = initial_looky_key if looky_matches_live else ''
-        self._looky_verified_data = LookyState.user_data if looky_matches_live else None
+        self._looky_verified_data = live_looky_data if looky_matches_live else None
         self._verify_worker = None
         self._verify_debounce: QTimer = QTimer(self)
         self._verify_debounce.setSingleShot(True)
