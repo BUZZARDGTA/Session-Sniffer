@@ -140,6 +140,7 @@ class SettingsDialogLookyMixin(QDialog):
     _looky_account_sensitive_widgets: list[SensitiveValueWidget]
     _looky_verified_data: LookyWhoAmI | None = None
     _looky_verifying: bool = False
+    _verify_generation: int = 0
     _last_rejected_key: str = ''
     _last_rejected_error: str = ''
 
@@ -363,10 +364,26 @@ class SettingsDialogLookyMixin(QDialog):
 
     def _cancel_looky_verify_worker(self) -> None:
         """Stop Looky verification debounce and non-blockingly cancel any in-flight verify worker."""
+        self._verify_generation += 1
         self._verify_debounce.stop()
         if self._verify_worker is not None and self._verify_worker.isRunning():
             self._verify_worker.cancel(0)
         self._verify_worker = None
+
+    def _reset_looky_verification_cache(self, *, live_key: str) -> None:
+        """Reconcile cached Looky verification state after bulk repopulation while the GTA V tab is unbuilt."""
+        self._cancel_looky_verify_worker()
+        self._looky_verifying = False
+        self._last_rejected_key = ''
+        self._last_rejected_error = ''
+        raw_pending = self._pending_values.get('looky_api_key')
+        pending_key = raw_pending.strip() if isinstance(raw_pending, str) else ''
+        if pending_key and pending_key == live_key and LookyState.user_data is not None:
+            self._last_verified_key = pending_key
+            self._looky_verified_data = LookyState.user_data
+        else:
+            self._last_verified_key = ''
+            self._looky_verified_data = None
 
     def _on_looky_api_key_changed(self, text: str) -> None:
         """Show/hide Account Information and schedule a debounced verify when the key changes."""
@@ -409,7 +426,6 @@ class SettingsDialogLookyMixin(QDialog):
             self._looky_card_forms_container.setVisible(False)
             return
         self._cancel_looky_verify_worker()
-        self._looky_verified_data = None
         self._last_rejected_key = ''
         self._last_rejected_error = ''
         self._looky_verifying = True
@@ -431,15 +447,16 @@ class SettingsDialogLookyMixin(QDialog):
         if self._verify_worker is not None and self._verify_worker.isRunning() and self._verify_worker.api_key == api_key:
             return
         self._cancel_looky_verify_worker()
+        generation = self._verify_generation
         worker = _LookyVerifyWorker(api_key)
 
         def _handle_verified(raw_result: object) -> None:
-            if isValid(self) and worker is self._verify_worker:
+            if isValid(self) and generation == self._verify_generation:
                 self._verify_worker = None
                 self._on_verify_success(cast('_LookyVerifyResult', raw_result))
 
         def _handle_failed(raw_failure: object) -> None:
-            if isValid(self) and worker is self._verify_worker:
+            if isValid(self) and generation == self._verify_generation:
                 self._verify_worker = None
                 self._on_verify_failed(cast('_LookyVerifyFailure', raw_failure))
 

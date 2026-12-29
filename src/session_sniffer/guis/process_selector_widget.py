@@ -296,7 +296,7 @@ class ProcessSelectorWidget(QWidget):
                 if exe_path:
                     self._combo.setItemData(index, exe_path, _PROCESS_EXE_PATH_ROLE)
 
-            self.set_value(current_pid, current_name, _prefetched_bg_apps=bg_apps)
+            self.set_value(current_pid, current_name, allow_sync_scan=False, _prefetched_bg_apps=bg_apps)
             if self.value() <= 0:
                 self._stashed_untracked_target = stashed_target
             if current_pid <= 0 and current_name is None and scope_was_requested:
@@ -363,6 +363,9 @@ class ProcessSelectorWidget(QWidget):
             worker.start()
             return
 
+        if self._scan_worker is not None and self._scan_worker.isRunning():
+            self._scan_worker.requestInterruption()
+            self._scan_worker = None
         run_async_with_loading(
             self.window(),
             tr('Refreshing Processes…'),

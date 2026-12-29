@@ -39,7 +39,7 @@ from session_sniffer.guis._settings_widget_builders import (
 )
 from session_sniffer.guis._theme_manager_io import sync_persisted_theme_after_delete, sync_persisted_theme_after_rename
 from session_sniffer.guis._theme_preview_card import ThemePreviewCard
-from session_sniffer.guis.live_language import apply_runtime_language, set_i18n_colon_label
+from session_sniffer.guis.live_language import apply_runtime_language, set_i18n_colon_label, set_live_follow_system_language_provider
 from session_sniffer.guis.live_theme import (
     PreparedTheme,
     apply_prepared_runtime_theme,
@@ -49,7 +49,7 @@ from session_sniffer.guis.live_theme import (
     register_post_theme_refresh,
     resolve_effective_theme,
     resolve_theme_by_name,
-    set_live_follow_system_checkbox,
+    set_live_follow_system_provider,
 )
 from session_sniffer.guis.loading_overlay import LoadingOverlay, loading_overlay_scope, pump_active_loading_overlays
 from session_sniffer.guis.secret_line_edit import SecretLineEdit
@@ -174,6 +174,8 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         self._pending_live_theme: Theme | None = None
         self._layout_saved = False
         self._reset_layout_button: QPushButton | None = None
+        set_live_follow_system_provider(self, self._is_follow_system_checked)
+        set_live_follow_system_language_provider(self, self._is_follow_system_language_checked)
 
     def _set_enum(self, widget: QWidget, value: SettingValue) -> None:
         raise NotImplementedError
@@ -302,6 +304,13 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         pending_follow = self._pending_values.get('gui_theme_follow_system')
         return bool(pending_follow) if pending_follow is not None else Settings.gui_theme_follow_system
 
+    def _is_follow_system_language_checked(self) -> bool:
+        follow_cb = self._widgets.get('gui_language_follow_system')
+        if isinstance(follow_cb, QCheckBox):
+            return follow_cb.isChecked()
+        pending_follow = self._pending_values.get('gui_language_follow_system')
+        return bool(pending_follow) if pending_follow is not None else Settings.gui_language_follow_system
+
     def _effective_dialog_theme_name(self) -> str:
         if self._is_follow_system_checked():
             return detect_system_theme_name()
@@ -341,7 +350,6 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         follow_cb = self._widgets.get('gui_theme_follow_system')
         if isinstance(follow_cb, QCheckBox):
             follow_cb.toggled.connect(self._apply_selected_theme_live)
-            set_live_follow_system_checkbox(follow_cb)
         register_post_theme_refresh(self, self._sync_selected_theme_card)
         if isinstance(widget, QComboBox):
             widget.currentTextChanged.connect(self._apply_selected_theme_live)
@@ -728,13 +736,7 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
 
     def _effective_dialog_language(self) -> str:
         """Return the active language code implied by the current dialog widget state."""
-        follow_cb = self._widgets.get('gui_language_follow_system')
-        follow_enabled = (
-            follow_cb.isChecked()
-            if isinstance(follow_cb, QCheckBox)
-            else bool(self._pending_values.get('gui_language_follow_system', Settings.gui_language_follow_system))
-        )
-        if follow_enabled:
+        if self._is_follow_system_language_checked():
             return detect_system_language()
         lang_combo = self._widgets.get('gui_language')
         if isinstance(lang_combo, QComboBox):

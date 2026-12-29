@@ -6,7 +6,8 @@ This module ensures there's only one QApplication instance throughout the applic
 import logging
 import os
 import sys
-from typing import override
+import weakref
+from typing import TYPE_CHECKING, override
 
 from PySide6.QtCore import QCoreApplication, QEvent, QMessageLogContext, QObject, Qt, QtMsgType, qInstallMessageHandler
 from PySide6.QtGui import QIcon, QWheelEvent
@@ -28,7 +29,36 @@ from session_sniffer.guis.theme import get_palette
 from session_sniffer.guis.theming import ICONS_DIR_PATH
 from session_sniffer.logging_setup import dump_crash_diagnostics, setup_logging
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 logger = logging.getLogger(__name__)
+
+
+class WeakDialogBoolProvider:
+    """Weakly reference a dialog widget and a bound bool getter method for live OS-change listeners."""
+
+    __slots__ = ('_getter_ref', '_owner_ref')
+
+    def __init__(self) -> None:
+        """Initialize an unbound provider."""
+        self._owner_ref: weakref.ref[QWidget] | None = None
+        self._getter_ref: weakref.WeakMethod[Callable[[], bool]] | None = None
+
+    def bind(self, owner: QWidget | None, getter: Callable[[], bool] | None = None) -> None:
+        """Bind *owner* and bound method *getter*, or clear the binding when either is `None`."""
+        if owner is None or getter is None:
+            self._owner_ref = None
+            self._getter_ref = None
+            return
+        self._owner_ref = weakref.ref(owner)
+        self._getter_ref = weakref.WeakMethod(getter)
+
+    def resolve(self, *, fallback: bool) -> bool:
+        """Return the bound dialog's live boolean state when visible, otherwise *fallback*."""
+        owner = self._owner_ref() if self._owner_ref is not None else None
+        getter = self._getter_ref() if self._getter_ref is not None else None
+        return getter() if owner is not None and getter is not None and isValid(owner) and owner.isVisible() else fallback
 
 
 _SUPPRESSED_QT_MESSAGE_SUBSTRINGS = (

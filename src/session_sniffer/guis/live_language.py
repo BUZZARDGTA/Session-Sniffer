@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QAbstractSpinBox,
     QApplication,
-    QCheckBox,
     QComboBox,
     QDoubleSpinBox,
     QGroupBox,
@@ -29,7 +28,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
-from session_sniffer.guis.app import app
+from session_sniffer.guis.app import WeakDialogBoolProvider, app
 from session_sniffer.i18n import (
     DEFAULT_LANGUAGE,
     SUPPORTED_LANGUAGES,
@@ -59,10 +58,10 @@ _REFRESH_HOOKS: list[tuple[weakref.ref[QObject], Callable[[], None]]] = []
 class _LanguageSyncState:
     applying: bool = False
     watcher_installed: bool = False
-    dialog_follow_checkbox: weakref.ref[QCheckBox] | None = None
 
 
 _SYNC_STATE = _LanguageSyncState()
+_DIALOG_FOLLOW_LANGUAGE = WeakDialogBoolProvider()
 
 
 def set_table_headers(
@@ -382,9 +381,9 @@ def retranslate_widget_tree(root: QWidget | None = None, *, previous_language: s
         _retranslate_single_widget(widget, previous_language=previous_language, seen_actions=seen_actions)
 
 
-def set_live_follow_system_language_checkbox(checkbox: QCheckBox | None) -> None:
-    """Track an open `SettingsDialog` Follow System Language checkbox so OS locale changes respect unsaved previews."""
-    _SYNC_STATE.dialog_follow_checkbox = weakref.ref(checkbox) if checkbox is not None else None
+def set_live_follow_system_language_provider(owner: QWidget | None, getter: Callable[[], bool] | None = None) -> None:
+    """Track an open `SettingsDialog` Follow System Language state so OS locale changes respect unsaved previews."""
+    _DIALOG_FOLLOW_LANGUAGE.bind(owner, getter)
 
 
 class _LocaleChangeWatcher(QObject):
@@ -392,15 +391,13 @@ class _LocaleChangeWatcher(QObject):
 
     @override
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        if watched is QCoreApplication.instance() and event.type() == QEvent.Type.LocaleChange and not _SYNC_STATE.applying:
-            checkbox = _SYNC_STATE.dialog_follow_checkbox() if _SYNC_STATE.dialog_follow_checkbox is not None else None
-            follow_active = (
-                checkbox.isChecked()
-                if checkbox is not None and isValid(checkbox) and checkbox.window().isVisible()
-                else Settings.gui_language_follow_system
-            )
-            if follow_active:
-                apply_runtime_language(resolve_effective_language(language='', follow_system=True), wake_renderer=True)
+        if (
+            watched is QCoreApplication.instance()
+            and event.type() == QEvent.Type.LocaleChange
+            and not _SYNC_STATE.applying
+            and _DIALOG_FOLLOW_LANGUAGE.resolve(fallback=Settings.gui_language_follow_system)
+        ):
+            apply_runtime_language(resolve_effective_language(language='', follow_system=True), wake_renderer=True)
         return False
 
 

@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
     QApplication,
-    QCheckBox,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -23,7 +22,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
-from session_sniffer.guis.app import app
+from session_sniffer.guis.app import WeakDialogBoolProvider, app
 from session_sniffer.guis.loading_overlay import (
     has_active_loading_overlay,
     pump_active_loading_overlays,
@@ -103,10 +102,10 @@ class _LiveSyncState:
     filter_installed: bool = False
     watcher_installed: bool = False
     global_stylesheet: str = ''
-    dialog_follow_checkbox: weakref.ref[QCheckBox] | None = None
 
 
 _SYNC_STATE = _LiveSyncState()
+_DIALOG_FOLLOW_THEME = WeakDialogBoolProvider()
 
 
 def _is_in_preview_subtree(widget: QWidget) -> bool:
@@ -655,17 +654,13 @@ def resolve_effective_theme(theme_name: str | None = None, *, follow_system: boo
     return resolve_theme_by_name(effective_name)
 
 
-def set_live_follow_system_checkbox(checkbox: QCheckBox | None) -> None:
-    """Track an open `SettingsDialog` Follow System Theme checkbox so OS scheme changes respect unsaved previews."""
-    _SYNC_STATE.dialog_follow_checkbox = weakref.ref(checkbox) if checkbox is not None else None
+def set_live_follow_system_provider(owner: QWidget | None, getter: Callable[[], bool] | None = None) -> None:
+    """Track an open `SettingsDialog` Follow System Theme state so OS scheme changes respect unsaved previews."""
+    _DIALOG_FOLLOW_THEME.bind(owner, getter)
 
 
 def _on_os_color_scheme_changed(_scheme: Qt.ColorScheme) -> None:
-    if _SYNC_STATE.applying:
-        return
-    checkbox = _SYNC_STATE.dialog_follow_checkbox() if _SYNC_STATE.dialog_follow_checkbox is not None else None
-    follow_active = checkbox.isChecked() if checkbox is not None and isValid(checkbox) and checkbox.window().isVisible() else Settings.gui_theme_follow_system
-    if not follow_active:
+    if _SYNC_STATE.applying or not _DIALOG_FOLLOW_THEME.resolve(fallback=Settings.gui_theme_follow_system):
         return
     apply_runtime_theme(resolve_effective_theme(follow_system=True))
 
