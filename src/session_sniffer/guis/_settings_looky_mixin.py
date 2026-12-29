@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 lazy import requests
 
 from session_sniffer.constants.standalone import LOOKY_BASE_HOST
@@ -47,7 +48,7 @@ from session_sniffer.networking.looky_system import LookyState, is_looky_auth_er
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from PySide6.QtGui import QCloseEvent, QKeyEvent
+    from PySide6.QtGui import QKeyEvent
     from PySide6.QtWidgets import QFormLayout
 
     from session_sniffer.guis._settings_runtime import SettingValue
@@ -355,6 +356,13 @@ class SettingsDialogLookyMixin(QDialog):
         for widget in self._looky_account_sensitive_widgets:
             widget.set_revealed(revealed=False)
 
+    def _cancel_looky_verify_worker(self) -> None:
+        """Stop Looky verification debounce and non-blockingly cancel any in-flight verify worker."""
+        self._verify_debounce.stop()
+        if self._verify_worker is not None and self._verify_worker.isRunning():
+            self._verify_worker.cancel(0)
+        self._verify_worker = None
+
     def _on_looky_api_key_changed(self, text: str) -> None:
         """Show/hide Account Information and schedule a debounced verify when the key changes."""
         is_gta5 = self._current_feature_set() == 'GTA V'
@@ -366,28 +374,24 @@ class SettingsDialogLookyMixin(QDialog):
             self._last_verified_key = ''
             self._last_rejected_key = ''
             self._last_rejected_error = ''
-            self._verify_debounce.stop()
-            if self._verify_worker is not None and self._verify_worker.isRunning():
-                self._verify_worker.cancel()
+            self._cancel_looky_verify_worker()
             self._looky_verify_status_label.setVisible(False)
             self._looky_card_forms_container.setVisible(False)
             return
         if not is_gta5:
             self._looky_verifying = False
-            self._verify_debounce.stop()
-            if self._verify_worker is not None and self._verify_worker.isRunning():
-                self._verify_worker.cancel()
+            self._cancel_looky_verify_worker()
             return
         if stripped == self._last_verified_key:
             self._looky_verifying = False
-            self._verify_debounce.stop()
+            self._cancel_looky_verify_worker()
             self._looky_verify_status_label.setVisible(False)
             if self._looky_verified_data is not None:
                 self._looky_card_forms_container.setVisible(True)
             return
         if stripped == self._last_rejected_key:
             self._looky_verifying = False
-            self._verify_debounce.stop()
+            self._cancel_looky_verify_worker()
             self._looky_verify_status_label.setText(self._last_rejected_error)
             self._looky_verify_status_label.setVisible(True)
             self._looky_card_forms_container.setVisible(False)
@@ -411,15 +415,28 @@ class SettingsDialogLookyMixin(QDialog):
         api_key = api_key_widget.text().strip()
         if not api_key:
             return
-        if self._verify_worker is not None and self._verify_worker.isRunning():
-            self._verify_worker.cancel()
-        self._verify_worker = _LookyVerifyWorker(api_key)
-        self._verify_worker.verified.connect(self._on_verify_success)
-        self._verify_worker.failed.connect(self._on_verify_failed)
-        self._verify_worker.start()
+        self._cancel_looky_verify_worker()
+        worker = _LookyVerifyWorker(api_key)
+
+        def _handle_verified(raw_result: object) -> None:
+            if isValid(self) and worker is self._verify_worker:
+                self._verify_worker = None
+                self._on_verify_success(cast('_LookyVerifyResult', raw_result))
+
+        def _handle_failed(raw_failure: object) -> None:
+            if isValid(self) and worker is self._verify_worker:
+                self._verify_worker = None
+                self._on_verify_failed(cast('_LookyVerifyFailure', raw_failure))
+
+        worker.verified.connect(_handle_verified)
+        worker.failed.connect(_handle_failed)
+        self._verify_worker = worker
+        worker.start()
 
     def _on_verify_success(self, result: _LookyVerifyResult) -> None:
         """Handle a successful whoami response — populate the account card."""
+        if not isValid(self):
+            return
         api_key_widget = self._widgets.get('looky_api_key')
         if isinstance(api_key_widget, QLineEdit) and api_key_widget.text().strip() != result.api_key:
             return
@@ -435,6 +452,8 @@ class SettingsDialogLookyMixin(QDialog):
 
     def _on_verify_failed(self, failure: _LookyVerifyFailure) -> None:
         """Handle a failed whoami response — show the error in the status label."""
+        if not isValid(self):
+            return
         api_key_widget = self._widgets.get('looky_api_key')
         if isinstance(api_key_widget, QLineEdit) and api_key_widget.text().strip() != failure.api_key:
             return
@@ -502,10 +521,7 @@ class SettingsDialogLookyMixin(QDialog):
         if not is_gta5 and not key_changed:
             return None
 
-        self._verify_debounce.stop()
-        if self._verify_worker is not None and self._verify_worker.isRunning():
-            self._verify_worker.cancel()
-            self._verify_worker = None
+        self._cancel_looky_verify_worker()
 
         overlay_ctx = (
             loading_overlay_scope(self, tr('Verifying Looky System API key\u2026'), tr('Validating your API key with Looky System\u2026'))
@@ -520,16 +536,6 @@ class SettingsDialogLookyMixin(QDialog):
 
         self._on_verify_success(_LookyVerifyResult(api_key=api_key, user_data=verified_data))
         return None
-
-    @override
-    def closeEvent(self, event: QCloseEvent) -> None:
-        """Wait for any in-flight verify worker before the dialog is destroyed."""
-        super().closeEvent(event)
-        if event and not event.isAccepted():
-            return
-        if self._verify_worker is not None and self._verify_worker.isRunning():
-            self._verify_worker.cancel()
-            self._verify_worker = None
 
     @override
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:

@@ -251,10 +251,7 @@ class SettingsDialog(
         process_selector = self._widgets.get('capture_filter_process_pid')
         if isinstance(process_selector, ProcessSelectorWidget):
             process_selector.cancel_pending_scan()
-        self._verify_debounce.stop()
-        if self._verify_worker is not None and self._verify_worker.isRunning():
-            self._verify_worker.cancel(0)
-        self._verify_worker = None
+        self._cancel_looky_verify_worker()
 
     def _ensure_tab_built(self, category: str) -> bool:
         """Lazily construct, wire, and populate *category* on first visit; return `True` if newly built."""
@@ -514,9 +511,7 @@ class SettingsDialog(
             if isinstance(api_key_widget := self._widgets.get('looky_api_key'), QLineEdit):
                 self._on_looky_api_key_changed(api_key_widget.text())
         else:
-            self._verify_debounce.stop()
-            if self._verify_worker is not None and self._verify_worker.isRunning():
-                self._verify_worker.cancel()
+            self._cancel_looky_verify_worker()
 
     def _create_widget(self, key: str, meta: SettingMeta) -> QWidget:
         """Return the appropriate input widget for a single setting."""
