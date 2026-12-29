@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from session_sniffer.constants.local import CRASH_LOG_PATH, DEBUG_LOG_PATH
 from session_sniffer.constants.standalone import TITLE
@@ -286,7 +287,7 @@ class DeferredLogTabMixin:
         try:
             return purge_log_file(cast('QWidget', self), self._file_path, item_label=item_label, on_confirmed=_on_confirmed)
         finally:
-            if paused_watcher:
+            if paused_watcher and isValid(cast('QWidget', self)):
                 self.resume_watching_after_write()
 
     def stop_watching(self) -> None:

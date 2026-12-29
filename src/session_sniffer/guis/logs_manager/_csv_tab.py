@@ -126,6 +126,7 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         self._initial_loaded = False
         self._load_completed = False
         self._load_requested = False
+        self._user_clicked_sort = False
         self._load_generation = 0
         self._load_worker: AsyncCallableWorker | None = None
         self._saved_table_state: TableLayoutState | None = None
@@ -176,7 +177,6 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         self._table.setShowGrid(True)
         self._table.setGridStyle(Qt.PenStyle.SolidLine)
         self._table.setCornerButtonEnabled(False)
-        self._table.setSortingEnabled(True)
         self._table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self._table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
@@ -205,8 +205,10 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
             horizontal_header.setMinimumSectionSize(scale_by_ui(DEFAULT_MIN_COLUMN_WIDTH))
             horizontal_header.sectionResized.connect(self._column_layout.on_section_resized)
             horizontal_header.sectionMoved.connect(self._column_layout.on_section_moved)
+            horizontal_header.sortIndicatorChanged.connect(self._on_sort_indicator_changed)
             horizontal_header.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
             horizontal_header.customContextMenuRequested.connect(self._on_header_context_menu)
+        self._table.setSortingEnabled(True)
         self._apply_default_column_widths()
 
         layout.addWidget(self._table, stretch=1)
@@ -335,6 +337,7 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         if self._load_worker is not None and self._load_worker.isRunning():
             self._load_worker.requestInterruption()
         if not self._file_path.exists():
+            self._load_worker = None
             self._apply_parsed_csv(None, [], 0, truncated=False)
             return
 
@@ -348,11 +351,15 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
             file_headers, valid_rows, skipped, truncated, error_text = cast('tuple[list[str] | None, list[list[str]], int, bool, str | None]', raw_outcome)
             if error_text is not None:
                 logger.warning('Failed to read CSV log "%s": %s', file_path, error_text)
+                return
             self._apply_parsed_csv(file_headers, valid_rows, skipped, truncated=truncated)
 
         worker.result_ready.connect(_on_loaded)
         self._load_worker = worker
         worker.start()
+
+    def _on_sort_indicator_changed(self, _logical_index: int, _order: Qt.SortOrder) -> None:
+        self._user_clicked_sort = True
 
     def _resolve_initial_sort(
         self,
@@ -400,7 +407,7 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         initial_sort_specs: list[tuple[int, Qt.SortOrder]] | None = None
         initial_indicator: tuple[int, Qt.SortOrder] | None = None
         if was_initial_load:
-            initial_sort_specs, initial_indicator = self._resolve_initial_sort(file_headers, preserve_header_sort=was_previously_loaded)
+            initial_sort_specs, initial_indicator = self._resolve_initial_sort(file_headers, preserve_header_sort=was_previously_loaded or self._user_clicked_sort)
 
         self._raw_csv_headers = list(file_headers)
         self._model.set_dataset(file_headers, self._display_header, valid_rows, sort_specs=initial_sort_specs)
@@ -557,6 +564,7 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         if table_state.column_widths is not None and table_state.column_widths:
             self._column_layout.apply_column_widths(table_state.column_widths)
         apply_table_sort_state(self._table, table_state)
+        self._user_clicked_sort = False
         self._adjust_stretch_column_width()
 
     @property
@@ -873,7 +881,10 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
                 shutil.copy2(self._file_path, path)
         except OSError as e:
             logger.warning('Failed to export CSV log "%s" to "%s": %s', self._file_path, path, e)
-            QMessageBox.critical(self, tr('Export Error'), tr('Failed to export "{name}":\n{error}', name=self._file_path.name, error=e))
+            if isValid(self):
+                QMessageBox.critical(self, tr('Export Error'), tr('Failed to export "{name}":\n{error}', name=self._file_path.name, error=e))
+            return
+        if not isValid(self) or self._watching_stopped:
             return
         self._show_status(tr('Exported to {path}', path=path))
 
@@ -908,22 +919,24 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         self._model.remove_source_rows(source_rows)
 
         was_truncated = self._truncated
-        if not self._rewrite_csv_from_model():
+        rewrote_ok = self._rewrite_csv_from_model()
+        if not isValid(self) or self._watching_stopped:
+            return
+        if not rewrote_ok or was_truncated:
             self.load_data()
             return
-        if was_truncated:
-            self.load_data()
-        else:
-            self._update_counts()
-            self._metadata_label.setText(file_metadata_text(self._file_path))
-            self._purge_button.setEnabled(self._model.total_row_count() > 0)
-            self.purge_state_changed.emit()
+        self._update_counts()
+        self._metadata_label.setText(file_metadata_text(self._file_path))
+        self._purge_button.setEnabled(self._model.total_row_count() > 0)
+        self.purge_state_changed.emit()
 
     def _purge_file(self) -> None:
         if not self._model.total_row_count() and not file_has_csv_rows(self._file_path):
             self._purge_button.setEnabled(False)
             return
         message = self._purge_file_with_paused_watcher(item_label='entries')
+        if not isValid(self) or self._watching_stopped:
+            return
         if message is not None:
             self._show_status(message)
             self.load_data()
@@ -963,10 +976,12 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
                 _write_csv()
         except (OSError, csv.Error) as e:
             logger.warning('Failed to update CSV log "%s": %s', file_path, e)
-            QMessageBox.critical(self, TITLE, tr('Failed to update "{filename}":\n{error}', filename=file_path.name, error=e))
+            if isValid(self):
+                QMessageBox.critical(self, TITLE, tr('Failed to update "{filename}":\n{error}', filename=file_path.name, error=e))
             return False
         finally:
-            self.resume_watching_after_write()
+            if isValid(self):
+                self.resume_watching_after_write()
         return True
 
     def _show_status(self, message: str) -> None:

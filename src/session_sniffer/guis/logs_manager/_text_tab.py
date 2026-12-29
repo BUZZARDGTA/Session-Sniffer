@@ -310,6 +310,7 @@ class TextLogTab(DeferredLogTabMixin, QWidget):
             self._load_worker.requestInterruption()
 
         if not self._file_path.exists():
+            self._load_worker = None
             self._file_missing = True
             self._file_locked = False
             self._truncated_file_size = None
@@ -512,6 +513,8 @@ class TextLogTab(DeferredLogTabMixin, QWidget):
 
     def _purge_file(self) -> None:
         message = self._purge_file_with_paused_watcher(item_label='contents')
+        if not isValid(self) or self._watching_stopped:
+            return
         if message is not None:
             QMessageBox.information(self, TITLE, message)
             self.load_data()

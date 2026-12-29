@@ -276,15 +276,19 @@ class SessionsLogTab(QWidget):
                 self._file_watcher.watch(files=[self._selected_path])
                 self._on_current_file_changed()
 
+    def cancel_metadata_scan(self) -> None:
+        """Invalidate and non-blockingly cancel any in-flight sessions directory metadata scan."""
+        self._metadata_generation += 1
+        if self._metadata_worker is not None and self._metadata_worker.isRunning():
+            self._metadata_worker.cancel(0)
+        self._metadata_worker = None
+
     def stop_watching(self) -> None:
         """Stop watching session files and cancel any in-flight global search or metadata scan."""
         self._watching_stopped = True
         self._file_watcher.stop()
         self._global_search_generation += 1
-        self._metadata_generation += 1
-        if self._metadata_worker is not None and self._metadata_worker.isRunning():
-            self._metadata_worker.cancel(0)
-        self._metadata_worker = None
+        self.cancel_metadata_scan()
         self._stop_loading_animation()
 
     def _get_selected_tree_paths(self) -> list[Path]:
@@ -937,32 +941,32 @@ class SessionsLogTab(QWidget):
             return
 
         self._file_watcher.stop()
+        self.cancel_metadata_scan()
 
         def _do_delete() -> tuple[int, int, bool, int]:
             return delete_session_paths(top_paths, protected_active_file=protected_active)
 
         _, _, skipped_active, failed_count = (
             run_blocking_with_loading(
-                self.window(),
-                tr('Deleting Session Logs\u2026'),
-                tr('Removing selected session files and folders\u2026'),
-                _do_delete,
+                self.window(), tr('Deleting Session Logs\u2026'), tr('Removing selected session files and folders\u2026'), _do_delete,
             )
             if self.isVisible()
             else _do_delete()
         )
+        if not isValid(self):
+            return
 
         with self._cache_lock:
-            stale = [p for p in self._session_file_cache if not p.exists()]
-            for cached_path in stale:
+            for cached_path in [p for p in self._session_file_cache if not p.exists()]:
                 self._session_file_cache.pop(cached_path, None)
+        if self._watching_stopped:
+            return
 
         self._clear_tree_selection()
         self.update_dir_metadata()
         if failed_count:
             QMessageBox.warning(
-                self,
-                TITLE,
+                self, TITLE,
                 tr_plural(
                     'Failed to delete {count} selected item because it is in use or cannot be removed.',
                     'Failed to delete {count} selected items because they are in use or cannot be removed.',
@@ -970,11 +974,7 @@ class SessionsLogTab(QWidget):
                 ),
             )
         if skipped_active:
-            QMessageBox.information(
-                self,
-                TITLE,
-                tr('The active session log file was kept because GUI session logging is currently enabled.'),
-            )
+            QMessageBox.information(self, TITLE, tr('The active session log file was kept because GUI session logging is currently enabled.'))
 
     def _open_location(self) -> None:
         if self._selected_path and self._selected_path.exists():
