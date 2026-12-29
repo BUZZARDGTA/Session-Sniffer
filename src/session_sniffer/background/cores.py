@@ -674,7 +674,7 @@ def looky_core() -> None:
                 response = verify_token(current_api_key)
                 if Settings.looky_api_key != current_api_key:
                     continue
-                LookyState.set(response)
+                LookyState.set(response, api_key=current_api_key)
                 _verified_api_key = current_api_key
                 _failed_verification_api_key = None
                 if last_verification_error_key is not None:

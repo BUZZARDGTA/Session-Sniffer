@@ -295,8 +295,10 @@ class SettingsDialogLookyMixin(QDialog):
 
         outer.addWidget(self._looky_account_card, alignment=Qt.AlignmentFlag.AlignHCenter)
 
-        if LookyState.user_data is not None:
-            self._populate_looky_account_card(LookyState.user_data)
+        raw_pending = self._pending_values.get('looky_api_key')
+        pending_key = raw_pending.strip() if isinstance(raw_pending, str) else ''
+        if pending_key and pending_key == self._last_verified_key and self._looky_verified_data is not None:
+            self._populate_looky_account_card(self._looky_verified_data)
 
         return group_box
 
@@ -370,7 +372,7 @@ class SettingsDialogLookyMixin(QDialog):
             self._verify_worker.cancel(0)
         self._verify_worker = None
 
-    def _reset_looky_verification_cache(self, *, live_key: str) -> None:
+    def _reset_looky_verification_cache(self) -> None:
         """Reconcile cached Looky verification state after bulk repopulation while the GTA V tab is unbuilt."""
         self._cancel_looky_verify_worker()
         self._looky_verifying = False
@@ -378,7 +380,9 @@ class SettingsDialogLookyMixin(QDialog):
         self._last_rejected_error = ''
         raw_pending = self._pending_values.get('looky_api_key')
         pending_key = raw_pending.strip() if isinstance(raw_pending, str) else ''
-        if pending_key and pending_key == live_key and LookyState.user_data is not None:
+        if pending_key and pending_key == self._last_verified_key and self._looky_verified_data is not None:
+            return
+        if pending_key and LookyState.user_data is not None and LookyState.verified_api_key == pending_key:
             self._last_verified_key = pending_key
             self._looky_verified_data = LookyState.user_data
         else:
@@ -404,11 +408,13 @@ class SettingsDialogLookyMixin(QDialog):
             self._looky_verifying = False
             self._cancel_looky_verify_worker()
             return
-        if stripped == self._last_verified_key:
+        if stripped == self._last_verified_key and self._looky_verified_data is not None:
             self._looky_verifying = False
             self._cancel_looky_verify_worker()
             self._looky_verify_status_label.setVisible(False)
-            if self._looky_verified_data is not None:
+            if not self._looky_card_grid.count():
+                self._populate_looky_account_card(self._looky_verified_data)
+            else:
                 self._looky_card_forms_container.setVisible(True)
             return
         if stripped == self._last_rejected_key:
@@ -544,7 +550,7 @@ class SettingsDialogLookyMixin(QDialog):
         """Ensure any non-empty Looky API key is verified before saving; return an error message to block Save."""
         raw_key = new_values.get('looky_api_key')
         api_key = raw_key.strip() if isinstance(raw_key, str) else ''
-        if not api_key or api_key == self._last_verified_key:
+        if not api_key or (api_key == self._last_verified_key and self._looky_verified_data is not None):
             return None
 
         is_gta5 = new_values.get('capture_feature_set') == 'GTA V'

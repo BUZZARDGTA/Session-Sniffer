@@ -142,7 +142,10 @@ class SettingsDialog(
         self._saved = self._loading_settings = self._pending_webhook_message_ids_reset = False
         self._process_values_overridden = self._awaiting_initial_process_baseline = False
         self._manual_gui_language: str = normalize_language_code(Settings.gui_language) or 'en'
-        self._last_verified_key: str = Settings.looky_api_key or '' if LookyState.user_data is not None else ''
+        initial_looky_key = (Settings.looky_api_key or '').strip()
+        looky_matches_live = bool(initial_looky_key) and LookyState.user_data is not None and LookyState.verified_api_key == initial_looky_key
+        self._last_verified_key: str = initial_looky_key if looky_matches_live else ''
+        self._looky_verified_data = LookyState.user_data if looky_matches_live else None
         self._verify_worker = None
         self._verify_debounce: QTimer = QTimer(self)
         self._verify_debounce.setSingleShot(True)
@@ -569,7 +572,7 @@ class SettingsDialog(
             if 'Themes' in self._built_categories:
                 self._refresh_theme_combo_options()
             if 'GTA V' not in self._built_categories:
-                self._reset_looky_verification_cache(live_key=Settings.looky_api_key or '')
+                self._reset_looky_verification_cache()
             for key, widget in list(self._widgets.items()):
                 self._set_widget_value(key, widget, self._pending_values.get(key), source_getter=self._pending_values.get, allow_sync_process_scan=False)
             self._on_feature_set_changed(self._current_feature_set())
@@ -762,8 +765,8 @@ class SettingsDialog(
         saved_looky_key = new_values.get('looky_api_key')
         if not isinstance(saved_looky_key, str) or not saved_looky_key or not bool(new_values.get('looky_enabled')) or new_values.get('capture_feature_set') != 'GTA V':
             LookyState.reset()
-        elif saved_looky_key == self._last_verified_key and self._looky_verified_data is not None:
-            LookyState.set(self._looky_verified_data)
+        elif saved_looky_key.strip() == self._last_verified_key and self._looky_verified_data is not None:
+            LookyState.set(self._looky_verified_data, api_key=saved_looky_key)
         apply_runtime_settings_changes(self._capture, runtime_old_values, new_values, dialog_parent=self)
 
         self._changed_settings = {key for key, value in new_values.items() if value != self._initial_values.get(key)}

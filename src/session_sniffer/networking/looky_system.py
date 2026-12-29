@@ -85,6 +85,7 @@ class LookyState:
 
     api_access: ClassVar[bool] = False
     user_data: ClassVar[LookyWhoAmI | None] = None
+    verified_api_key: ClassVar[str] = ''
 
     # Monotonic deadline of the last server-imposed crawler rate limit, so the GUI can show the
     # remaining cooldown when re-opening the crawler without needlessly re-hitting the API.
@@ -95,12 +96,14 @@ class LookyState:
         """Clear verified state (used when no/invalid API key, on errors, or when Looky is disabled)."""
         cls.api_access = False
         cls.user_data = None
+        cls.verified_api_key = ''
 
     @classmethod
-    def set(cls, user_data: LookyWhoAmI) -> None:
-        """Apply a successful token-verification response."""
+    def set(cls, user_data: LookyWhoAmI, *, api_key: str) -> None:
+        """Apply a successful token-verification response for *api_key*."""
         cls.api_access = user_data.api_access
         cls.user_data = user_data
+        cls.verified_api_key = api_key.strip()
 
     @classmethod
     def record_crawler_cooldown(cls, wait_seconds: int) -> None:
