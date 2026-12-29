@@ -246,11 +246,15 @@ class SettingsDialog(
 
     @override
     def _cancel_background_workers(self) -> None:
-        """Cancel any in-flight tab background workers (Web Server probes and Process Selector scan)."""
+        """Cancel any in-flight tab background workers (Web Server probes, Process Selector scan, and Looky verification)."""
         self._webserver_section.cancel_pending_probes()
         process_selector = self._widgets.get('capture_filter_process_pid')
         if isinstance(process_selector, ProcessSelectorWidget):
             process_selector.cancel_pending_scan()
+        self._verify_debounce.stop()
+        if self._verify_worker is not None and self._verify_worker.isRunning():
+            self._verify_worker.cancel(0)
+        self._verify_worker = None
 
     def _ensure_tab_built(self, category: str) -> bool:
         """Lazily construct, wire, and populate *category* on first visit; return `True` if newly built."""
@@ -266,13 +270,14 @@ class SettingsDialog(
         category_keys = [key for key, meta in SETTING_METADATA.items() if meta.category == category and not meta.hidden and key in self._widgets]
         self._connect_widget_change_signals_for_keys(category_keys)
 
+        prev_loading = self._loading_settings
         self._loading_settings = True
         try:
             for key in category_keys:
                 self._set_widget_value(key, self._widgets[key], self._pending_values.get(key), source_getter=self._pending_values.get, allow_sync_process_scan=False)
             self._wire_category_post_build(category)
         finally:
-            self._loading_settings = False
+            self._loading_settings = prev_loading
         return True
 
     def _wire_category_post_build(self, category: str) -> None:
@@ -296,7 +301,9 @@ class SettingsDialog(
         elif category == 'Capture':
             preset_widget = self._widgets.get('capture_feature_set')
             if isinstance(preset_widget, QComboBox):
-                preset_widget.currentIndexChanged.connect(lambda _index=0, pw=preset_widget: self._on_feature_set_changed(combo_canonical_value(pw)))
+                preset_widget.currentIndexChanged.connect(
+                    lambda _index=0, pw=preset_widget: None if self._loading_settings else self._on_feature_set_changed(combo_canonical_value(pw)),
+                )
                 self._on_feature_set_changed(combo_canonical_value(preset_widget))
             process_selector = self._widgets.get('capture_filter_process_pid')
             if isinstance(process_selector, ProcessSelectorWidget):
@@ -555,6 +562,7 @@ class SettingsDialog(
     @override
     def _populate_widgets(self, getter: Callable[[str], SettingValue]) -> None:
         """Populate every built widget and pending value snapshot using *getter* without intermediate notices."""
+        prev_loading = self._loading_settings
         self._loading_settings = True
         self._process_values_overridden = True
         self._awaiting_initial_process_baseline = False
@@ -566,7 +574,7 @@ class SettingsDialog(
             self._manual_gui_language = normalize_language_code(self._pending_values.get('gui_language')) or 'en'
             if 'Themes' in self._built_categories:
                 self._refresh_theme_combo_options()
-            for key, widget in self._widgets.items():
+            for key, widget in list(self._widgets.items()):
                 self._set_widget_value(key, widget, self._pending_values.get(key), source_getter=self._pending_values.get, allow_sync_process_scan=False)
             self._on_feature_set_changed(self._current_feature_set())
             self._sync_follow_system_language_ui_state()
@@ -577,7 +585,7 @@ class SettingsDialog(
             self._webserver_section.update_state()
             self._sync_selected_theme_card()
         finally:
-            self._loading_settings = False
+            self._loading_settings = prev_loading
 
     def _load_current_values(self) -> None:
         """Populate every built widget and pending snapshot from the current in-memory Settings values."""
@@ -807,6 +815,8 @@ class SettingsDialog(
         self._initial_values = dict(self._old_values)
         self._load_current_values()
         self._process_values_overridden = False
+        if isinstance(process_selector := self._widgets.get('capture_filter_process_pid'), ProcessSelectorWidget):
+            process_selector.reset_user_interacted()
         self._sync_loaded_process_baseline()
         self._awaiting_initial_process_baseline = True
         self.refresh_process_list()
@@ -870,6 +880,8 @@ class SettingsDialog(
                                 track_by_name_checkbox: QCheckBox,
                             ) -> Callable[[], None]:
                                 def _sync_process_scope() -> None:
+                                    if not self._loading_settings:
+                                        selector.mark_user_interacted()
                                     selector.sync_scope_state(track_by_name=track_by_name_checkbox.isChecked())
 
                                 return _sync_process_scope
@@ -972,7 +984,7 @@ class SettingsDialog(
             category = page.property('category')
             if isinstance(category, str) and category:
                 newly_built = self._ensure_tab_built(category)
-                if not newly_built:
+                if not newly_built and not self._loading_settings:
                     if category == 'Web Server':
                         self._webserver_section.refresh_network_addresses()
                     elif category == 'Capture' and self.isVisible():

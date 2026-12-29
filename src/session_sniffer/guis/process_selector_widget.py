@@ -248,6 +248,14 @@ class ProcessSelectorWidget(QWidget):
         """Return whether the user has manually modified the process target since initial load."""
         return self._user_interacted
 
+    def mark_user_interacted(self) -> None:
+        """Record that the user has modified process targeting controls."""
+        self._user_interacted = True
+
+    def reset_user_interacted(self) -> None:
+        """Reset manual interaction tracking after reloading values from external settings."""
+        self._user_interacted = False
+
     def cancel_pending_scan(self) -> None:
         """Cancel any in-flight silent background process enumeration without blocking dialog close."""
         self._refresh_generation += 1
