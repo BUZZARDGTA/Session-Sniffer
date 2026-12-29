@@ -1,6 +1,6 @@
 """Hotspot and connection sharing management dialog."""
 
-from typing import Final, cast, override
+from typing import TYPE_CHECKING, Final, cast, override
 
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QHideEvent, QIcon, QShowEvent
@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from session_sniffer.ctypes_windows import is_admin
 from session_sniffer.guis.hotspot_setup_guide import HotspotActionResult, HotspotActionWorker, HotspotSetupGuideDialog
@@ -61,6 +62,9 @@ from session_sniffer.networking.interface import AllInterfaces
 lazy from session_sniffer.guis.ping_window import PingWindow
 lazy from session_sniffer.guis.port_scanner_window import PortScannerWindow
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 _EXPECTED_ICS_STATUS_TUPLE_LENGTH: Final[int] = 3
 
 
@@ -84,6 +88,7 @@ class HotspotManagerWidget(QWidget):
         self._status_bar_ics_adapters: tuple[str, str] = ('', '')
         self._last_action_result: HotspotActionResult | None = None
         self._is_password_revealed: bool = False
+        self._cleaned_up: bool = False
         self._active_worker: HotspotActionWorker | None = None
         self._action_worker: HotspotActionWorker | None = None
         self._action_overlay: LoadingOverlay | None = None
@@ -203,6 +208,8 @@ class HotspotManagerWidget(QWidget):
 
     def start_refresh(self) -> None:
         """Trigger an immediate status update and ensure the refresh timer is running."""
+        if self._cleaned_up or not isValid(self):
+            return
         self._populate_adapters()
         self._start_refresh_task()
         if not self._refresh_timer.isActive():
@@ -214,28 +221,49 @@ class HotspotManagerWidget(QWidget):
             self._action_overlay.close_overlay()
             self._action_overlay = None
 
+    @staticmethod
+    def _is_worker_running(worker: HotspotActionWorker | None) -> bool:
+        return worker is not None and worker.isRunning()
+
+    @staticmethod
+    def _cancel_worker_nonblocking(worker: HotspotActionWorker | None) -> None:
+        if worker is not None and worker.isRunning():
+            worker.cancel(0)
+
     def _launch_action_worker(self, worker: HotspotActionWorker, *, overlay_title: str, status_message: str) -> None:
         """Show a loading overlay on this widget and start an explicit hotspot/ICS action worker."""
+        if self._cleaned_up or not isValid(self):
+            return
+        self._cancel_worker_nonblocking(self._active_worker)
+        self._active_worker = None
         self._status_bar_label.setText(status_message)
         self._close_action_overlay()
         overlay = LoadingOverlay(self, overlay_title, status_message)
         overlay.present_immediately()
         self._action_overlay = overlay
-        worker.action_completed.connect(self._on_action_finished)
-        worker.finished.connect(self._close_action_overlay)
+
+        def _handle_completed(result: HotspotActionResult) -> None:
+            if not self._cleaned_up and isValid(self) and worker is self._action_worker:
+                self._on_action_finished(result)
+
+        def _handle_finished() -> None:
+            if isValid(self) and worker is self._action_worker:
+                self._action_worker = None
+                self._close_action_overlay()
+
+        worker.action_completed.connect(_handle_completed)
+        worker.finished.connect(_handle_finished)
         self._action_worker = worker
         worker.start()
 
     def cleanup(self) -> None:
-        """Stop refresh timer and await any active background worker."""
+        """Stop refresh timer and non-blockingly cancel any active background workers."""
+        self._cleaned_up = True
         self._refresh_timer.stop()
         self._close_action_overlay()
-        if self._active_worker is not None and self._active_worker.isRunning():
-            self._active_worker.cancel()
-        self._active_worker = None
-        if self._action_worker is not None and self._action_worker.isRunning():
-            self._action_worker.cancel()
-        self._action_worker = None
+        self._cancel_worker_nonblocking(self._active_worker)
+        self._cancel_worker_nonblocking(self._action_worker)
+        self._active_worker = self._action_worker = None
 
     @override
     def showEvent(self, event: QShowEvent) -> None:
@@ -601,14 +629,25 @@ class HotspotManagerWidget(QWidget):
         if private_idx >= 0:
             self._private_combo.setCurrentIndex(private_idx)
 
+    def _guard_refresh_signal(self, worker: HotspotActionWorker, handler: Callable[[object], None]) -> Callable[[object], None]:
+        def _wrapped(payload: object) -> None:
+            if not self._cleaned_up and isValid(self) and worker is self._active_worker and not self._is_worker_running(self._action_worker):
+                handler(payload)
+        return _wrapped
+
     def _start_refresh_task(self) -> None:
         """Launch background task to refresh hotspot state, ICS state, and connected devices."""
-        if (self._active_worker and self._active_worker.isRunning()) or (self._action_worker and self._action_worker.isRunning()):
+        if self._cleaned_up or not isValid(self) or self._is_worker_running(self._active_worker) or self._is_worker_running(self._action_worker):
             return
         worker = HotspotActionWorker('refresh_all')
-        worker.info_ready.connect(self._on_hotspot_info_ready)
-        worker.devices_ready.connect(self._on_devices_ready)
-        worker.ics_status_ready.connect(self._on_ics_status_ready)
+        worker.info_ready.connect(self._guard_refresh_signal(worker, self._on_hotspot_info_ready))
+        worker.devices_ready.connect(self._guard_refresh_signal(worker, self._on_devices_ready))
+        worker.ics_status_ready.connect(self._guard_refresh_signal(worker, self._on_ics_status_ready))
+
+        def _clear_active_worker() -> None:
+            if isValid(self) and worker is self._active_worker:
+                self._active_worker = None
+        worker.finished.connect(_clear_active_worker)
         self._active_worker = worker
         worker.start()
 
@@ -676,8 +715,6 @@ class HotspotManagerWidget(QWidget):
     def _on_hotspot_info_ready(self, info_object: object) -> None:
         """Handle updated HotspotInfo received from worker thread."""
         if not isinstance(info_object, HotspotInfo):
-            return
-        if self._action_worker is not None and self._action_worker.isRunning():
             return
         self._current_hotspot_info = info_object
         self._render_hotspot_info(info_object, update_inputs=True)
@@ -774,8 +811,6 @@ class HotspotManagerWidget(QWidget):
     def _on_ics_status_ready(self, status_object: object) -> None:
         """Handle updated ICS status received from worker thread."""
         if not isinstance(status_object, tuple):
-            return
-        if self._action_worker is not None and self._action_worker.isRunning():
             return
         status_tuple = cast('tuple[object, ...]', status_object)
         if len(status_tuple) != _EXPECTED_ICS_STATUS_TUPLE_LENGTH:

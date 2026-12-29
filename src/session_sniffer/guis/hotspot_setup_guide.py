@@ -79,10 +79,16 @@ class HotspotActionWorker(CrashingQThread):
         try:
             if self._task_name == 'refresh_all':
                 info = get_hotspot_info()
+                if self.isInterruptionRequested():
+                    return
                 self.info_ready.emit(info)
                 devices = get_connected_devices() if info.is_available else []
+                if self.isInterruptionRequested():
+                    return
                 self.devices_ready.emit(devices)
                 ics_status = get_ics_status()
+                if self.isInterruptionRequested():
+                    return
                 self.ics_status_ready.emit(ics_status)
 
             elif self._task_name == 'configure_credentials':
