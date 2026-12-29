@@ -163,6 +163,7 @@ class SettingsPanelMixin(QDialog):
     _stats_refresh_generation: int = 0
     _stats_worker: _UserIPStatsWorker | None = None
     _cached_stats: tuple[int, int, int, int, int, int] | None = None
+    _closed: bool = False
 
     if TYPE_CHECKING:
         _cached_column_widths: ClassVar[dict[str, int] | None]
@@ -490,6 +491,8 @@ class SettingsPanelMixin(QDialog):
 
     def _refresh_stats(self) -> None:
         """Asynchronously scan all UserIP databases off the GUI thread and update the stats summary label."""
+        if self._closed or not isValid(self):
+            return
         if self._cached_stats is None:
             self._render_stats_labels(None)
         self._stats_refresh_generation += 1
@@ -500,7 +503,7 @@ class SettingsPanelMixin(QDialog):
         worker = _UserIPStatsWorker()
 
         def _on_stats_ready(raw_stats: object) -> None:
-            if not isValid(self) or generation != self._stats_refresh_generation:
+            if self._closed or not isValid(self) or generation != self._stats_refresh_generation:
                 return
             self._stats_worker = None
             stats = cast('tuple[int, int, int, int, int, int]', raw_stats)

@@ -44,8 +44,8 @@ from session_sniffer.guis.utils import set_clipboard_text
 from session_sniffer.i18n import tr, tr_plural
 from session_sniffer.networking.ip_range import entry_ip_covers_ip
 from session_sniffer.player.userip import UserIPDatabases
-from session_sniffer.player.userip_groups import MIN_GROUP_USERNAMES
-from session_sniffer.player.userip_loader import collect_split_account_groups, collect_userip_account_groups, get_cached_userip_databases
+from session_sniffer.player.userip_groups import MIN_GROUP_USERNAMES, build_userip_account_groups
+from session_sniffer.player.userip_loader import collect_split_account_groups, get_cached_userip_databases
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings.settings import Settings
 from session_sniffer.utils import dedup_usernames_preserve_order
@@ -304,15 +304,17 @@ class _UserIPGroupMoveSummary:
 
 def _collect_group_move_summary(players: Sequence[Player], selected_ips: Sequence[str], *, allow_refresh: bool = False) -> _UserIPGroupMoveSummary:
     """Collect all enabled-database `(db_path, username_cf, ip)` entry keys for *players*' account groups."""
-    enabled_set = set(UserIPDatabases.get_userip_database_filepaths())
+    enabled_dbs = get_cached_userip_databases(allow_refresh=allow_refresh, enabled_only=True)
     ip_list = list(selected_ips)
     direct_keys = {
         (db_path, entry.username.strip().casefold(), entry.ip.strip())
-        for db_path, entries in get_cached_userip_databases(allow_refresh=allow_refresh)
-        if db_path in enabled_set
+        for db_path, entries in enabled_dbs
         for entry in entries
         if entry.username.strip() and entry.ip.strip() and any(entry_ip_covers_ip(entry.ip.strip(), sel_ip) for sel_ip in ip_list)
     }
+    databases_entries: list[tuple[Path, Sequence[tuple[str, str]]]] = [
+        (db_path, [(entry.username, entry.ip) for entry in entries]) for db_path, entries in enabled_dbs
+    ]
 
     matched_keys: set[tuple[Path, str, str]] = set()
     for player in players:
@@ -320,7 +322,7 @@ def _collect_group_move_summary(players: Sequence[Player], selected_ips: Sequenc
         if not seeds:
             continue
         seed_cfs = {u.casefold() for u in seeds}
-        for group in collect_userip_account_groups(include_disabled=False, excluded_cfs=excluded_cfs, extra_seed_usernames=seeds, allow_refresh=allow_refresh):
+        for group in build_userip_account_groups(databases_entries, excluded_cfs=excluded_cfs, extra_seed_usernames=seeds):
             if group.usernames_cf & seed_cfs:
                 matched_keys.update(group.entry_keys)
 

@@ -8,6 +8,7 @@ from PySide6.QtCore import QPoint, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QCloseEvent, QIcon, QShowEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QDialog,
     QHBoxLayout,
     QLabel,
@@ -344,15 +345,16 @@ class _ResolverSnapshot(NamedTuple):
 
 def _build_resolver_snapshot(*, include_disabled: bool, split_only: bool = False) -> _ResolverSnapshot:
     """Compute resolver tab data snapshots off the GUI thread in one pass."""
-    update_userip_databases()
-    build_version = UserIPDatabases.build_version
-    split_snapshot = build_split_groups_snapshot(include_disabled=include_disabled, allow_refresh=False)
-    if split_only:
-        return _ResolverSnapshot(build_version, 0, [], {}, split_snapshot)
-    conflicts = UserIPDatabases.get_conflicts()
-    groups = _build_conflict_groups(conflicts)
-    details_by_side = _collect_side_details([side for group in groups for side in group.sides])
-    return _ResolverSnapshot(build_version, len(conflicts), groups, details_by_side, split_snapshot)
+    with userip_databases_lock():
+        update_userip_databases()
+        build_version = UserIPDatabases.build_version
+        split_snapshot = build_split_groups_snapshot(include_disabled=include_disabled, allow_refresh=False)
+        if split_only:
+            return _ResolverSnapshot(build_version, 0, [], {}, split_snapshot)
+        conflicts = UserIPDatabases.get_conflicts()
+        groups = _build_conflict_groups(conflicts)
+        details_by_side = _collect_side_details([side for group in groups for side in group.sides])
+        return _ResolverSnapshot(build_version, len(conflicts), groups, details_by_side, split_snapshot)
 
 
 class UserIPConflictResolverDialog(QDialog):
@@ -519,8 +521,8 @@ class UserIPConflictResolverDialog(QDialog):
         """Switch to IP Conflicts and select the first conflicting entry covering `entry`, if any."""
         self._auto_select_relevant_tab = False
         self._pending_focus_entry = entry
-        self._refresh()
         self._tabs.setCurrentIndex(_CONFLICTS_TAB_INDEX)
+        self._refresh()
 
     def focus_on_split_username(self, username: str) -> None:
         """Switch to Split Groups and select the split account group containing `username`, if any."""
@@ -529,12 +531,9 @@ class UserIPConflictResolverDialog(QDialog):
         self._split_groups_tab.focus_on_username(username)
 
     def _refresh_if_rebuilt(self) -> None:
-        if (
-            self._refresh_worker is None
-            and UserIPDatabases.build_version != self._last_build_version
-            and self._tree.state() != QAbstractItemView.State.EditingState
-            and not self._split_groups_tab.is_editing
-        ):
+        is_editing = self._tree.state() == QAbstractItemView.State.EditingState or self._split_groups_tab.is_editing
+        has_popup = QApplication.activeModalWidget() is not None or QApplication.activePopupWidget() is not None
+        if self._refresh_worker is None and UserIPDatabases.build_version != self._last_build_version and not is_editing and not has_popup:
             self._refresh()
 
     def _selected_side(self) -> tuple[_ConflictGroup, _ConflictSide] | None:
@@ -783,8 +782,6 @@ class UserIPConflictResolverDialog(QDialog):
         delete_action.setShortcut('Delete')
 
     def _on_item_changed(self, item: QTreeWidgetItem, column: int) -> None:
-        if self._refreshing:
-            return
         edited = resolver_edited_side_details(item, column, self._side_rows, self._details_by_side)
         if edited is None:
             return
@@ -949,8 +946,10 @@ _active_resolver_dialogs: ActiveDialogRegistry[str, UserIPConflictResolverDialog
 
 def count_userip_resolver_issues() -> tuple[int, int]:
     """Return `(ip_conflict_group_count, split_account_group_count)` across enabled UserIP databases."""
-    conflict_groups = _build_conflict_groups(UserIPDatabases.get_conflicts())
-    split_groups, _ = collect_split_account_groups(include_disabled=False)
+    with userip_databases_lock():
+        update_userip_databases()
+        conflict_groups = _build_conflict_groups(UserIPDatabases.get_conflicts())
+        split_groups, _ = collect_split_account_groups(include_disabled=False, allow_refresh=False)
     return len(conflict_groups), len(split_groups)
 
 

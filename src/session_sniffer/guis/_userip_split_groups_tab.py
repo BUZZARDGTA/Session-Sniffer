@@ -779,14 +779,11 @@ class SplitGroupsResolverTab(QWidget):
         )
 
     def _on_item_changed(self, item: QTreeWidgetItem, column: int) -> None:
-        if self._refreshing or (edited := resolver_edited_side_details(item, column, self._side_rows, self._details_by_side)) is None:
+        if (edited := resolver_edited_side_details(item, column, self._side_rows, self._details_by_side)) is None:
             return
         side, details = edited
         db_label = self._format_db_label(side.db_path)
-        if column == USERNAMES_COLUMN:
-            self._apply_usernames_edit(item, side, details, db_label)
-        else:
-            self._apply_notes_edit(item, side, details, db_label)
+        (self._apply_usernames_edit if column == USERNAMES_COLUMN else self._apply_notes_edit)(item, side, details, db_label)
 
     def _apply_usernames_edit(self, item: QTreeWidgetItem, side: _SplitSide, details: SideDetails, db_label: str) -> None:
         new_usernames = parse_deduped_usernames_cell(item.text(USERNAMES_COLUMN))
@@ -816,6 +813,8 @@ class SplitGroupsResolverTab(QWidget):
         with QSignalBlocker(self._tree):
             populate_resolver_side_item(item, db_label, side.entry, updated_details, get_themed_icon('eye.svg'))
         refresh_userip_and_wake_renderer()
+        if self._refreshing:
+            QTimer.singleShot(0, self, self.refresh)
 
     def _format_side_html(self, side: _SplitSide) -> str:
         details = self._details_by_side.get(side)

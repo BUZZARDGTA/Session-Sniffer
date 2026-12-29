@@ -181,16 +181,10 @@ class UserIPDatabasesManager(
     @classmethod
     def reset_layout_caches(cls) -> None:
         """Reset all in-memory layout caches back to factory defaults."""
-        cls._state_loaded_from_disk = False
-        cls._cached_geometry = None
-        cls._cached_maximized = False
-        cls._cached_splitter = None
-        cls._cached_column_widths = None
-        cls._cached_column_order = None
+        cls._state_loaded_from_disk = cls._cached_maximized = cls._cached_settings_panel_expanded = False
+        cls._cached_geometry = cls._cached_splitter = cls._cached_column_widths = cls._cached_column_order = None
         cls._cached_group_accounts = True
-        cls._cached_settings_panel_expanded = False
-        cls._cached_sort_column = INDEX_COLUMN
-        cls._cached_sort_order = Qt.SortOrder.AscendingOrder
+        cls._cached_sort_column, cls._cached_sort_order = INDEX_COLUMN, Qt.SortOrder.AscendingOrder
 
     def __init__(self, parent: QWidget | None = None) -> None:
         """Build the UserIP Databases Manager dialog."""
@@ -204,15 +198,12 @@ class UserIPDatabasesManager(
         if Settings.gui_remember_window_layout and not UserIPDatabasesManager._state_loaded_from_disk:
             loaded_state = _load_userip_manager_state()
             UserIPDatabasesManager._state_loaded_from_disk = True
-            UserIPDatabasesManager._cached_geometry = loaded_state.geometry
-            UserIPDatabasesManager._cached_maximized = loaded_state.maximized
+            UserIPDatabasesManager._cached_geometry, UserIPDatabasesManager._cached_maximized = loaded_state.geometry, loaded_state.maximized
             UserIPDatabasesManager._cached_splitter = loaded_state.splitter
-            UserIPDatabasesManager._cached_column_widths = loaded_state.column_widths
-            UserIPDatabasesManager._cached_column_order = loaded_state.column_order
+            UserIPDatabasesManager._cached_column_widths, UserIPDatabasesManager._cached_column_order = loaded_state.column_widths, loaded_state.column_order
             UserIPDatabasesManager._cached_group_accounts = loaded_state.group_accounts
             UserIPDatabasesManager._cached_settings_panel_expanded = loaded_state.settings_panel_expanded
-            UserIPDatabasesManager._cached_sort_column = loaded_state.sort_column
-            UserIPDatabasesManager._cached_sort_order = loaded_state.sort_order
+            UserIPDatabasesManager._cached_sort_column, UserIPDatabasesManager._cached_sort_order = loaded_state.sort_column, loaded_state.sort_order
         elif not Settings.gui_remember_window_layout:
             UserIPDatabasesManager.reset_layout_caches()
 
@@ -223,7 +214,7 @@ class UserIPDatabasesManager(
         self._current_path: Path | None = None
         self._dirty, self._entries_dirty, self._settings_dirty = False, False, False
         self._settings_snapshot: UserIPSettingsModel = NEW_DATABASE_SETTINGS.model_copy()
-        self._global_search_active, self._saving = False, False
+        self._global_search_active, self._saving, self._closed = False, False, False
         self._next_index, self._last_seen_build_version = 1, UserIPDatabases.build_version
         self._disk_snapshot: str = ''
         self._db_visual_cache: dict[Path, tuple[int, bool, QColor]] = {}
@@ -946,8 +937,10 @@ class UserIPDatabasesManager(
 
     @override
     def done(self, result: int) -> None:
-        """Cancel any in-flight stats refresh when the dialog is dismissed (e.g. via Escape)."""
+        """Stop watchers and cancel in-flight stats refresh when the dialog is dismissed (e.g. via Escape)."""
+        self._closed = True
         self._cancel_stats_worker()
+        self._fs_watcher.stop()
         super().done(result)
 
     @override
@@ -956,6 +949,7 @@ class UserIPDatabasesManager(
         if not prompt_unsaved_changes_close(self, self._has_unsaved_changes_for_close, self._save_on_close, event):
             return
 
+        self._closed = True
         self._cancel_stats_worker()
         self._fs_watcher.stop()
         super().closeEvent(event)
@@ -972,19 +966,24 @@ class UserIPDatabasesManager(
             gui_state.userip_manager.group_accounts = self._group_accounts_checkbox.isChecked()
             gui_state.userip_manager.settings_panel_expanded = self.is_settings_panel_expanded()
             UserIPDatabasesManager._state_loaded_from_disk = True
-            UserIPDatabasesManager._cached_geometry = win_state.geometry
-            UserIPDatabasesManager._cached_maximized = win_state.maximized
+            UserIPDatabasesManager._cached_geometry, UserIPDatabasesManager._cached_maximized = win_state.geometry, win_state.maximized
             UserIPDatabasesManager._cached_splitter = win_state.splitter
             UserIPDatabasesManager._cached_column_widths = table_state.column_widths if table_state is not None else None
             UserIPDatabasesManager._cached_column_order = table_state.column_order if table_state is not None else None
-            UserIPDatabasesManager._cached_group_accounts = gui_state.userip_manager.group_accounts
-            UserIPDatabasesManager._cached_settings_panel_expanded = gui_state.userip_manager.settings_panel_expanded
+            UserIPDatabasesManager._cached_group_accounts, UserIPDatabasesManager._cached_settings_panel_expanded = (
+                gui_state.userip_manager.group_accounts,
+                gui_state.userip_manager.settings_panel_expanded,
+            )
             gui_state.save()
 
     @override
     def showEvent(self, a0: QShowEvent) -> None:
         """Handle the window show event and maximize if required."""
         super().showEvent(a0)
+        if self._closed:
+            self._closed = False
+            self._rebuild_fs_watch()
+            self._refresh_stats()
         apply_maximize_on_show(self)
         self._adjust_username_column_width()
 
