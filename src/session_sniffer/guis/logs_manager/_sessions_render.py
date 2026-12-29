@@ -455,8 +455,9 @@ def _build_disconnected_table(players: dict[str, dict[str, Any]]) -> str:
 
 def ensure_cached_session_rendered(cached: CachedSessionFile, cache_lock: threading.Lock) -> tuple[str, int, tuple[CachedTableRow, ...]]:
     """Ensure *cached* has its rendered ASCII table text and parsed table rows populated."""
-    if cached.rendered_text is not None and cached.table_rows is not None:
-        return cached.rendered_text, cached.line_number_width, cached.table_rows
+    with cache_lock:
+        if cached.rendered_text is not None and cached.table_rows is not None:
+            return cached.rendered_text, cached.line_number_width, cached.table_rows
     rendered = f'{_build_connected_table(cached.session_log.connected)}\n{_build_disconnected_table(cached.session_log.disconnected)}'
     lines = rendered.splitlines()
     line_number_width = max(len(str(len(lines))), 1)
