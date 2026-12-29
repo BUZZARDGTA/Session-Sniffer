@@ -663,6 +663,8 @@ class SettingsDialog(
             case SettingType.STRING | SettingType.IPV4 | SettingType.MAC_ADDRESS:
                 if key == 'webserver_host':
                     value = cast('WebServerAccessWidget', widget).value()
+                elif key == 'discord_presence_title':
+                    value = cast('QLineEdit', widget).text().strip()
                 else:
                     text = cast('QLineEdit', widget).text().strip()
                     value = text or None
@@ -794,6 +796,7 @@ class SettingsDialog(
         self._capture = capture
         self._refresh_interface_info_labels()
 
+    @override
     def refresh_process_list(self) -> None:
         """Refresh the Target Process selector list asynchronously off the GUI thread."""
         process_selector = self._widgets.get('capture_filter_process_pid')

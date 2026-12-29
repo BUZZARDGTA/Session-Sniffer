@@ -184,6 +184,10 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
     def _populate_widgets(self, getter: Callable[[str], SettingValue]) -> None:
         raise NotImplementedError
 
+    def refresh_process_list(self) -> None:
+        """Refresh the Target Process selector list asynchronously off the GUI thread."""
+        raise NotImplementedError
+
     def cancel_pending_live_theme_switch(self) -> None:
         """Cancel any in-flight background theme preparation and dismiss its loading overlay."""
         self._pending_live_theme = None
@@ -818,6 +822,7 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
             QMessageBox.critical(self, TITLE, tr('Failed to import settings:\n\n{error}', error=e))
             return
         self._populate_widgets(lambda key: cast('SettingValue', getattr(validated, key.upper())))
+        self.refresh_process_list()
         self._apply_live_appearance_previews()
         if 'invalid_datetime_columns_corrected' in flags:
             QMessageBox.warning(self, TITLE, format_triple_quoted_text(format_invalid_datetime_columns_settings_message()))

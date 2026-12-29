@@ -102,6 +102,11 @@ class _LookyVerifyWorker(CrashingQThread):
         super().__init__()
         self._api_key = api_key
 
+    @property
+    def api_key(self) -> str:
+        """Return the Looky API key being verified by this worker."""
+        return self._api_key
+
     @override
     def _run(self) -> None:
         """Call `verify_token` and emit the result or error signal."""
@@ -396,6 +401,14 @@ class SettingsDialogLookyMixin(QDialog):
             self._looky_verify_status_label.setVisible(True)
             self._looky_card_forms_container.setVisible(False)
             return
+        if self._verify_worker is not None and self._verify_worker.isRunning() and self._verify_worker.api_key == stripped:
+            self._verify_debounce.stop()
+            self._looky_verifying = True
+            self._looky_verify_status_label.setText(tr('⟳ Verifying...'))
+            self._looky_verify_status_label.setVisible(True)
+            self._looky_card_forms_container.setVisible(False)
+            return
+        self._cancel_looky_verify_worker()
         self._looky_verified_data = None
         self._last_rejected_key = ''
         self._last_rejected_error = ''
@@ -413,7 +426,9 @@ class SettingsDialogLookyMixin(QDialog):
         if not isinstance(api_key_widget, QLineEdit):
             return
         api_key = api_key_widget.text().strip()
-        if not api_key:
+        if not api_key or api_key in (self._last_verified_key, self._last_rejected_key):
+            return
+        if self._verify_worker is not None and self._verify_worker.isRunning() and self._verify_worker.api_key == api_key:
             return
         self._cancel_looky_verify_worker()
         worker = _LookyVerifyWorker(api_key)
@@ -440,6 +455,7 @@ class SettingsDialogLookyMixin(QDialog):
         api_key_widget = self._widgets.get('looky_api_key')
         if isinstance(api_key_widget, QLineEdit) and api_key_widget.text().strip() != result.api_key:
             return
+        self._verify_debounce.stop()
         self._looky_verifying = False
         self._last_verified_key = result.api_key
         self._last_rejected_key = ''
@@ -457,6 +473,7 @@ class SettingsDialogLookyMixin(QDialog):
         api_key_widget = self._widgets.get('looky_api_key')
         if isinstance(api_key_widget, QLineEdit) and api_key_widget.text().strip() != failure.api_key:
             return
+        self._verify_debounce.stop()
         self._looky_verifying = False
         self._looky_verified_data = None
         self._last_verified_key = ''
@@ -546,13 +563,15 @@ class SettingsDialogLookyMixin(QDialog):
             clipboard_text = clipboard.text() if clipboard else ''
             if any(char.isspace() for char in clipboard_text.strip()):
                 return True
-            QTimer.singleShot(0, self._on_looky_api_key_pasted)
+            QTimer.singleShot(0, self, self._on_looky_api_key_pasted)
         return super().eventFilter(watched, event)
 
     def _on_looky_api_key_pasted(self) -> None:
         """Trigger immediate verification after the pasted text has been inserted."""
+        if not isValid(self):
+            return
         api_key_widget = self._widgets.get('looky_api_key')
-        if not isinstance(api_key_widget, QLineEdit):
+        if not isinstance(api_key_widget, QLineEdit) or not isValid(api_key_widget):
             return
         stripped = api_key_widget.text().strip()
         if stripped and stripped != self._last_verified_key:
