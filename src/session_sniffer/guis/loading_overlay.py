@@ -368,23 +368,26 @@ def run_async_with_loading[T](
 ) -> Callable[[], None]:
     """Run *work_fn* on a background `CrashingQThread` while showing an animated `LoadingOverlay` on *parent*.
 
-    Returns a non-blocking cancel handle that dismisses the overlay and interrupts the worker.
+    Returns a non-blocking cancel handle that dismisses the overlay, interrupts the worker, and suppresses *on_done*.
     """
     overlay = LoadingOverlay(parent, title, status)
     overlay.present_immediately()
 
     worker = AsyncCallableWorker(work_fn, name='GuiAsyncTask')
     worker_ref = weakref.ref(worker)
+    cancelled = False
 
     def _cancel() -> None:
+        nonlocal cancelled
+        cancelled = True
         overlay.close_overlay()
         active_worker = worker_ref()
-        if active_worker is not None and active_worker.isRunning():
+        if active_worker is not None and isValid(active_worker) and active_worker.isRunning():
             active_worker.cancel(0)
 
     def _handle_result(raw_result: object) -> None:
         overlay.close_overlay()
-        if isValid(parent) and not gui_is_closing():
+        if not cancelled and isValid(parent) and not gui_is_closing():
             on_done(cast('T', raw_result))
 
     worker.result_ready.connect(_handle_result)
