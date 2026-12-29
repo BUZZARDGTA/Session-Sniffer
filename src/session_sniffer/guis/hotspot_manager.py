@@ -77,7 +77,7 @@ class HotspotManagerWidget(QWidget):
 
         self._current_hotspot_info: HotspotInfo | None = None
         self._hotspot_is_available: bool = False
-        self._hotspot_unavailable_reason: str | None = None
+        self._ics_loaded: bool = False
         self._ics_active: bool = False
         self._current_devices: list[ConnectedDevice] = []
         self._status_bar_state: str = 'ready'
@@ -151,7 +151,7 @@ class HotspotManagerWidget(QWidget):
             self._apply_hotspot_availability(is_available=None)
 
         self._bridge_title_label.setText(tr('Sharing / Bridge'))
-        self._bridge_status_badge.setText(tr('ACTIVE') if self._ics_active else tr('OFF'))
+        self._bridge_status_badge.setText(tr('Loading...') if not self._ics_loaded else (tr('ACTIVE') if self._ics_active else tr('OFF')))
         self._public_label.setText(tr('Public adapter (internet source)'))
         self._private_label.setText(tr('Private adapter (to console/device)'))
         self._show_all_adapters_checkbox.setText(tr('Show all adapters'))
@@ -458,6 +458,7 @@ class HotspotManagerWidget(QWidget):
             '',
         )
         self._enable_sharing_button.setStyleSheet(DIALOG_PRIMARY_BUTTON_STYLESHEET)
+        self._enable_sharing_button.setEnabled(False)
         self._enable_sharing_button.clicked.connect(self._enable_sharing_action)
         buttons_layout.addWidget(self._enable_sharing_button)
 
@@ -466,6 +467,7 @@ class HotspotManagerWidget(QWidget):
             '',
         )
         self._reset_sharing_button.setStyleSheet(DIALOG_DANGER_BUTTON_STYLESHEET)
+        self._reset_sharing_button.setEnabled(False)
         self._reset_sharing_button.clicked.connect(self._disable_sharing_action)
         buttons_layout.addWidget(self._reset_sharing_button)
 
@@ -614,7 +616,6 @@ class HotspotManagerWidget(QWidget):
         """Enable, show neutral loading state, or grey out the Wi-Fi Hotspot card controls based on adapter availability."""
         controls_enabled = is_available is True
         self._hotspot_is_available = controls_enabled
-        self._hotspot_unavailable_reason = unavailable_reason if is_available is False else None
         unavailable_flag = 'true' if is_available is False else 'false'
         if self._hotspot_card.property('unavailable') != unavailable_flag:
             self._hotspot_card.setProperty('unavailable', unavailable_flag)
@@ -666,12 +667,6 @@ class HotspotManagerWidget(QWidget):
             self._password_hint_label.setText(reason)
             self._password_hint_label.setStyleSheet(themed_qss('color: #5c6d80; font-size: 8pt;'))
         else:
-            if self._current_hotspot_info is None:
-                self._hotspot_status_badge.setText(tr('OFF'))
-                self._toggle_hotspot_button.setText(f" {tr('Start Hotspot')}")
-                self._hotspot_clients_pill.setText(
-                    tr_plural('{count}/{max_clients} client', '{count}/{max_clients} clients', 0, max_clients=8),
-                )
             self._hotspot_status_badge.setToolTip('')
             self._ssid_input.setPlaceholderText(tr('Enter Wi-Fi network name...'))
             self._password_input.setPlaceholderText(tr('Minimum 8 characters...'))
@@ -787,6 +782,7 @@ class HotspotManagerWidget(QWidget):
             return
         is_active = bool(status_tuple[0])
         public_adapter = str(status_tuple[1]) if status_tuple[1] is not None else None
+        self._ics_loaded = True
         self._ics_active = is_active
 
         if is_active:
@@ -919,8 +915,8 @@ class HotspotManagerWidget(QWidget):
         hotspot_available = self._current_hotspot_info.is_available if self._current_hotspot_info is not None else self._hotspot_is_available
         self._save_hotspot_button.setEnabled(hotspot_available)
         self._toggle_hotspot_button.setEnabled(hotspot_available)
-        self._enable_sharing_button.setEnabled(True)
-        self._reset_sharing_button.setEnabled(True)
+        self._enable_sharing_button.setEnabled(self._ics_loaded and not self._ics_active)
+        self._reset_sharing_button.setEnabled(self._ics_loaded and self._ics_active)
         self._status_bar_state = 'action_result'
         self._last_action_result = result
         self._update_status_bar_label()
@@ -934,7 +930,7 @@ class HotspotManagerWidget(QWidget):
 
     def _open_setup_guide(self) -> None:
         """Open the interactive setup guide walkthrough modal."""
-        wifi_available = self._current_hotspot_info.is_available if self._current_hotspot_info is not None else None
+        wifi_available = self._current_hotspot_info.has_wifi_adapter if self._current_hotspot_info is not None else None
         guide_dialog = HotspotSetupGuideDialog(self, wifi_available=wifi_available)
         guide_dialog.exec()
 

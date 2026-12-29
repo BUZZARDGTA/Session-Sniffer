@@ -207,15 +207,17 @@ class TargetProcessDialog(QDialog):
         self._user_selected_name: str | None = None
         self._manual_pid_entered: bool = False
         self._refresh_generation: int = 0
+        self._cached_background_processes: list[tuple[int, str, str]] | None = None
+        self._has_loaded_processes: bool = False
         self._initial_populated: bool = False
         if not CaptureState.is_local_capture():
             self._table.setEnabled(False)
             self._pid_spinbox.setEnabled(False)
             self._track_by_name_checkbox.setEnabled(False)
             self._sniff_selected_button.setEnabled(False)
-        self._update_status_label(allow_sync_scan=False)
+        self._update_status_label()
 
-    def _update_status_label(self, *, allow_sync_scan: bool = True) -> None:
+    def _update_status_label(self) -> None:
         """Update the status label describing the dialog's target process filter state."""
         status_prefix = html.escape(tr('Status:'))
         if not CaptureState.is_local_capture():
@@ -243,7 +245,6 @@ class TargetProcessDialog(QDialog):
             current_pid,
             tracked_name,
             track_by_name=track_by_name,
-            allow_sync_scan=allow_sync_scan,
         )
         self._cached_active_target_pid = matched_pid
         is_running = matched_pid > 0
@@ -259,6 +260,9 @@ class TargetProcessDialog(QDialog):
                 tr('Exclusively sniffing {target} — {status}', target='{target}', status='{status}'),
             ).format(target=f'<b>{process_name}</b>{pid_info}{mode_info}', status=status_badge)
             self._status_label.setText(f'<b>{status_prefix}</b> {detail}')
+        elif not self._has_loaded_processes:
+            loading_text = html.escape(tr('Loading...'))
+            self._status_label.setText(themed_qss(f'<b>{status_prefix}</b> <span style="color: #8fa2b8;">{loading_text}</span>'))
         else:
             not_running_text = html.escape(tr('NOT RUNNING'))
             status_badge = themed_qss(f'<span style="color: #f44336; font-weight: bold;">● {not_running_text}</span>')
@@ -279,9 +283,8 @@ class TargetProcessDialog(QDialog):
         target_name: str | None,
         *,
         track_by_name: bool,
-        allow_sync_scan: bool = True,
     ) -> tuple[int, str | None]:
-        """Resolve whether the dialog's target process is currently running."""
+        """Resolve whether the dialog's target process is currently running without blocking OS enumeration."""
         if target_pid > 0:
             for pid, name, _ in self._cached_processes:
                 if pid == target_pid:
@@ -301,8 +304,8 @@ class TargetProcessDialog(QDialog):
             for pid, name, _ in self._cached_processes:
                 if matches_process_name(name, target_name):
                     return pid, name
-            if allow_sync_scan and self._user_apps_only_checkbox.isChecked():
-                for pid, name, _ in get_running_applications(user_apps_only=False):
+            if self._cached_background_processes is not None:
+                for pid, name, _ in self._cached_background_processes:
                     if matches_process_name(name, target_name):
                         return pid, name
             if (
@@ -346,9 +349,15 @@ class TargetProcessDialog(QDialog):
             return self._user_selected_name
         return self.selected_process_name
 
-    def _apply_loaded_processes(self, processes: list[tuple[int, str, str]]) -> None:
+    def _apply_loaded_processes(
+        self,
+        processes: list[tuple[int, str, str]],
+        bg_processes: list[tuple[int, str, str]] | None = None,
+    ) -> None:
         """Apply enumerated *processes* to cached search metadata and refresh the table."""
+        self._has_loaded_processes = True
         self._cached_processes = processes
+        self._cached_background_processes = bg_processes
         self._cached_search_meta = [
             (
                 proc,
@@ -380,6 +389,30 @@ class TargetProcessDialog(QDialog):
         self._filter_process_list(self._search_input.text())
         self._column_resizer.setup_column_resizing()
 
+    def _tracked_names_for_scan(self) -> tuple[str, ...]:
+        """Return deduplicated target process names that may require background-process resolution."""
+        if not (self._track_by_name_checkbox.isChecked() or self.selected_track_by_name):
+            return ()
+        return tuple(
+            dict.fromkeys(
+                name
+                for name in (self.selected_process_name, self._effective_tracked_process_name())
+                if name is not None and name
+            ),
+        )
+
+    @staticmethod
+    def _scan_processes_worker(
+        *,
+        user_apps_only: bool,
+        tracked_names: tuple[str, ...],
+    ) -> tuple[list[tuple[int, str, str]], list[tuple[int, str, str]] | None]:
+        """Enumerate running applications off the GUI thread, prefetching all processes when any tracked target is absent."""
+        processes = get_running_applications(user_apps_only=user_apps_only)
+        if user_apps_only and any(not any(matches_process_name(name, target) for _, name, _ in processes) for target in tracked_names):
+            return processes, get_running_applications(user_apps_only=False)
+        return processes, None
+
     def _populate_process_table(self) -> None:
         """Populate the process table with running applications and games."""
         if not isValid(self):
@@ -390,16 +423,17 @@ class TargetProcessDialog(QDialog):
         self._refresh_generation += 1
         generation = self._refresh_generation
         user_apps_only = self._user_apps_only_checkbox.isChecked()
+        tracked_names = self._tracked_names_for_scan()
 
-        def _apply_if_current(processes: list[tuple[int, str, str]]) -> None:
+        def _apply_if_current(outcome: tuple[list[tuple[int, str, str]], list[tuple[int, str, str]] | None]) -> None:
             if isValid(self) and generation == self._refresh_generation:
-                self._apply_loaded_processes(processes)
+                self._apply_loaded_processes(*outcome)
 
         run_async_with_loading(
             self,
             tr('Refreshing Processes…'),
             tr('Enumerating running applications…'),
-            lambda: get_running_applications(user_apps_only=user_apps_only),
+            lambda: TargetProcessDialog._scan_processes_worker(user_apps_only=user_apps_only, tracked_names=tracked_names),
             _apply_if_current,
         )
 
@@ -618,6 +652,14 @@ class TargetProcessDialog(QDialog):
         self.selected_process_name = process_name if (pid > 0 or track_by_name) else None
         self.selected_track_by_name = track_by_name and self.selected_process_name is not None
 
+    def _needs_background_target_refresh(self) -> bool:
+        """Return whether enabling name tracking needs an async background-process scan to resolve the configured target."""
+        if not (CaptureState.is_local_capture() and self.isVisible() and self._has_loaded_processes):
+            return False
+        if not self._user_apps_only_checkbox.isChecked() or self._cached_background_processes is not None:
+            return False
+        return self._cached_active_target_pid <= 0 and bool(self.selected_process_name)
+
     def _on_track_by_name_toggled(self) -> None:
         """Update track-by-name state and refresh table highlights."""
         is_checked = self._track_by_name_checkbox.isChecked()
@@ -640,6 +682,8 @@ class TargetProcessDialog(QDialog):
         self.selected_track_by_name = is_checked
         self._update_status_label()
         self._filter_process_list(self._search_input.text())
+        if is_checked and self._needs_background_target_refresh():
+            self._populate_process_table()
 
     def _save_layout_once(self) -> None:
         if not self._layout_saved:
@@ -650,6 +694,7 @@ class TargetProcessDialog(QDialog):
     def done(self, result: int) -> None:
         """Invalidate pending async refreshes and persist window/table layout before finalizing the dialog."""
         self._refresh_generation += 1
+        self._initial_populated = False
         self._save_layout_once()
         super().done(result)
 
@@ -657,6 +702,7 @@ class TargetProcessDialog(QDialog):
     def closeEvent(self, event: QCloseEvent) -> None:
         """Invalidate pending async refreshes and persist window/table layout on close."""
         self._refresh_generation += 1
+        self._initial_populated = False
         self._save_layout_once()
         super().closeEvent(event)
 
@@ -674,7 +720,7 @@ class TargetProcessDialog(QDialog):
         self._column_resizer.setup_column_resizing()
         if not self._initial_populated:
             self._initial_populated = True
-            QTimer.singleShot(0, self._populate_process_table)
+            QTimer.singleShot(0, self, self._populate_process_table)
 
     def _copy_selected_row(self) -> None:
         """Copy selected process row details to clipboard as tab-separated values."""

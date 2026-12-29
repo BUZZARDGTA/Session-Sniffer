@@ -247,6 +247,7 @@ class HotspotInfo:
     client_count: int
     max_clients: int
     is_available: bool = True
+    has_wifi_adapter: bool = True
     unavailable_reason: str | None = None
 
     @property
@@ -367,6 +368,7 @@ def get_hotspot_info() -> HotspotInfo:
             client_count=0,
             max_clients=0,
             is_available=False,
+            has_wifi_adapter=False,
             unavailable_reason=tr('No Wi-Fi adapter detected on this PC.'),
         )
 

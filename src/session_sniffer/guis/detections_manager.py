@@ -212,10 +212,10 @@ class DetectionsManagerDialog(DetectionsManagerTabsMixin, QDialog):
         """Build, connect, and populate the widgets for *title_key* if not yet built."""
         if title_key in self._built_tabs or title_key not in self._tab_pages:
             return
-        self._built_tabs.add(title_key)
         content = self._build_tab_by_key(title_key)
         if content is None:
             return
+        self._built_tabs.add(title_key)
         page_layout = QVBoxLayout(self._tab_pages[title_key])
         page_layout.setContentsMargins(0, 0, 0, 0)
         page_layout.addWidget(content)
