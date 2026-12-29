@@ -197,6 +197,8 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         )
         horizontal_header = self._table.horizontalHeader()
         if horizontal_header:
+            with QSignalBlocker(horizontal_header):
+                horizontal_header.setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
             horizontal_header.setHighlightSections(False)
             horizontal_header.setStretchLastSection(False)
             horizontal_header.setSectionsMovable(True)
@@ -330,12 +332,10 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         self._load_generation += 1
         generation = self._load_generation
         self._open_file_button.setEnabled(self._file_path.is_file())
-        scrollbar = self._table.verticalScrollBar()
-        previous_scroll = scrollbar.value() if scrollbar else 0
         if self._load_worker is not None and self._load_worker.isRunning():
             self._load_worker.requestInterruption()
         if not self._file_path.exists():
-            self._apply_parsed_csv(None, [], 0, truncated=False, previous_scroll=previous_scroll)
+            self._apply_parsed_csv(None, [], 0, truncated=False)
             return
 
         file_path = self._file_path
@@ -348,7 +348,7 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
             file_headers, valid_rows, skipped, truncated, error_text = cast('tuple[list[str] | None, list[list[str]], int, bool, str | None]', raw_outcome)
             if error_text is not None:
                 logger.warning('Failed to read CSV log "%s": %s', file_path, error_text)
-            self._apply_parsed_csv(file_headers, valid_rows, skipped, truncated=truncated, previous_scroll=previous_scroll)
+            self._apply_parsed_csv(file_headers, valid_rows, skipped, truncated=truncated)
 
         worker.result_ready.connect(_on_loaded)
         self._load_worker = worker
@@ -366,7 +366,7 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         return default_specs, indicator
 
     def _apply_parsed_csv(
-        self, file_headers: list[str] | None, valid_rows: list[list[str]], skipped: int, *, truncated: bool, previous_scroll: int,
+        self, file_headers: list[str] | None, valid_rows: list[list[str]], skipped: int, *, truncated: bool,
     ) -> None:
         """Apply parsed CSV data to the model, sorting, and column layout on the GUI thread."""
         self._open_file_button.setEnabled(self._file_path.is_file())
@@ -379,12 +379,15 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
             self.purge_state_changed.emit()
             return
 
+        was_initial_load = not self._initial_loaded
+        scrollbar = self._table.verticalScrollBar()
+        previous_scroll = scrollbar.value() if scrollbar else 0
         prev_col = self._get_active_search_column()
         prev_canonical = self._raw_csv_headers[prev_col] if 0 <= prev_col < len(self._raw_csv_headers) else None
         headers_changed = list(file_headers) != self._raw_csv_headers
         initial_sort_specs: list[tuple[int, Qt.SortOrder]] | None = None
         initial_indicator: tuple[int, Qt.SortOrder] | None = None
-        if not self._initial_loaded:
+        if was_initial_load:
             initial_sort_specs, initial_indicator = self._resolve_initial_sort(file_headers)
 
         self._raw_csv_headers = list(file_headers)
@@ -392,14 +395,32 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         if headers_changed:
             self._column_layout.reapply_column_order()
         self._rebuild_column_combo(file_headers, prev_canonical)
-        if not self._initial_loaded and (horizontal_header := self._table.horizontalHeader()):
+        if was_initial_load and (horizontal_header := self._table.horizontalHeader()):
             with QSignalBlocker(horizontal_header):
                 if initial_indicator is not None:
                     horizontal_header.setSortIndicator(initial_indicator[0], initial_indicator[1])
                 else:
                     horizontal_header.setSortIndicator(-1, Qt.SortOrder.AscendingOrder)
 
-        if skipped and not self._initial_loaded:
+        if was_initial_load:
+            self._initial_loaded = True
+            if self._column_layout.custom_widths is not None:
+                self._column_layout.apply_column_widths(self._column_layout.custom_widths)
+                self._adjust_stretch_column_width()
+            else:
+                self._apply_default_column_widths()
+        else:
+            if scrollbar:
+                scrollbar.setValue(min(previous_scroll, scrollbar.maximum()))
+            if headers_changed and self._column_layout.custom_widths is not None:
+                self._column_layout.apply_column_widths(self._column_layout.custom_widths)
+            self._adjust_stretch_column_width()
+        self._update_counts()
+        self._metadata_label.setText(file_metadata_text(self._file_path))
+        self._purge_button.setEnabled(self._model.total_row_count() > 0)
+        self.purge_state_changed.emit()
+
+        if skipped and was_initial_load:
             QMessageBox.warning(
                 self,
                 TITLE,
@@ -410,24 +431,6 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
                     filename=self._file_path.name,
                 ),
             )
-        scrollbar = self._table.verticalScrollBar()
-        if self._initial_loaded:
-            if scrollbar:
-                scrollbar.setValue(min(previous_scroll, scrollbar.maximum()))
-            if headers_changed and self._column_layout.custom_widths is not None:
-                self._column_layout.apply_column_widths(self._column_layout.custom_widths)
-            self._adjust_stretch_column_width()
-        else:
-            self._initial_loaded = True
-            if self._column_layout.custom_widths is not None:
-                self._column_layout.apply_column_widths(self._column_layout.custom_widths)
-                self._adjust_stretch_column_width()
-            else:
-                self._apply_default_column_widths()
-        self._update_counts()
-        self._metadata_label.setText(file_metadata_text(self._file_path))
-        self._purge_button.setEnabled(self._model.total_row_count() > 0)
-        self.purge_state_changed.emit()
 
     # ------------------------------------------------------------------
     # Filtering

@@ -3,6 +3,7 @@
 from functools import partial
 from typing import TYPE_CHECKING, override
 
+from PySide6.QtCore import QEvent, QObject
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QDialog,
@@ -170,6 +171,7 @@ class LogsManager(QDialog):
         self._close_button = close_button
 
         root_layout.addLayout(button_row)
+        self.installEventFilter(self)
         self._on_tab_changed(self._tabs.currentIndex())
         register_language_refresh(self, self._retranslate)
 
@@ -227,7 +229,8 @@ class LogsManager(QDialog):
 
         def _on_cleanup_done(outcome: tuple[int, int]) -> None:
             files_deleted, folders_deleted = outcome
-            self._sessions_tab.update_dir_metadata()
+            if self._sessions_tab.is_loaded:
+                self._sessions_tab.update_dir_metadata()
             QMessageBox.information(
                 self,
                 TITLE,
@@ -250,12 +253,19 @@ class LogsManager(QDialog):
     # Purge all
     # ------------------------------------------------------------------
 
+    def _refresh_unloaded_purge_states(self) -> None:
+        """Refresh purge eligibility for tabs whose files are not yet actively watched."""
+        for tab in self._purgeable_tabs:
+            if not tab.is_loaded:
+                tab.refresh_purge_state()
+
     def _update_purge_all_button(self) -> None:
         """Enable the bulk purge action only when at least one log has content."""
         self._purge_all_button.setEnabled(any(tab.can_purge for tab in self._purgeable_tabs))
 
     def purge_all_logs(self) -> None:
         """Purge all CSV log files, debug.log, and crash.log after strong confirmation."""
+        self._refresh_unloaded_purge_states()
         if not self._purge_all_button.isEnabled():
             return
         reply = QMessageBox.warning(
@@ -276,6 +286,7 @@ class LogsManager(QDialog):
         if reply != QMessageBox.StandardButton.Yes:
             return
 
+        self._refresh_unloaded_purge_states()
         paths_to_purge = [
             path
             for path, tab in (
@@ -331,7 +342,15 @@ class LogsManager(QDialog):
         """Handle the window show event, maximize if required, and resume file watching."""
         super().showEvent(a0)
         apply_maximize_on_show(self)
+        self._refresh_unloaded_purge_states()
         self._start_all_watchers()
+
+    @override
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Refresh unloaded tab purge states whenever the dialog regains window focus."""
+        if watched is self and event.type() == QEvent.Type.WindowActivate:
+            self._refresh_unloaded_purge_states()
+        return super().eventFilter(watched, event)
 
     @override
     def hideEvent(self, a0: QHideEvent) -> None:

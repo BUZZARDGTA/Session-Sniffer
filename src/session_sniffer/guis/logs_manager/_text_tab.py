@@ -322,7 +322,7 @@ class TextLogTab(DeferredLogTabMixin, QWidget):
         file_path = self._file_path
         parse_severity = self._enable_severity_filter
 
-        def _read_text_worker() -> tuple[str, int, bool, int, list[_LogEntry], bool, bool]:
+        def _read_text_worker() -> tuple[str, int, bool, int, list[_LogEntry], bool, bool, str | None]:
             try:
                 file_size = file_path.stat().st_size
                 truncated = file_size > LARGE_TEXT_FILE_LIMIT
@@ -332,14 +332,14 @@ class TextLogTab(DeferredLogTabMixin, QWidget):
                         file.readline()  # Skip partial first line
                     text = file.read()
                 line_count = text.count('\n') + (1 if text and not text.endswith('\n') else 0)
-                entries = self._parse_entries(text) if parse_severity else []
+                entries = TextLogTab._parse_entries(text) if parse_severity else []
             except FileNotFoundError:
-                return '', 0, False, 0, [], False, True
+                return '', 0, False, 0, [], False, True, None
             except PermissionError:
-                return '', 0, False, 0, [], True, False
-            except OSError:
-                return '', 0, False, 0, [], False, False
-            return text, file_size, truncated, line_count, entries, False, False
+                return '', 0, False, 0, [], True, False, None
+            except OSError as e:
+                return '', 0, False, 0, [], False, False, str(e)
+            return text, file_size, truncated, line_count, entries, False, False, None
 
         worker = AsyncCallableWorker(_read_text_worker, name=f'TextLogLoad-{file_path.stem}')
 
@@ -347,14 +347,20 @@ class TextLogTab(DeferredLogTabMixin, QWidget):
             if not isValid(self) or generation != self._load_generation:
                 return
             self._load_worker = None
-            text, file_size, truncated, line_count, entries, is_locked, is_missing = cast(
-                'tuple[str, int, bool, int, list[_LogEntry], bool, bool]',
+            text, file_size, truncated, line_count, entries, is_locked, is_missing, error_text = cast(
+                'tuple[str, int, bool, int, list[_LogEntry], bool, bool, str | None]',
                 raw_outcome,
             )
+            if error_text is not None:
+                logger.warning('Failed to read text log "%s": %s', file_path, error_text)
+                return
             if is_missing:
                 self._file_missing = True
                 self._file_locked = False
                 self._truncated_file_size = None
+                self._open_file_button.setEnabled(False)
+                self._purge_button.setEnabled(False)
+                self.purge_state_changed.emit()
                 self._clear_viewer_state(tr('[{filename} not found]', filename=self._file_path.name))
                 self._line_count_label.setText(tr_plural('{count:,} line', '{count:,} lines', 0))
             elif is_locked:
