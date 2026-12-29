@@ -226,14 +226,16 @@ class LoadingOverlay(QWidget):
             return
         self._closed = True
         _ACTIVE_OVERLAYS.discard(self)
-        self._set_app_key_filter(enabled=False)
         if isValid(self):
+            self._set_app_key_filter(enabled=False)
             self._timer.stop()
             if isValid(self._host):
                 self._host.removeEventFilter(self)
             self.removeEventFilter(self)
             self.hide()
             self.deleteLater()
+        else:
+            self._app_filter_installed = False
 
     @override
     def showEvent(self, event: QShowEvent) -> None:
@@ -363,12 +365,22 @@ def run_async_with_loading[T](
     status: str,
     work_fn: Callable[[], T],
     on_done: Callable[[T], None],
-) -> None:
-    """Run *work_fn* on a background `CrashingQThread` while showing an animated `LoadingOverlay` on *parent*."""
+) -> Callable[[], None]:
+    """Run *work_fn* on a background `CrashingQThread` while showing an animated `LoadingOverlay` on *parent*.
+
+    Returns a non-blocking cancel handle that dismisses the overlay and interrupts the worker.
+    """
     overlay = LoadingOverlay(parent, title, status)
     overlay.present_immediately()
 
     worker = AsyncCallableWorker(work_fn, name='GuiAsyncTask')
+    worker_ref = weakref.ref(worker)
+
+    def _cancel() -> None:
+        overlay.close_overlay()
+        active_worker = worker_ref()
+        if active_worker is not None and active_worker.isRunning():
+            active_worker.cancel(0)
 
     def _handle_result(raw_result: object) -> None:
         overlay.close_overlay()
@@ -378,6 +390,7 @@ def run_async_with_loading[T](
     worker.result_ready.connect(_handle_result)
     worker.finished.connect(overlay.close_overlay)
     worker.start()
+    return _cancel
 
 
 def gui_is_closing() -> bool:

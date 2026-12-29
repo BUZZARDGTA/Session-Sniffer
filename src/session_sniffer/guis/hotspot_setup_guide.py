@@ -74,6 +74,11 @@ class HotspotActionWorker(CrashingQThread):
         self._task_name = task_name
         self._kwargs = kwargs
 
+    @property
+    def task_name(self) -> str:
+        """Return the hotspot or ICS task identifier executed by this worker."""
+        return self._task_name
+
     @override
     def _run(self) -> None:
         try:

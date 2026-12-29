@@ -2,7 +2,7 @@
 
 import html
 import re
-from typing import override
+from typing import TYPE_CHECKING, override
 
 from PySide6.QtCore import QPoint, QSignalBlocker, QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QCloseEvent, QIcon, QKeySequence, QResizeEvent, QShortcut, QShowEvent
@@ -53,6 +53,9 @@ from session_sniffer.i18n import tr
 from session_sniffer.models import GUIState
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings import Settings
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 class TargetProcessDialog(QDialog):
@@ -207,6 +210,7 @@ class TargetProcessDialog(QDialog):
         self._user_selected_name: str | None = None
         self._manual_pid_entered: bool = False
         self._refresh_generation: int = 0
+        self._cancel_scan: Callable[[], None] | None = None
         self._cached_background_processes: list[tuple[int, str, str]] | None = None
         self._has_loaded_processes: bool = False
         self._initial_populated: bool = False
@@ -413,6 +417,14 @@ class TargetProcessDialog(QDialog):
             return processes, get_running_applications(user_apps_only=False)
         return processes, None
 
+    def _cancel_pending_scan(self) -> None:
+        """Invalidate and non-blockingly cancel any in-flight process enumeration and loading overlay."""
+        self._refresh_generation += 1
+        if self._cancel_scan is not None:
+            cancel_scan = self._cancel_scan
+            self._cancel_scan = None
+            cancel_scan()
+
     def _populate_process_table(self) -> None:
         """Populate the process table with running applications and games."""
         if not isValid(self):
@@ -420,16 +432,17 @@ class TargetProcessDialog(QDialog):
         if not self.isVisible():
             self._initial_populated = False
             return
-        self._refresh_generation += 1
+        self._cancel_pending_scan()
         generation = self._refresh_generation
         user_apps_only = self._user_apps_only_checkbox.isChecked()
         tracked_names = self._tracked_names_for_scan()
 
         def _apply_if_current(outcome: tuple[list[tuple[int, str, str]], list[tuple[int, str, str]] | None]) -> None:
             if isValid(self) and generation == self._refresh_generation:
+                self._cancel_scan = None
                 self._apply_loaded_processes(*outcome)
 
-        run_async_with_loading(
+        self._cancel_scan = run_async_with_loading(
             self,
             tr('Refreshing Processes…'),
             tr('Enumerating running applications…'),
@@ -683,6 +696,8 @@ class TargetProcessDialog(QDialog):
         self._update_status_label()
         self._filter_process_list(self._search_input.text())
         if is_checked and self._needs_background_target_refresh():
+            self._has_loaded_processes = False
+            self._update_status_label()
             self._populate_process_table()
 
     def _save_layout_once(self) -> None:
@@ -693,7 +708,7 @@ class TargetProcessDialog(QDialog):
     @override
     def done(self, result: int) -> None:
         """Invalidate pending async refreshes and persist window/table layout before finalizing the dialog."""
-        self._refresh_generation += 1
+        self._cancel_pending_scan()
         self._initial_populated = False
         self._save_layout_once()
         super().done(result)
@@ -701,7 +716,7 @@ class TargetProcessDialog(QDialog):
     @override
     def closeEvent(self, event: QCloseEvent) -> None:
         """Invalidate pending async refreshes and persist window/table layout on close."""
-        self._refresh_generation += 1
+        self._cancel_pending_scan()
         self._initial_populated = False
         self._save_layout_once()
         super().closeEvent(event)
