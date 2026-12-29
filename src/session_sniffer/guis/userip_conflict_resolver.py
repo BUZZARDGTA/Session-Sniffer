@@ -390,7 +390,9 @@ class UserIPConflictResolverDialog(QDialog):
 
         self._tree, self._column_layout, self._edit_selected_usernames, self._edit_selected_note = create_configured_resolver_tree(
             layout,
-            ResolverTreeCallbacks(self._show_context_menu, self._update_buttons, self._on_item_changed, self._edit_selected, self._delete_selected),
+            ResolverTreeCallbacks(
+                self._show_context_menu, self._update_buttons, self._on_item_changed, self._edit_selected, self._delete_selected, lambda: self._refreshing,
+            ),
             table_key='userip_conflicts',
         )
 

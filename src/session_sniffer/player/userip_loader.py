@@ -162,7 +162,6 @@ def rebind_in_app_userip_db_path(old_path: Path, new_path: Path) -> None:
             _evict_cached_userip_paths(tracked_path)
             _pending_in_app_prev_entries.pop(tracked_path, None)
         _invalidate_db_username_variants_cache()
-        _publish_userip_cache_snapshot()
         for tracked_key in [path for path in _last_in_app_db_digests if path == old_key or old_key in path.parents]:
             _last_in_app_db_digests.pop(tracked_key, None)
         if new_path.is_file() and new_path.suffix.lower() == '.json':
@@ -304,7 +303,6 @@ def userip_database_write(db_path: Path, *, content: str | bytes | None = None) 
             _evict_cached_userip_paths(key, db_path)
             _pending_in_app_prev_entries.pop(key, None)
             _invalidate_db_username_variants_cache()
-            _publish_userip_cache_snapshot()
             if db_path.is_file():
                 _record_in_app_db_write(key, content)
             else:
@@ -333,7 +331,6 @@ def write_userip_database_file(db_path: Path, db_model: UserIPDatabaseFile) -> s
         else:
             _evict_cached_userip_paths(key, db_path)
         _invalidate_db_username_variants_cache()
-        _publish_userip_cache_snapshot()
     return serialized
 
 
@@ -619,10 +616,10 @@ def _write_userip_db(
                     _last_userip_groups_token[:] = [get_groups_state_token()]
                 UserIPDatabases.populate(new_databases)
                 UserIPDatabases.build()
+                _publish_userip_cache_snapshot()
             else:
                 _evict_cached_userip_paths(key, db_path)
                 _invalidate_db_username_variants_cache()
-            _publish_userip_cache_snapshot()
     except OSError as e:
         logger.warning('Failed to write UserIP database "%s" for %s: %s', db_path, action_label, e)
         return False

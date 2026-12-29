@@ -398,13 +398,11 @@ class ResolverTreeCallbacks:
     on_item_changed: Callable[[QTreeWidgetItem, int], object]
     on_edit_ip: Callable[[], object]
     on_delete: Callable[[], object]
+    is_refreshing: Callable[[], bool]
 
 
 def create_configured_resolver_tree(
-    layout: QVBoxLayout,
-    callbacks: ResolverTreeCallbacks,
-    *,
-    table_key: str,
+    layout: QVBoxLayout, callbacks: ResolverTreeCallbacks, *, table_key: str,
 ) -> tuple[QTreeWidget, TableColumnLayoutController, Callable[[], None], Callable[[], None]]:
     """Create, configure, wire signals/shortcuts on, and add a resolver `QTreeWidget` to *layout*."""
     tree = QTreeWidget()
@@ -414,6 +412,8 @@ def create_configured_resolver_tree(
     tree.itemChanged.connect(callbacks.on_item_changed)
 
     def _edit_selected_column(column: int) -> None:
+        if callbacks.is_refreshing():
+            return
         child_items = [it for it in tree.selectedItems() if it.data(0, SIDE_ROLE) is not None]
         if len(child_items) == 1:
             tree.editItem(child_items[0], column)
@@ -425,7 +425,7 @@ def create_configured_resolver_tree(
         _edit_selected_column(NOTES_COLUMN)
 
     def _on_double_clicked(item: QTreeWidgetItem, column: int) -> None:
-        if item.data(0, SIDE_ROLE) is None:
+        if callbacks.is_refreshing() or item.data(0, SIDE_ROLE) is None:
             return
         if column in (USERNAMES_COLUMN, NOTES_COLUMN):
             tree.editItem(item, column)
@@ -606,7 +606,9 @@ class SplitGroupsResolverTab(QWidget):
 
         self._tree, self._column_layout, self._edit_selected_usernames, self._edit_selected_note = create_configured_resolver_tree(
             layout,
-            ResolverTreeCallbacks(self._show_context_menu, self._update_buttons, self._on_item_changed, self._edit_selected, self._delete_selected),
+            ResolverTreeCallbacks(
+                self._show_context_menu, self._update_buttons, self._on_item_changed, self._edit_selected, self._delete_selected, lambda: self._refreshing,
+            ),
             table_key='userip_split_groups',
         )
 
