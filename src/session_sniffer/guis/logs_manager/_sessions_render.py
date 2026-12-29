@@ -20,7 +20,7 @@ from session_sniffer.text_utils import format_single_border_table
 
 if TYPE_CHECKING:
     import threading
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from typing import Any
 
 logger = logging.getLogger(__name__)
@@ -90,13 +90,21 @@ class CachedSessionFile:
     table_rows: tuple[CachedTableRow, ...] | None = None
 
 
-def _iter_session_json_entries(directory: Path) -> Iterator[os.DirEntry[str]]:
+def _iter_session_json_entries(
+    directory: Path,
+    *,
+    should_stop: Callable[[], bool] | None = None,
+) -> Iterator[os.DirEntry[str]]:
     """Yield `.json` file `DirEntry` objects under *directory* without following symlinks."""
     stack = [str(directory)]
     while stack:
+        if should_stop is not None and should_stop():
+            return
         try:
             with os.scandir(stack.pop()) as entries:
                 for entry in entries:
+                    if should_stop is not None and should_stop():
+                        return
                     try:
                         if entry.is_dir(follow_symlinks=False):
                             stack.append(entry.path)
@@ -121,11 +129,15 @@ def collect_session_json_files(directory: Path) -> list[tuple[Path, int, int]]:
     return collected
 
 
-def count_json_files_and_size(directory: Path) -> tuple[int, int]:
+def count_json_files_and_size(
+    directory: Path,
+    *,
+    should_stop: Callable[[], bool] | None = None,
+) -> tuple[int, int]:
     """Return `(total_bytes, file_count)` for all `.json` files under *directory*."""
     total_size = 0
     file_count = 0
-    for entry in _iter_session_json_entries(directory):
+    for entry in _iter_session_json_entries(directory, should_stop=should_stop):
         try:
             total_size += entry.stat(follow_symlinks=False).st_size
             file_count += 1

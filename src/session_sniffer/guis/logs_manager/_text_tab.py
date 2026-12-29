@@ -386,9 +386,7 @@ class TextLogTab(DeferredLogTabMixin, QWidget):
                 self._apply_filter(preserve_scroll=True)
             self._metadata_label.setText(file_metadata_text(self._file_path))
 
-        worker.result_ready.connect(_on_loaded)
-        self._load_worker = worker
-        worker.start()
+        self._start_load_worker(generation, worker, _on_loaded)
 
     def _apply_filter(self, *, preserve_scroll: bool = True) -> None:
         """Filter log entries by current severity and update the viewer."""

@@ -93,6 +93,7 @@ class SessionsLogTab(QWidget):
         self._cache_lock = threading.Lock()
         self._session_file_cache: dict[Path, CachedSessionFile] = {}
         self._metadata_worker: AsyncCallableWorker | None = None
+        self._metadata_stop_event: threading.Event | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 6, 6, 6)
@@ -276,12 +277,27 @@ class SessionsLogTab(QWidget):
                 self._file_watcher.watch(files=[self._selected_path])
                 self._on_current_file_changed()
 
-    def cancel_metadata_scan(self) -> None:
-        """Invalidate and non-blockingly cancel any in-flight sessions directory metadata scan."""
+    def cancel_metadata_scan(self, *, wait_ms: int = 0) -> None:
+        """Invalidate and cancel any in-flight sessions directory metadata scan."""
         self._metadata_generation += 1
+        if self._metadata_stop_event is not None:
+            self._metadata_stop_event.set()
+            self._metadata_stop_event = None
         if self._metadata_worker is not None and self._metadata_worker.isRunning():
-            self._metadata_worker.cancel(0)
+            self._metadata_worker.cancel(wait_ms)
         self._metadata_worker = None
+
+    def pause_for_cleanup(self) -> None:
+        """Pause file watching and wait briefly for any active metadata scan to release directory handles."""
+        self._file_watcher.stop()
+        self.cancel_metadata_scan(wait_ms=500)
+
+    def resume_after_cleanup(self) -> None:
+        """Re-arm file watching and refresh directory metadata after an external sessions cleanup."""
+        self._watching_stopped = False
+        if not self._global_search_active and not self._multi_selected and self._selected_path is not None and self._selected_path.is_file():
+            self._file_watcher.watch(files=[self._selected_path])
+        self.update_dir_metadata()
 
     def stop_watching(self) -> None:
         """Stop watching session files and cancel any in-flight global search or metadata scan."""
@@ -317,7 +333,7 @@ class SessionsLogTab(QWidget):
     def update_dir_metadata(self) -> None:
         """Asynchronously compute total size and file count of the sessions directory off the GUI thread."""
         self._load_requested = True
-        self._metadata_generation += 1
+        self.cancel_metadata_scan()
         generation = self._metadata_generation
         folder_target: Path | None = None
         if not self._multi_selected and self._selected_path is not None:
@@ -325,15 +341,15 @@ class SessionsLogTab(QWidget):
                 self._clear_tree_selection()
             elif self._selected_path.is_dir() and not self._global_search_active:
                 folder_target = self._selected_path
-        if self._metadata_worker is not None and self._metadata_worker.isRunning():
-            self._metadata_worker.requestInterruption()
+        stop_event = threading.Event()
+        self._metadata_stop_event = stop_event
         sessions_dir = self._sessions_dir
 
         def _scan() -> tuple[bool, int, int, tuple[int, int] | None]:
-            folder_stats = count_json_files_and_size(folder_target) if folder_target is not None else None
-            if not sessions_dir.exists():
+            folder_stats = count_json_files_and_size(folder_target, should_stop=stop_event.is_set) if folder_target is not None else None
+            if stop_event.is_set() or not sessions_dir.exists():
                 return False, 0, 0, folder_stats
-            return True, *count_json_files_and_size(sessions_dir), folder_stats
+            return True, *count_json_files_and_size(sessions_dir, should_stop=stop_event.is_set), folder_stats
 
         worker = AsyncCallableWorker(_scan, name='SessionsMetadataScan')
 
@@ -341,29 +357,22 @@ class SessionsLogTab(QWidget):
             if not isValid(self) or generation != self._metadata_generation:
                 return
             self._metadata_worker = None
+            self._metadata_stop_event = None
             exists, total_size, file_count, folder_stats = cast('tuple[bool, int, int, tuple[int, int] | None]', raw_outcome)
             if folder_stats is not None and folder_target is not None and self._selected_path == folder_target and not self._multi_selected and not self._global_search_active:
-                folder_size_str = human_readable_size(folder_stats[0])
                 self._file_info_label.setText(
                     tr_plural(
-                        '{name}  (folder)  |  {size}  |  {count} json file',
-                        '{name}  (folder)  |  {size}  |  {count} json files',
-                        folder_stats[1],
-                        name=folder_target.name,
-                        size=folder_size_str,
+                        '{name}  (folder)  |  {size}  |  {count} json file', '{name}  (folder)  |  {size}  |  {count} json files',
+                        folder_stats[1], name=folder_target.name, size=human_readable_size(folder_stats[0]),
                     ),
                 )
             if not exists:
                 self._metadata_label.setText(tr('{name}  \u2014  Directory not found', name=self._sessions_dir.name))
                 return
-            total_size_str = human_readable_size(total_size)
             self._metadata_label.setText(
                 tr_plural(
-                    '{name}  |  {size}  |  {count} json file',
-                    '{name}  |  {size}  |  {count} json files',
-                    file_count,
-                    name=self._sessions_dir.name,
-                    size=total_size_str,
+                    '{name}  |  {size}  |  {count} json file', '{name}  |  {size}  |  {count} json files',
+                    file_count, name=self._sessions_dir.name, size=human_readable_size(total_size),
                 ),
             )
 
@@ -900,17 +909,8 @@ class SessionsLogTab(QWidget):
 
         top_paths = prune_nested_paths(selected_paths)
         protected_active = SESSIONS_LOGGING_PATH if Settings.gui_sessions_logging else None
-        if (
-            len(top_paths) == 1
-            and top_paths[0].is_file()
-            and protected_active is not None
-            and normalize_fs_path(top_paths[0]) == normalize_fs_path(protected_active)
-        ):
-            QMessageBox.warning(
-                self,
-                TITLE,
-                tr('Cannot delete the active session log file while GUI session logging is enabled.'),
-            )
+        if len(top_paths) == 1 and top_paths[0].is_file() and protected_active is not None and normalize_fs_path(top_paths[0]) == normalize_fs_path(protected_active):
+            QMessageBox.warning(self, TITLE, tr('Cannot delete the active session log file while GUI session logging is enabled.'))
             return
 
         if len(selected_paths) == 1:
@@ -940,8 +940,7 @@ class SessionsLogTab(QWidget):
         if QMessageBox.warning(self, TITLE, confirm_text, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return
 
-        self._file_watcher.stop()
-        self.cancel_metadata_scan()
+        self.pause_for_cleanup()
 
         def _do_delete() -> tuple[int, int, bool, int]:
             return delete_session_paths(top_paths, protected_active_file=protected_active)
@@ -969,8 +968,7 @@ class SessionsLogTab(QWidget):
                 self, TITLE,
                 tr_plural(
                     'Failed to delete {count} selected item because it is in use or cannot be removed.',
-                    'Failed to delete {count} selected items because they are in use or cannot be removed.',
-                    failed_count,
+                    'Failed to delete {count} selected items because they are in use or cannot be removed.', failed_count,
                 ),
             )
         if skipped_active:

@@ -351,12 +351,11 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
             file_headers, valid_rows, skipped, truncated, error_text = cast('tuple[list[str] | None, list[list[str]], int, bool, str | None]', raw_outcome)
             if error_text is not None:
                 logger.warning('Failed to read CSV log "%s": %s', file_path, error_text)
+                self._apply_parsed_csv(None, [], 0, truncated=False)
                 return
             self._apply_parsed_csv(file_headers, valid_rows, skipped, truncated=truncated)
 
-        worker.result_ready.connect(_on_loaded)
-        self._load_worker = worker
-        worker.start()
+        self._start_load_worker(generation, worker, _on_loaded)
 
     def _on_sort_indicator_changed(self, _logical_index: int, _order: Qt.SortOrder) -> None:
         self._user_clicked_sort = True

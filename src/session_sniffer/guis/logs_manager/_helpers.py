@@ -194,6 +194,8 @@ def parse_csv_log_file(file_path: Path) -> tuple[list[str] | None, list[list[str
                     continue
                 valid_rows.append(row)
             return file_headers, valid_rows, skipped, truncated, None
+    except FileNotFoundError:
+        return None, [], 0, False, None
     except (OSError, csv.Error) as e:
         return None, [], 0, False, str(e)
 
@@ -255,8 +257,8 @@ class DeferredLogTabMixin:
 
     @property
     def has_pending_load(self) -> bool:
-        """Return whether a background log load worker is currently running."""
-        return self._load_worker is not None and self._load_worker.isRunning()
+        """Return whether a background log load is still pending delivery to the GUI thread."""
+        return self._load_worker is not None
 
     def cancel_pending_load(self) -> None:
         """Invalidate and non-blockingly cancel any in-flight background log load."""
@@ -275,6 +277,12 @@ class DeferredLogTabMixin:
         if not self._watching_stopped and self._load_requested:
             self._watcher.watch(files=[self._file_path], directories=[self._file_path.parent])
 
+    def restart_watching_and_reload(self) -> None:
+        """Clear stopped-watcher state, re-arm disk watching, and trigger a single reload."""
+        self._watching_stopped = False
+        self._watcher.watch(files=[self._file_path], directories=[self._file_path.parent])
+        self.load_data()
+
     def _purge_file_with_paused_watcher(self, *, item_label: str) -> str | None:
         """Confirm and purge `self._file_path` while cancelling in-flight loads and suspending the watcher."""
         paused_watcher = False
@@ -289,6 +297,17 @@ class DeferredLogTabMixin:
         finally:
             if paused_watcher and isValid(cast('QWidget', self)):
                 self.resume_watching_after_write()
+
+    def _start_load_worker(self, generation: int, worker: AsyncCallableWorker, on_loaded: Callable[[object], None]) -> None:
+        """Connect generation-guarded result/cleanup handlers, store *worker*, and start it."""
+        def _clear_worker() -> None:
+            if isValid(cast('QWidget', self)) and generation == self._load_generation:
+                self._load_worker = None
+
+        worker.result_ready.connect(on_loaded)
+        worker.finished.connect(_clear_worker)
+        self._load_worker = worker
+        worker.start()
 
     def stop_watching(self) -> None:
         """Stop auto-refresh watcher and cancel any in-flight background log load."""

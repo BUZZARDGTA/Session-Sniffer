@@ -63,7 +63,7 @@ class LogsManager(QDialog):
         gui_state = GUIState.load() if Settings.gui_remember_window_layout else None
         win_state = restore_window_layout(self, 'logs_manager', fallback_resize=lambda: resize_window_for_screen(self), gui_state=gui_state)
 
-        self._purging = False
+        self._purging = self._cleaning_sessions = False
         root_layout = QVBoxLayout(self)
 
         # --- Tab widget ---
@@ -180,15 +180,21 @@ class LogsManager(QDialog):
         self._on_tab_changed(self._tabs.currentIndex())
         register_language_refresh(self, self._retranslate)
 
+    def _is_actively_visible(self) -> bool:
+        """Return `True` when this dialog is visible and not minimized."""
+        return self.isVisible() and not self.isMinimized()
+
     def _on_tab_changed(self, index: int) -> None:
         """Lazily load and start watching a log tab when it becomes active."""
         if self._purging:
             return
         if 0 <= index < len(self._all_tabs):
             tab = self._all_tabs[index]
+            if self._cleaning_sessions and tab is self._sessions_tab:
+                return
             was_loaded = tab.is_loaded
             tab.ensure_loaded()
-            if not was_loaded and self.isVisible():
+            if not was_loaded and self._is_actively_visible():
                 tab.start_watching()
 
     def _retranslate(self) -> None:
@@ -223,8 +229,11 @@ class LogsManager(QDialog):
 
     def clean_empty_sessions(self) -> None:
         """Manually clean up empty session log files and empty directories."""
+        if self._cleaning_sessions or self._purging:
+            return
+        self._cleaning_sessions = True
         gui_sessions_logging = Settings.gui_sessions_logging
-        self._sessions_tab.cancel_metadata_scan()
+        self._sessions_tab.pause_for_cleanup()
 
         def _run_cleanup() -> tuple[int, int]:
             return cleanup_session_logs(
@@ -236,11 +245,14 @@ class LogsManager(QDialog):
             )
 
         def _on_cleanup_done(outcome: tuple[int, int]) -> None:
-            if not isValid(self) or not self.isVisible():
+            self._cleaning_sessions = False
+            if not isValid(self) or not self._is_actively_visible():
                 return
             files_deleted, folders_deleted = outcome
             if self._sessions_tab.is_loaded:
-                self._sessions_tab.update_dir_metadata()
+                self._sessions_tab.resume_after_cleanup()
+            else:
+                self._on_tab_changed(self._tabs.currentIndex())
             QMessageBox.information(
                 self,
                 TITLE,
@@ -285,12 +297,11 @@ class LogsManager(QDialog):
 
     def purge_all_logs(self) -> None:
         """Purge all CSV log files, debug.log, and crash.log after strong confirmation."""
-        if self._purging:
+        if self._purging or self._cleaning_sessions:
             return
         self._refresh_all_purge_states()
         if not self._purge_all_button.isEnabled():
             return
-        self._purging = True
         reply = QMessageBox.warning(
             self,
             TITLE,
@@ -309,9 +320,9 @@ class LogsManager(QDialog):
         if not isValid(self):
             return
         if reply != QMessageBox.StandardButton.Yes:
-            self._purging = False
             self._update_purge_all_button()
             return
+        self._purging = True
 
         self._refresh_all_purge_states()
         paths_to_purge = [
@@ -347,20 +358,22 @@ class LogsManager(QDialog):
             if not isValid(self):
                 return
             purged, errors = outcome
-            is_visible = self.isVisible()
-            if is_visible:
-                self._start_all_watchers()
+            is_active = self._is_actively_visible()
+            if is_active:
+                self._purge_poll_timer.start()
                 for tab in self._purgeable_tabs:
                     if tab.is_loaded:
-                        tab.load_data()
+                        tab.restart_watching_and_reload()
                     else:
                         tab.refresh_purge_state()
+                if self._sessions_tab.is_loaded and not self._cleaning_sessions:
+                    self._sessions_tab.start_watching()
                 self._on_tab_changed(self._tabs.currentIndex())
             else:
                 for tab in self._purgeable_tabs:
                     tab.refresh_purge_state()
             self._update_purge_all_button()
-            if not is_visible:
+            if not is_active:
                 return
 
             parts: list[str] = []
@@ -429,7 +442,7 @@ class LogsManager(QDialog):
     def _start_all_watchers(self) -> None:
         """Start filesystem watchers for all tabs that have already been loaded."""
         for tab in self._all_tabs:
-            if tab.is_loaded:
+            if tab.is_loaded and not (self._cleaning_sessions and tab is self._sessions_tab):
                 tab.start_watching()
 
     def _stop_all_watchers(self) -> None:
