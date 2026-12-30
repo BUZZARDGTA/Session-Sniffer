@@ -105,7 +105,9 @@ class ProcessSelectorWidget(QWidget):
         self._stashed_untracked_target: tuple[int, str | None] | None = None
         self._refresh_generation: int = 0
         self._scan_worker: AsyncCallableWorker | None = None
+        self._cancel_overlay_scan: Callable[[], None] | None = None
         self._last_scan_monotonic: float = 0.0
+        self._last_scan_tracked_name: str | None = None
         self._user_interacted: bool = False
 
         layout = QVBoxLayout(self)
@@ -257,11 +259,15 @@ class ProcessSelectorWidget(QWidget):
         self._user_interacted = False
 
     def cancel_pending_scan(self) -> None:
-        """Cancel any in-flight silent background process enumeration without blocking dialog close."""
+        """Cancel any in-flight background process enumeration without blocking dialog close."""
         self._refresh_generation += 1
         if self._scan_worker is not None and self._scan_worker.isRunning():
             self._scan_worker.cancel(0)
         self._scan_worker = None
+        if self._cancel_overlay_scan is not None:
+            cancel_overlay = self._cancel_overlay_scan
+            self._cancel_overlay_scan = None
+            cancel_overlay()
 
     def _update_combo_tooltip(self) -> None:
         """Combine selected process details with the setting explanation."""
@@ -338,19 +344,27 @@ class ProcessSelectorWidget(QWidget):
         def _finish_scan(outcome: tuple[list[tuple[int, str, str]], list[tuple[int, str, str]] | None]) -> None:
             if not isValid(self) or generation != self._refresh_generation:
                 return
+            self._cancel_overlay_scan = None
             self._last_scan_monotonic = time.monotonic()
+            self._last_scan_tracked_name = tracked_name
             self._populate_combo_from_apps(outcome[0], bg_apps=outcome[1])
             self.background_scan_completed.emit()
             if on_complete is not None:
                 on_complete()
+
+        if self._scan_worker is not None and self._scan_worker.isRunning():
+            self._scan_worker.requestInterruption()
+        self._scan_worker = None
+        if self._cancel_overlay_scan is not None:
+            cancel_overlay = self._cancel_overlay_scan
+            self._cancel_overlay_scan = None
+            cancel_overlay()
 
         if not async_scan:
             _finish_scan(self._scan_running_processes(tracked_name))
             return
 
         if not show_overlay or not self.isVisible():
-            if self._scan_worker is not None and self._scan_worker.isRunning():
-                self._scan_worker.requestInterruption()
             worker = AsyncCallableWorker(lambda: self._scan_running_processes(tracked_name), name='ProcessSelectorScan')
 
             def _on_worker_ready(raw_outcome: object) -> None:
@@ -363,10 +377,7 @@ class ProcessSelectorWidget(QWidget):
             worker.start()
             return
 
-        if self._scan_worker is not None and self._scan_worker.isRunning():
-            self._scan_worker.requestInterruption()
-            self._scan_worker = None
-        run_async_with_loading(
+        self._cancel_overlay_scan = run_async_with_loading(
             self.window(),
             tr('Refreshing Processes…'),
             tr('Scanning running applications…'),
@@ -376,7 +387,13 @@ class ProcessSelectorWidget(QWidget):
 
     def _on_before_combo_popup(self) -> None:
         """Ensure the dropdown is populated before displaying the popup without blocking when freshly scanned."""
-        if self._last_scan_monotonic > 0.0 and (time.monotonic() - self._last_scan_monotonic) < _POPUP_REFRESH_TTL_SECONDS:
+        current_tracked_name = self._selected_name if self._track_by_name else None
+        same_tracked_target = current_tracked_name == self._last_scan_tracked_name or (
+            current_tracked_name is not None
+            and self._last_scan_tracked_name is not None
+            and matches_process_name(current_tracked_name, self._last_scan_tracked_name)
+        )
+        if self._last_scan_monotonic > 0.0 and same_tracked_target and (time.monotonic() - self._last_scan_monotonic) < _POPUP_REFRESH_TTL_SECONDS:
             self.cancel_pending_scan()
             return
         self.refresh_process_list(async_scan=False)
