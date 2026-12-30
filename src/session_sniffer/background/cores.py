@@ -646,8 +646,9 @@ def looky_core() -> None:
             return
 
         if Settings.looky_api_key is None or not Settings.looky_api_key or not Settings.looky_enabled or not Settings.is_gta5_feature_set():
-            if _verified_api_key is not None or last_verification_error_key is not None or LookyState.user_data is not None:
+            if _verified_api_key is not None or _failed_verification_api_key is not None or last_verification_error_key is not None or LookyState.user_data is not None:
                 _verified_api_key = None
+                _failed_verification_api_key = None
                 server_error_consecutive_failures = 0
                 last_verification_error_key = None
                 LookyState.reset()
