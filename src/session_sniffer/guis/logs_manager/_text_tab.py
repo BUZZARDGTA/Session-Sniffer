@@ -301,16 +301,7 @@ class TextLogTab(DeferredLogTabMixin, QWidget):
     @override
     def load_data(self) -> None:
         """Asynchronously read and parse the text file off the GUI thread and display its contents."""
-        self._load_requested = True
-        self._load_generation += 1
-        generation = self._load_generation
-        self.refresh_purge_state()
-
-        if self._load_worker is not None and self._load_worker.isRunning():
-            self._load_worker.requestInterruption()
-
-        if not self._file_path.exists():
-            self._load_worker = None
+        if (generation := self._begin_async_load()) is None:
             self._file_missing = True
             self._file_locked = False
             self._truncated_file_size = None

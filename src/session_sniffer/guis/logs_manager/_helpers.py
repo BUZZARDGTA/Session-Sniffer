@@ -298,6 +298,18 @@ class DeferredLogTabMixin:
             if paused_watcher and isValid(cast('QWidget', self)):
                 self.resume_watching_after_write()
 
+    def _begin_async_load(self) -> int | None:
+        """Start a new load generation, sync purge state, and return the generation or `None` when missing."""
+        self._load_requested = True
+        self._load_generation += 1
+        self.refresh_purge_state()
+        if self._load_worker is not None and self._load_worker.isRunning():
+            self._load_worker.requestInterruption()
+        if not self._file_path.exists():
+            self._load_worker = None
+            return None
+        return self._load_generation
+
     def _start_load_worker(self, generation: int, worker: AsyncCallableWorker, on_loaded: Callable[[object], None]) -> None:
         """Connect generation-guarded result/cleanup handlers, store *worker*, and start it."""
         def _clear_worker() -> None:

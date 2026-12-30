@@ -3,8 +3,8 @@
 from functools import partial
 from typing import TYPE_CHECKING, override
 
-from PySide6.QtCore import QEvent, QObject, QTimer
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+from PySide6.QtGui import QIcon, QWindowStateChangeEvent
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
@@ -221,7 +221,7 @@ class LogsManager(QDialog):
     def search_in_sessions_logging(self, text: str) -> None:
         """Switch to the Sessions Logging tab and start a global search for `text`."""
         self._tabs.setCurrentWidget(self._sessions_tab)
-        self._sessions_tab.set_search_global(text)
+        self._sessions_tab.set_search_global(text, defer_start=self._cleaning_sessions)
 
     # ------------------------------------------------------------------
     # Clean empty sessions
@@ -246,7 +246,11 @@ class LogsManager(QDialog):
 
         def _on_cleanup_done(outcome: tuple[int, int]) -> None:
             self._cleaning_sessions = False
-            if not isValid(self) or not self._is_actively_visible():
+            if not isValid(self):
+                return
+            if not self._is_actively_visible():
+                if self._sessions_tab.is_loaded:
+                    self._sessions_tab.stop_watching()
                 return
             files_deleted, folders_deleted = outcome
             if self._sessions_tab.is_loaded:
@@ -370,6 +374,7 @@ class LogsManager(QDialog):
                     self._sessions_tab.start_watching()
                 self._on_tab_changed(self._tabs.currentIndex())
             else:
+                self._stop_all_watchers()
                 for tab in self._purgeable_tabs:
                     tab.refresh_purge_state()
             self._update_purge_all_button()
@@ -394,21 +399,37 @@ class LogsManager(QDialog):
             _on_purge_done,
         )
 
+    def _resume_active_state(self) -> None:
+        """Resume polling, watchers, and deferred active-tab loading while the dialog is actively visible."""
+        self._purge_poll_timer.start()
+        if not self._purging:
+            self._refresh_unloaded_purge_states()
+            self._start_all_watchers()
+            self._on_tab_changed(self._tabs.currentIndex())
+
     @override
     def showEvent(self, a0: QShowEvent) -> None:
         """Handle the window show event, maximize if required, and resume file watching."""
         super().showEvent(a0)
         apply_maximize_on_show(self)
-        self._purge_poll_timer.start()
-        if not self._purging:
-            self._refresh_unloaded_purge_states()
-            self._start_all_watchers()
+        if not self.isMinimized():
+            self._resume_active_state()
 
     @override
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        """Refresh unloaded tab purge states whenever the dialog regains window focus."""
-        if watched is self and event.type() == QEvent.Type.WindowActivate and not self._purging:
-            self._refresh_unloaded_purge_states()
+        """Refresh unloaded purge states on focus and mirror hide/show watching across minimize transitions."""
+        if watched is self:
+            event_type = event.type()
+            if event_type == QEvent.Type.WindowActivate and not self._purging:
+                self._refresh_unloaded_purge_states()
+            elif event_type == QEvent.Type.WindowStateChange and isinstance(event, QWindowStateChangeEvent):
+                was_minimized = bool(event.oldState() & Qt.WindowState.WindowMinimized)
+                is_minimized = self.isMinimized()
+                if not was_minimized and is_minimized:
+                    self._purge_poll_timer.stop()
+                    self._stop_all_watchers()
+                elif was_minimized and not is_minimized and self.isVisible():
+                    self._resume_active_state()
         return super().eventFilter(watched, event)
 
     @override

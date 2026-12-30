@@ -330,14 +330,7 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
     @override
     def load_data(self) -> None:
         """Asynchronously read the CSV file off the GUI thread and populate the table model."""
-        self._load_requested = True
-        self._load_generation += 1
-        generation = self._load_generation
-        self._open_file_button.setEnabled(self._file_path.is_file())
-        if self._load_worker is not None and self._load_worker.isRunning():
-            self._load_worker.requestInterruption()
-        if not self._file_path.exists():
-            self._load_worker = None
+        if (generation := self._begin_async_load()) is None:
             self._apply_parsed_csv(None, [], 0, truncated=False)
             return
 

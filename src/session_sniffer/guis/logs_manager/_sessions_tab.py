@@ -5,6 +5,7 @@ import queue
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from pathlib import Path
 from typing import cast
 
@@ -85,7 +86,8 @@ class SessionsLogTab(QWidget):
         """Initialize the sessions log tab for *sessions_dir*."""
         super().__init__(parent)
         self._sessions_dir = sessions_dir
-        self._multi_selected = self._global_search_active = self._load_requested = self._fs_root_initialized = False
+        self._multi_selected = self._global_search_active = self._global_search_interrupted = False
+        self._load_requested = self._fs_root_initialized = self._suppress_global_search_start = False
         self._current_rendered_text = ''
         self._global_search_generation = self._loading_spinner_index = self._metadata_generation = 0
         self._global_search_thread: threading.Thread | None = None
@@ -244,12 +246,13 @@ class SessionsLogTab(QWidget):
         if self._load_requested:
             self.update_dir_metadata()
         if self._global_search_active:
-            if self._loading_label.isVisible():
+            if self._search_poll_timer.isActive():
                 self._loading_label.setText(self._build_loading_text())
-            elif search_text := self._search_input.text():
-                self._start_global_search(search_text)
-            else:
-                self._reset_selection_display()
+            elif not self._global_search_interrupted:
+                if search_text := self._search_input.text():
+                    self._start_global_search(search_text)
+                else:
+                    self._reset_selection_display()
             return
 
         if self._multi_selected:
@@ -266,16 +269,25 @@ class SessionsLogTab(QWidget):
         else:
             self._reset_selection_display()
 
+    def _interrupt_global_search(self) -> None:
+        """Cancel any active global search while noting whether it should resume when watching restarts."""
+        if self._search_poll_timer.isActive():
+            self._global_search_interrupted = True
+        self._global_search_generation += 1
+        self._stop_loading_animation()
+
     def start_watching(self) -> None:
         """Resume watching the currently selected session file."""
-        if self._watching_stopped:
+        was_stopped = self._watching_stopped
+        if was_stopped:
             self._watching_stopped = False
             self.update_dir_metadata()
-            if self._global_search_active and self._search_input.text() and not self._viewer.toPlainText():
-                self._start_global_search(self._search_input.text())
-            elif not self._global_search_active and not self._multi_selected and self._selected_path is not None and self._selected_path.is_file():
-                self._file_watcher.watch(files=[self._selected_path])
-                self._on_current_file_changed()
+        if self._global_search_interrupted and self._global_search_active and self._search_input.text():
+            self._global_search_interrupted = False
+            self._start_global_search(self._search_input.text())
+        elif was_stopped and not self._global_search_active and not self._multi_selected and self._selected_path is not None and self._selected_path.is_file():
+            self._file_watcher.watch(files=[self._selected_path])
+            self._on_current_file_changed()
 
     def cancel_metadata_scan(self, *, wait_ms: int = 0) -> None:
         """Invalidate and cancel any in-flight sessions directory metadata scan."""
@@ -288,8 +300,9 @@ class SessionsLogTab(QWidget):
         self._metadata_worker = None
 
     def pause_for_cleanup(self) -> None:
-        """Pause file watching and wait briefly for any active metadata scan to release directory handles."""
+        """Pause file watching, global search, and metadata scanning to release directory handles."""
         self._file_watcher.stop()
+        self._interrupt_global_search()
         self.cancel_metadata_scan(wait_ms=500)
 
     def resume_after_cleanup(self) -> None:
@@ -301,9 +314,8 @@ class SessionsLogTab(QWidget):
         """Stop watching session files and cancel any in-flight global search or metadata scan."""
         self._watching_stopped = True
         self._file_watcher.stop()
-        self._global_search_generation += 1
+        self._interrupt_global_search()
         self.cancel_metadata_scan()
-        self._stop_loading_animation()
 
     def _get_selected_tree_paths(self) -> list[Path]:
         """Return existing filesystem paths for all currently selected rows in the tree."""
@@ -358,21 +370,17 @@ class SessionsLogTab(QWidget):
             self._metadata_stop_event = None
             exists, total_size, file_count, folder_stats = cast('tuple[bool, int, int, tuple[int, int] | None]', raw_outcome)
             if folder_stats is not None and folder_target is not None and self._selected_path == folder_target and not self._multi_selected and not self._global_search_active:
-                self._file_info_label.setText(
-                    tr_plural(
-                        '{name}  (folder)  |  {size}  |  {count} json file', '{name}  (folder)  |  {size}  |  {count} json files',
-                        folder_stats[1], name=folder_target.name, size=human_readable_size(folder_stats[0]),
-                    ),
-                )
+                self._file_info_label.setText(tr_plural(
+                    '{name}  (folder)  |  {size}  |  {count} json file', '{name}  (folder)  |  {size}  |  {count} json files',
+                    folder_stats[1], name=folder_target.name, size=human_readable_size(folder_stats[0]),
+                ))
             if not exists:
                 self._metadata_label.setText(tr('{name}  \u2014  Directory not found', name=self._sessions_dir.name))
                 return
-            self._metadata_label.setText(
-                tr_plural(
-                    '{name}  |  {size}  |  {count} json file', '{name}  |  {size}  |  {count} json files',
-                    file_count, name=self._sessions_dir.name, size=human_readable_size(total_size),
-                ),
-            )
+            self._metadata_label.setText(tr_plural(
+                '{name}  |  {size}  |  {count} json file', '{name}  |  {size}  |  {count} json files',
+                file_count, name=self._sessions_dir.name, size=human_readable_size(total_size),
+            ))
 
         worker.result_ready.connect(_on_ready)
         self._metadata_worker = worker
@@ -548,11 +556,8 @@ class SessionsLogTab(QWidget):
         line_count = text.count('\n') + (1 if text and not text.endswith('\n') else 0)
         self._file_info_label.setText(
             tr_plural(
-                '{filename}  |  {size}  |  {count:,} rendered line',
-                '{filename}  |  {size}  |  {count:,} rendered lines',
-                line_count,
-                filename=file_path.name,
-                size=human_readable_size(file_path.stat().st_size),
+                '{filename}  |  {size}  |  {count:,} rendered line', '{filename}  |  {size}  |  {count:,} rendered lines',
+                line_count, filename=file_path.name, size=human_readable_size(file_path.stat().st_size),
             ),
         )
         if self._search_input.text():
@@ -605,14 +610,27 @@ class SessionsLogTab(QWidget):
             self._viewer.centerCursor()
         self._match_label.setText(tr_plural('{count} match', '{count} matches', len(matched_cursors)) if matched_cursors else tr('No matches'))
 
-    def set_search_global(self, text: str) -> None:
-        """Programmatically activate global search mode with the given text and start the search."""
+    def set_search_global(self, text: str, *, defer_start: bool = False) -> None:
+        """Programmatically activate global search mode with the given text and start (or defer) the search."""
         with QSignalBlocker(self._search_input):
             self._search_input.setText(text)
+        if not defer_start:
+            if self._global_search_checkbox.isChecked():
+                self._start_global_search(text)
+            else:
+                self._global_search_checkbox.setChecked(True)
+            return
+        self._global_search_interrupted = bool(text)
         if self._global_search_checkbox.isChecked():
-            self._start_global_search(text)
-        else:
+            self._global_search_generation += 1
+            self._stop_loading_animation()
+            self._reset_selection_display()
+            return
+        self._suppress_global_search_start = True
+        try:
             self._global_search_checkbox.setChecked(True)
+        finally:
+            self._suppress_global_search_start = False
 
     def _on_search_return_pressed(self) -> None:
         """Run global search on Enter. Activates global mode if not already active."""
@@ -632,9 +650,11 @@ class SessionsLogTab(QWidget):
             self._search_input.setPlaceholderText(tr('Search across all session JSON files (press Enter)\u2026'))
             self._viewer.setPlaceholderText(tr(_GLOBAL_SEARCH_VIEWER_PLACEHOLDER))
             self._tree.setEnabled(False)
-            self._start_global_search(self._search_input.text())
+            if not self._suppress_global_search_start:
+                self._start_global_search(self._search_input.text())
         else:
             self._global_search_active = False
+            self._global_search_interrupted = False
             self._global_search_generation += 1
             self._stop_loading_animation()
             self._tree_container.setVisible(True)
@@ -664,6 +684,7 @@ class SessionsLogTab(QWidget):
 
     def _start_global_search(self, text: str) -> None:
         """Clear the display and start an animated background search across all JSON files."""
+        self._global_search_interrupted = False
         self._global_search_generation += 1
         self._reset_selection_display()
         if not text:
@@ -802,7 +823,7 @@ class SessionsLogTab(QWidget):
         if latest_result is None:
             if self._global_search_thread is not None and self._global_search_thread.is_alive():
                 return
-            if self._loading_label.isVisible() and self._global_search_thread is not None:
+            if self._search_poll_timer.isActive() and self._global_search_thread is not None:
                 self._stop_loading_animation()
                 self._match_label.setText(tr('Search failed'))
                 if not self._viewer.toPlainText():
@@ -824,13 +845,7 @@ class SessionsLogTab(QWidget):
             self._set_viewer_content('', rendered_text or global_placeholder)
         self._match_label.setText(tr_plural('{count} match', '{count} matches', total_matches) if total_matches else tr('No matches'))
         self._file_info_label.setText(
-            tr_plural(
-                'Search across all files  |  {count} file matched',
-                'Search across all files  |  {count} files matched',
-                files_with_matches,
-            )
-            if total_matches
-            else '',
+            tr_plural('Search across all files  |  {count} file matched', 'Search across all files  |  {count} files matched', files_with_matches) if total_matches else '',
         )
 
     def _build_loading_text(self) -> str:
@@ -879,10 +894,7 @@ class SessionsLogTab(QWidget):
             return
         default_name = str(self._current_file.with_suffix('.export.log')) if self._current_file is not None else str(self._sessions_dir / 'global_search.export.log')
         path, _ = QFileDialog.getSaveFileName(
-            self,
-            tr('Save Session Log As'),
-            default_name,
-            f"{tr('Log Files')} (*.log);;{tr('Text Files')} (*.txt);;{tr('All Files')} (*)",
+            self, tr('Save Session Log As'), default_name, f"{tr('Log Files')} (*.log);;{tr('Text Files')} (*.txt);;{tr('All Files')} (*)",
         )
         if path:
             export_name = self._current_file.name if self._current_file is not None else Path(path).name
@@ -913,10 +925,10 @@ class SessionsLogTab(QWidget):
 
         if len(selected_paths) == 1:
             only = selected_paths[0]
-            if only.is_dir():
-                confirm_text = tr('Delete folder "{name}"?\n\nAll contents within the folder will be removed.\n\nThis cannot be undone.', name=only.name)
-            else:
-                confirm_text = tr('Delete file "{name}"?\n\nThis cannot be undone.', name=only.name)
+            confirm_text = (
+                tr('Delete folder "{name}"?\n\nAll contents within the folder will be removed.\n\nThis cannot be undone.', name=only.name)
+                if only.is_dir() else tr('Delete file "{name}"?\n\nThis cannot be undone.', name=only.name)
+            )
         else:
             file_sel = sum(1 for p in selected_paths if p.is_file())
             dir_sel = len(selected_paths) - file_sel
@@ -931,24 +943,17 @@ class SessionsLogTab(QWidget):
             else:
                 confirm_text = tr_plural(
                     'Delete {count} folder (and all their contents)?\n\nThis cannot be undone.',
-                    'Delete {count} folders (and all their contents)?\n\nThis cannot be undone.',
-                    dir_sel,
+                    'Delete {count} folders (and all their contents)?\n\nThis cannot be undone.', dir_sel,
                 )
 
         if QMessageBox.warning(self, TITLE, confirm_text, QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No) != QMessageBox.StandardButton.Yes:
             return
 
         self.pause_for_cleanup()
-
-        def _do_delete() -> tuple[int, int, bool, int]:
-            return delete_session_paths(top_paths, protected_active_file=protected_active)
-
+        delete_fn = partial(delete_session_paths, top_paths, protected_active_file=protected_active)
         _, _, skipped_active, failed_count = (
-            run_blocking_with_loading(
-                self.window(), tr('Deleting Session Logs\u2026'), tr('Removing selected session files and folders\u2026'), _do_delete,
-            )
-            if self.isVisible()
-            else _do_delete()
+            run_blocking_with_loading(self.window(), tr('Deleting Session Logs\u2026'), tr('Removing selected session files and folders\u2026'), delete_fn)
+            if self.isVisible() else delete_fn()
         )
         if not isValid(self):
             return
@@ -963,8 +968,7 @@ class SessionsLogTab(QWidget):
         self.update_dir_metadata()
         if failed_count:
             QMessageBox.warning(
-                self, TITLE,
-                tr_plural(
+                self, TITLE, tr_plural(
                     'Failed to delete {count} selected item because it is in use or cannot be removed.',
                     'Failed to delete {count} selected items because they are in use or cannot be removed.', failed_count,
                 ),
