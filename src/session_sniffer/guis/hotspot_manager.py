@@ -80,9 +80,7 @@ class HotspotManagerWidget(QWidget):
         self.setStyleSheet('QWidget#HotspotManagerWidget { background: transparent; background-color: transparent; }')
 
         self._current_hotspot_info: HotspotInfo | None = None
-        self._hotspot_is_available: bool = False
-        self._ics_loaded: bool = False
-        self._ics_active: bool = False
+        self._hotspot_is_available = self._hotspot_pending_refresh = self._ics_loaded = self._ics_active = self._ics_pending_refresh = False
         self._current_devices: list[ConnectedDevice] = []
         self._status_bar_state: str = 'ready'
         self._status_bar_ics_adapters: tuple[str, str] = ('', '')
@@ -265,6 +263,7 @@ class HotspotManagerWidget(QWidget):
     def cleanup(self) -> None:
         """Stop refresh timer and non-blockingly cancel any active background workers."""
         self._cleaned_up = True
+        self._hotspot_pending_refresh = self._ics_pending_refresh = False
         self._refresh_generation += 1
         self._action_generation += 1
         self._refresh_timer.stop()
@@ -727,6 +726,7 @@ class HotspotManagerWidget(QWidget):
         """Handle updated HotspotInfo received from worker thread."""
         if not isinstance(info_object, HotspotInfo):
             return
+        self._hotspot_pending_refresh = False
         self._current_hotspot_info = info_object
         self._render_hotspot_info(info_object, update_inputs=True)
 
@@ -759,6 +759,9 @@ class HotspotManagerWidget(QWidget):
             self._toggle_hotspot_button.setText(f" {tr('Start Hotspot')}")
             self._toggle_hotspot_button.setIcon(render_svg_icon_from_resource('circle-play.svg', scale_by_ui(16), scale_by_ui(16), primary_tint))
             self._toggle_hotspot_button.setStyleSheet(DIALOG_PRIMARY_BUTTON_STYLESHEET)
+
+        if in_transition or self._hotspot_pending_refresh:
+            self._toggle_hotspot_button.setEnabled(False)
 
         self._hotspot_ssid_pill.setText(info_object.ssid or tr('No SSID'))
         self._hotspot_ssid_pill.setToolTip(tr('Network SSID: {ssid}', ssid=info_object.ssid or tr('None')))
@@ -828,6 +831,7 @@ class HotspotManagerWidget(QWidget):
             return
         is_active = bool(status_tuple[0])
         public_adapter = str(status_tuple[1]) if status_tuple[1] is not None else None
+        self._ics_pending_refresh = False
         self._ics_loaded = True
         self._ics_active = is_active
 
@@ -938,11 +942,13 @@ class HotspotManagerWidget(QWidget):
         action_task = self._action_task_name
         self._action_task_name = ''
         hotspot_available = self._current_hotspot_info.is_available if self._current_hotspot_info is not None else self._hotspot_is_available
+        self._hotspot_pending_refresh = self._hotspot_pending_refresh or (result.success and action_task in ('start_hotspot', 'stop_hotspot'))
+        self._ics_pending_refresh = self._ics_pending_refresh or (result.success and action_task in ('enable_ics', 'disable_ics'))
+        in_transition = self._current_hotspot_info is not None and self._current_hotspot_info.operational_state == 'InTransition'
         self._save_hotspot_button.setEnabled(hotspot_available)
-        self._toggle_hotspot_button.setEnabled(hotspot_available and not (result.success and action_task in ('start_hotspot', 'stop_hotspot')))
-        ics_pending_refresh = result.success and action_task in ('enable_ics', 'disable_ics')
-        self._enable_sharing_button.setEnabled(not ics_pending_refresh and self._ics_loaded and not self._ics_active)
-        self._reset_sharing_button.setEnabled(not ics_pending_refresh and self._ics_loaded and self._ics_active)
+        self._toggle_hotspot_button.setEnabled(hotspot_available and not self._hotspot_pending_refresh and not in_transition)
+        self._enable_sharing_button.setEnabled(not self._ics_pending_refresh and self._ics_loaded and not self._ics_active)
+        self._reset_sharing_button.setEnabled(not self._ics_pending_refresh and self._ics_loaded and self._ics_active)
         self._status_bar_state = 'action_result'
         self._last_action_result = result
         self._update_status_bar_label()
