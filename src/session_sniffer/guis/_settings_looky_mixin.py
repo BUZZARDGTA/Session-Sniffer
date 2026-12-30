@@ -200,7 +200,7 @@ class SettingsDialogLookyMixin(QDialog):
             self._apply_looky_info_text()
         if self._looky_verifying and hasattr(self, '_looky_verify_status_label'):
             self._looky_verify_status_label.setText(tr('⟳ Verifying...'))
-        if self._looky_verified_data is not None and hasattr(self, '_looky_card_forms_container') and self._looky_card_forms_container.isVisible():
+        if self._looky_verified_data is not None and hasattr(self, '_looky_card_forms_container') and not self._looky_card_forms_container.isHidden():
             self._populate_looky_account_card(self._looky_verified_data)
 
     # -- Attribute stubs (set in SettingsDialog.__init__) --
@@ -367,6 +367,7 @@ class SettingsDialogLookyMixin(QDialog):
     def _cancel_looky_verify_worker(self) -> None:
         """Stop Looky verification debounce and non-blockingly cancel any in-flight verify worker."""
         self._verify_generation += 1
+        self._looky_verifying = False
         self._verify_debounce.stop()
         if self._verify_worker is not None and self._verify_worker.isRunning():
             self._verify_worker.cancel(0)
@@ -402,7 +403,9 @@ class SettingsDialogLookyMixin(QDialog):
     def _on_looky_api_key_changed(self, text: str) -> None:
         """Show/hide Account Information and schedule a debounced verify when the key changes."""
         is_gta5 = self._current_feature_set() == 'GTA V'
-        stripped = text.strip()
+        api_key_widget = self._widgets.get('looky_api_key')
+        effective_text = api_key_widget.text() if isinstance(api_key_widget, QLineEdit) else text
+        stripped = effective_text.strip()
         self._looky_account_info_group.setVisible(bool(stripped) and is_gta5)
         if not stripped:
             self._looky_verifying = False
@@ -463,6 +466,7 @@ class SettingsDialogLookyMixin(QDialog):
         if self._verify_worker is not None and self._verify_worker.isRunning() and self._verify_worker.api_key == api_key:
             return
         self._cancel_looky_verify_worker()
+        self._looky_verifying = True
         generation = self._verify_generation
         worker = _LookyVerifyWorker(api_key)
 
