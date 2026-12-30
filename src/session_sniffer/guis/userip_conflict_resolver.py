@@ -174,55 +174,58 @@ def _rewrite_side_usernames(side: _ConflictSide, new_usernames: Sequence[str]) -
     """Update the username(s) for `side` in its UserIP database file on disk and return updated `SideDetails`."""
     if not side.db_path.is_file() or not new_usernames:
         return None
-    db_model = load_userip_database_model(side.db_path)
-    matching_indices = [i for i, entry in enumerate(db_model.entries) if entry.ip.strip() == side.entry]
-    if not matching_indices:
-        return None
+    with userip_databases_lock():
+        if not side.db_path.is_file():
+            return None
+        db_model = load_userip_database_model(side.db_path)
+        matching_indices = [i for i, entry in enumerate(db_model.entries) if entry.ip.strip() == side.entry]
+        if not matching_indices:
+            return None
 
-    old_entries = [db_model.entries[i] for i in matching_indices]
-    existing_by_cf: dict[str, UserIPEntryModel] = {}
-    for entry in old_entries:
-        existing_by_cf.setdefault(entry.username.casefold(), entry)
+        old_entries = [db_model.entries[i] for i in matching_indices]
+        existing_by_cf: dict[str, UserIPEntryModel] = {}
+        for entry in old_entries:
+            existing_by_cf.setdefault(entry.username.casefold(), entry)
 
-    new_cf_set = {name.casefold() for name in new_usernames}
-    reusable_old = [entry for entry in old_entries if entry.username.casefold() not in new_cf_set]
-    now_iso = get_current_iso_timestamp()
+        new_cf_set = {name.casefold() for name in new_usernames}
+        reusable_old = [entry for entry in old_entries if entry.username.casefold() not in new_cf_set]
+        now_iso = get_current_iso_timestamp()
 
-    replacement_entries: list[UserIPEntryModel] = []
-    for name in new_usernames:
-        kept = existing_by_cf.get(name.casefold())
-        if kept is not None:
-            if kept.username == name:
-                replacement_entries.append(kept)
-            else:
-                new_source = 'Manual' if kept.source == 'Looky' else kept.source
-                updated = kept.model_copy(update={'username': name, 'is_looky': False, 'source': new_source, 'updated_at': now_iso})
+        replacement_entries: list[UserIPEntryModel] = []
+        for name in new_usernames:
+            kept = existing_by_cf.get(name.casefold())
+            if kept is not None:
+                if kept.username == name:
+                    replacement_entries.append(kept)
+                else:
+                    new_source = 'Manual' if kept.source == 'Looky' else kept.source
+                    updated = kept.model_copy(update={'username': name, 'is_looky': False, 'source': new_source, 'updated_at': now_iso})
+                    replacement_entries.append(enrich_userip_entry_from_logs(updated)[0])
+            elif reusable_old:
+                reused = reusable_old.pop(0)
+                new_source = 'Manual' if reused.source == 'Looky' else reused.source
+                updated = reused.model_copy(update={'username': name, 'is_looky': False, 'source': new_source, 'updated_at': now_iso})
                 replacement_entries.append(enrich_userip_entry_from_logs(updated)[0])
-        elif reusable_old:
-            reused = reusable_old.pop(0)
-            new_source = 'Manual' if reused.source == 'Looky' else reused.source
-            updated = reused.model_copy(update={'username': name, 'is_looky': False, 'source': new_source, 'updated_at': now_iso})
-            replacement_entries.append(enrich_userip_entry_from_logs(updated)[0])
-        else:
-            replacement_entries.append(enrich_userip_entry_from_logs(UserIPEntryModel(username=name, ip=side.entry))[0])
+            else:
+                replacement_entries.append(enrich_userip_entry_from_logs(UserIPEntryModel(username=name, ip=side.entry))[0])
 
-    updated_entries: list[UserIPEntryModel] = []
-    last_match_index = matching_indices[-1]
-    matching_index_set = set(matching_indices)
-    rep_iter = iter(replacement_entries)
+        updated_entries: list[UserIPEntryModel] = []
+        last_match_index = matching_indices[-1]
+        matching_index_set = set(matching_indices)
+        rep_iter = iter(replacement_entries)
 
-    for i, entry in enumerate(db_model.entries):
-        if i in matching_index_set:
-            if (next_rep := next(rep_iter, None)) is not None:
-                updated_entries.append(next_rep)
-            if i == last_match_index:
-                updated_entries.extend(rep_iter)
-        else:
-            updated_entries.append(entry)
+        for i, entry in enumerate(db_model.entries):
+            if i in matching_index_set:
+                if (next_rep := next(rep_iter, None)) is not None:
+                    updated_entries.append(next_rep)
+                if i == last_match_index:
+                    updated_entries.extend(rep_iter)
+            else:
+                updated_entries.append(entry)
 
-    db_model.entries = dedup_userip_entries(updated_entries)
-    save_userip_database_model(side.db_path, db_model)
-    return _aggregate_side_entries(db_model.entries, side.entry)
+        db_model.entries = dedup_userip_entries(updated_entries)
+        save_userip_database_model(side.db_path, db_model)
+        return _aggregate_side_entries(db_model.entries, side.entry)
 
 
 def _rewrite_side_notes(side: _ConflictSide, new_note: str) -> SideDetails | None:
@@ -294,18 +297,19 @@ def _merge_and_delete_sides(kept_side: _ConflictSide, sides_to_delete: Sequence[
 
 def _move_sides_to_database(sides: Sequence[_ConflictSide], target_db_path: Path) -> bool:
     """Move all entries of *sides* from their current databases into *target_db_path*."""
-    keys: set[tuple[Path, str, str]] = set()
-    extra_ips: list[str] = []
-    for side in sides:
-        if not side.db_path.is_file() or side.db_path == target_db_path:
-            continue
-        extra_ips.append(side.entry)
-        keys.update(
-            (side.db_path, entry.username.strip().casefold(), entry.ip.strip())
-            for entry in load_userip_database_model(side.db_path).entries
-            if entry.ip.strip() == side.entry
-        )
-    return bool(keys and move_userip_entries_to_database(target_db_path, entry_keys=keys, extra_conflict_check_ips=extra_ips).moved_by_db)
+    with userip_databases_lock():
+        keys: set[tuple[Path, str, str]] = set()
+        extra_ips: list[str] = []
+        for side in sides:
+            if not side.db_path.is_file() or side.db_path == target_db_path:
+                continue
+            extra_ips.append(side.entry)
+            keys.update(
+                (side.db_path, entry.username.strip().casefold(), entry.ip.strip())
+                for entry in load_userip_database_model(side.db_path).entries
+                if entry.ip.strip() == side.entry
+            )
+        return bool(keys and move_userip_entries_to_database(target_db_path, entry_keys=keys, extra_conflict_check_ips=extra_ips).moved_by_db)
 
 
 def _delete_sides(sides: Sequence[_ConflictSide]) -> None:
