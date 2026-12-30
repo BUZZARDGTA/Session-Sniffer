@@ -258,7 +258,7 @@ class HotspotManagerWidget(QWidget):
         overlay = LoadingOverlay(self, overlay_title, status_message)
         self._action_overlay = overlay
         worker.start()
-        overlay.present_immediately()
+        overlay.present_immediately(process_events=False)
 
     def cleanup(self) -> None:
         """Stop refresh timer and non-blockingly cancel any active background workers."""
