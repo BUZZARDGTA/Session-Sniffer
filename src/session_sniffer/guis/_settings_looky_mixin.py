@@ -589,9 +589,10 @@ class SettingsDialogLookyMixin(QDialog):
             with overlay_ctx:
                 verified_data = run_with_active_loading(verify_token, api_key)
         except (requests.HTTPError, requests.RequestException, pydantic.ValidationError) as exc:
-            return self._handle_verify_exception_for_save(api_key, exc, new_values, is_gta5=is_gta5, key_changed=key_changed)
+            return self._handle_verify_exception_for_save(api_key, exc, new_values, is_gta5=is_gta5, key_changed=key_changed) if isValid(self) else None
 
-        self._on_verify_success(_LookyVerifyResult(api_key=api_key, user_data=verified_data))
+        if isValid(self):
+            self._on_verify_success(_LookyVerifyResult(api_key=api_key, user_data=verified_data))
         return None
 
     @override

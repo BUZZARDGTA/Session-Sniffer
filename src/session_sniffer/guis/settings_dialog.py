@@ -708,71 +708,71 @@ class SettingsDialog(
 
     def _save_settings(self) -> None:
         """Validate, apply widget values to Settings, persist, and close."""
+        if self._saving_settings:
+            return
         errors, new_values = self._validate()
         if errors:
             QMessageBox.critical(self, TITLE, '\n\n'.join(errors))
             return
 
-        if (looky_error := self._verify_looky_api_key_for_save(new_values)) is not None:
-            self.select_category('GTA V')
-            self._show_looky_verify_error(looky_error[1])
-            QMessageBox.critical(self, TITLE, looky_error[0])
-            return
+        self._saving_settings = True
+        try:
+            if (looky_error := self._verify_looky_api_key_for_save(new_values)) is not None:
+                if self._can_continue_saving():
+                    self.select_category('GTA V')
+                    self._show_looky_verify_error(looky_error[1])
+                    QMessageBox.critical(self, TITLE, looky_error[0])
+                return
+            if not self._can_continue_saving():
+                return
 
-        live_process_pid = Settings.capture_filter_process_pid
-        live_process_name = Settings.capture_filter_process_name
-        runtime_old_values = {
-            **self._old_values,
-            'capture_filter_process_pid': live_process_pid,
-            'capture_filter_process_name': live_process_name,
-        }
-        process_selector = cast('ProcessSelectorWidget', self._widgets['capture_filter_process_pid']) if 'capture_filter_process_pid' in self._widgets else None
-        process_pid_modified = self._is_setting_modified('capture_filter_process_pid')
+            live_process_pid, live_process_name = Settings.capture_filter_process_pid, Settings.capture_filter_process_name
+            runtime_old_values = {**self._old_values, 'capture_filter_process_pid': live_process_pid, 'capture_filter_process_name': live_process_name}
+            process_selector = cast('ProcessSelectorWidget', self._widgets['capture_filter_process_pid']) if 'capture_filter_process_pid' in self._widgets else None
+            process_pid_modified = self._is_setting_modified('capture_filter_process_pid')
 
-        # Apply True datetime flags before False ones so rendering_core never sees all three False simultaneously.
-        for key in sorted(new_values, key=lambda name: name.startswith('gui_columns_datetime_show_') and not bool(new_values[name])):
-            normalized_value = normalize_setting_value(key, new_values[key])
-            new_values[key] = normalized_value
-            setattr(Settings, key, normalized_value)
+            # Apply True datetime flags before False ones so rendering_core never sees all three False simultaneously.
+            for key in sorted(new_values, key=lambda name: name.startswith('gui_columns_datetime_show_') and not bool(new_values[name])):
+                new_values[key] = normalized_value = normalize_setting_value(key, new_values[key])
+                setattr(Settings, key, normalized_value)
 
-        raw_pid = new_values.get('capture_filter_process_pid')
-        selected_process_pid = process_selector.value() if process_selector is not None else (raw_pid if isinstance(raw_pid, int) else 0)
-        track_by_name_new = bool(new_values.get('capture_filter_process_track_by_name'))
-        selected_process_name = (
-            process_selector.process_name()
-            if process_selector is not None
-            else self._resolve_pending_process_name(selected_process_pid, track_by_name=track_by_name_new)
-        )
-        if not process_pid_modified and track_by_name_new and bool(runtime_old_values.get('capture_filter_process_track_by_name')):
-            new_values['capture_filter_process_pid'] = Settings.capture_filter_process_pid = live_process_pid
-            new_values['capture_filter_process_name'] = Settings.capture_filter_process_name = live_process_name
-        else:
-            new_values['capture_filter_process_name'] = Settings.capture_filter_process_name = selected_process_name
-            if selected_process_pid > 0 and selected_process_name is None and track_by_name_new:
-                new_values['capture_filter_process_track_by_name'] = Settings.capture_filter_process_track_by_name = False
+            raw_pid = new_values.get('capture_filter_process_pid')
+            selected_process_pid = process_selector.value() if process_selector is not None else (raw_pid if isinstance(raw_pid, int) else 0)
+            track_by_name_new = bool(new_values.get('capture_filter_process_track_by_name'))
+            selected_process_name = (
+                process_selector.process_name() if process_selector is not None else self._resolve_pending_process_name(selected_process_pid, track_by_name=track_by_name_new)
+            )
+            if not process_pid_modified and track_by_name_new and bool(runtime_old_values.get('capture_filter_process_track_by_name')):
+                new_values['capture_filter_process_pid'] = Settings.capture_filter_process_pid = live_process_pid
+                new_values['capture_filter_process_name'] = Settings.capture_filter_process_name = live_process_name
+            else:
+                new_values['capture_filter_process_name'] = Settings.capture_filter_process_name = selected_process_name
+                if selected_process_pid > 0 and selected_process_name is None and track_by_name_new:
+                    new_values['capture_filter_process_track_by_name'] = Settings.capture_filter_process_track_by_name = False
 
-        if self._capture.is_running():
-            Settings.capture_interface_name = self._capture.config.interface.name
-            Settings.capture_ip_address = self._capture.config.interface.ip_address
-            Settings.capture_mac_address = self._capture.config.interface.mac_address
+            if self._capture.is_running():
+                iface = self._capture.config.interface
+                Settings.capture_interface_name, Settings.capture_ip_address, Settings.capture_mac_address = iface.name, iface.ip_address, iface.mac_address
 
-        if self._pending_webhook_message_ids_reset:
-            Settings.discord_webhook_message_ids = None
-            self._old_values['discord_webhook_message_ids'] = None
-            self._pending_webhook_message_ids_reset = False
+            if self._pending_webhook_message_ids_reset:
+                Settings.discord_webhook_message_ids = self._old_values['discord_webhook_message_ids'] = None
+                self._pending_webhook_message_ids_reset = False
 
-        self.cancel_pending_live_theme_switch()
-        Settings.rewrite_settings_file()
-        saved_looky_key = new_values.get('looky_api_key')
-        if not isinstance(saved_looky_key, str) or not saved_looky_key or not bool(new_values.get('looky_enabled')) or new_values.get('capture_feature_set') != 'GTA V':
-            LookyState.reset()
-        elif saved_looky_key.strip() == self._last_verified_key and self._looky_verified_data is not None:
-            LookyState.set(self._looky_verified_data, api_key=saved_looky_key)
-        apply_runtime_settings_changes(self._capture, runtime_old_values, new_values, dialog_parent=self)
-
-        self._changed_settings = {key for key, value in new_values.items() if value != self._initial_values.get(key)}
-        self._saved = True
-        self.accept()
+            self.cancel_pending_live_theme_switch()
+            self._cancel_background_workers()
+            Settings.rewrite_settings_file()
+            saved_looky_key = new_values.get('looky_api_key')
+            if not isinstance(saved_looky_key, str) or not saved_looky_key or not bool(new_values.get('looky_enabled')) or new_values.get('capture_feature_set') != 'GTA V':
+                LookyState.reset()
+            elif saved_looky_key.strip() == self._last_verified_key and self._looky_verified_data is not None:
+                LookyState.set(self._looky_verified_data, api_key=saved_looky_key)
+            apply_runtime_settings_changes(self._capture, runtime_old_values, new_values, dialog_parent=self)
+            self._changed_settings = {key for key, value in new_values.items() if value != self._initial_values.get(key)}
+            self._saved = True
+        finally:
+            self._saving_settings = False
+        if self._can_continue_saving():
+            self.accept()
 
     def _resolve_pending_process_name(self, pid: int, *, track_by_name: bool) -> str | None:
         raw_name = self._pending_values.get('capture_filter_process_name')

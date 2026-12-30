@@ -173,6 +173,7 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         self._theme_loading_overlay: LoadingOverlay | None = None
         self._pending_live_theme: Theme | None = None
         self._layout_saved = False
+        self._saving_settings = False
         self._reset_layout_button: QPushButton | None = None
         set_live_follow_system_provider(self, self._is_follow_system_checked)
         set_live_follow_system_language_provider(self, self._is_follow_system_language_checked)
@@ -275,10 +276,20 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
             self.cancel_pending_live_theme_switch()
         super().done(result)
 
+    def _can_continue_saving(self) -> bool:
+        """Return `True` when this dialog is still valid and the application is not shutting down."""
+        return isValid(self) and not gui_closed__event.is_set()
+
     @override
     def closeEvent(self, event: QCloseEvent) -> None:
         """Revert any unsaved live-previewed language and theme on discard and persist window geometry."""
-        super().closeEvent(event)
+        if self._saving_settings:
+            if not gui_closed__event.is_set():
+                event.ignore()
+                return
+            event.accept()
+        else:
+            super().closeEvent(event)
         if event.isAccepted():
             self._cancel_background_workers()
             self._save_dialog_layout_once()
