@@ -11,7 +11,7 @@ from session_sniffer.networking.adapters_info import IF_OPER_STATUS_NOT_PRESENT,
 from session_sniffer.networking.exceptions import InterfaceAlreadyExistsError
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
 
 
 # Display values for the Type column in the interface selection dialog.
@@ -184,25 +184,26 @@ class AllInterfaces:
         return None
 
     @classmethod
-    def add_interface(cls, new_interface: Interface) -> Interface:
-        """Add a new interface to the registry or raise if it exists.
+    def replace_all(cls, interfaces: Iterable[Interface]) -> None:
+        """Atomically replace all registered interfaces so concurrent readers never observe an empty registry.
 
         Args:
-            new_interface: The interface object to add.
-
-        Returns:
-            The added interface.
+            interfaces: The full collection of interfaces to register.
 
         Raises:
-            InterfaceAlreadyExistsError: If an interface with the same index already exists.
+            InterfaceAlreadyExistsError: If two interfaces share the same index.
         """
-        if new_interface.identity.index in cls.all_interfaces:
-            raise InterfaceAlreadyExistsError(new_interface.identity.index, new_interface.identity.name)
-
-        cls.all_interfaces[new_interface.identity.index] = new_interface
-        if new_interface.identity.name:
-            cls._name_map[new_interface.identity.name.casefold()] = new_interface.identity.index
-        return new_interface
+        new_interfaces: dict[int, Interface] = {}
+        new_name_map: dict[str, int] = {}
+        for interface in interfaces:
+            idx = interface.identity.index
+            if idx in new_interfaces:
+                raise InterfaceAlreadyExistsError(idx, interface.identity.name)
+            new_interfaces[idx] = interface
+            if interface.identity.name:
+                new_name_map[interface.identity.name.casefold()] = idx
+        cls.all_interfaces = new_interfaces
+        cls._name_map = new_name_map
 
     @classmethod
     def rename_interface(cls, old_name: str, new_name: str) -> None:
@@ -217,5 +218,5 @@ class AllInterfaces:
     @classmethod
     def clear(cls) -> None:
         """Remove all interfaces from the registry."""
-        cls.all_interfaces.clear()
-        cls._name_map.clear()
+        cls.all_interfaces = {}
+        cls._name_map = {}

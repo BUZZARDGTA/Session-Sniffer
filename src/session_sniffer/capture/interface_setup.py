@@ -43,9 +43,11 @@ def populate_network_interfaces_info() -> None:
     adapters = list(get_adapters_info())
 
     if not adapters:
+        AllInterfaces.clear()
         return
 
     classification = get_adapter_classification()
+    built_interfaces: list[Interface] = []
 
     for adapter in adapters:
         classification_value = classification.get(adapter.identity.adapter_guid) if adapter.identity.adapter_guid is not None else None
@@ -58,34 +60,32 @@ def populate_network_interfaces_info() -> None:
         else:
             interface_type = INTERFACE_TYPE_INTERFACE
 
-        interface = AllInterfaces.add_interface(
-            Interface(
-                identity=InterfaceIdentity(
-                    index=adapter.identity.interface_index,
-                    name=adapter.identity.friendly_name,
-                    description=adapter.identity.description,
-                    mac_address=adapter.identity.mac_address,
-                    device_name=None,
-                    vendor_name=(
-                        MacLookup.get_vendor_name(adapter.identity.mac_address)
-                        if adapter.identity.mac_address is not None and is_mac_address(adapter.identity.mac_address)
-                        else None
-                    ),
-                    adapter_guid=adapter.identity.adapter_guid,
+        interface = Interface(
+            identity=InterfaceIdentity(
+                index=adapter.identity.interface_index,
+                name=adapter.identity.friendly_name,
+                description=adapter.identity.description,
+                mac_address=adapter.identity.mac_address,
+                device_name=None,
+                vendor_name=(
+                    MacLookup.get_vendor_name(adapter.identity.mac_address)
+                    if adapter.identity.mac_address is not None and is_mac_address(adapter.identity.mac_address)
+                    else None
                 ),
-                traffic=InterfaceTraffic(
-                    packets_sent=adapter.traffic.packets_sent,
-                    packets_recv=adapter.traffic.packets_recv,
-                    transmit_link_speed=adapter.traffic.transmit_link_speed,
-                    receive_link_speed=adapter.traffic.receive_link_speed,
-                ),
-                ip_enabled=adapter.status.ip_enabled,
-                state=adapter.status.operational_status,
-                media_connect_state=adapter.status.media_connect_state,
-                interface_type=interface_type,
-                ip_addresses=adapter.ipv4_addresses,
-                gateway_addresses=adapter.gateway_addresses,
+                adapter_guid=adapter.identity.adapter_guid,
             ),
+            traffic=InterfaceTraffic(
+                packets_sent=adapter.traffic.packets_sent,
+                packets_recv=adapter.traffic.packets_recv,
+                transmit_link_speed=adapter.traffic.transmit_link_speed,
+                receive_link_speed=adapter.traffic.receive_link_speed,
+            ),
+            ip_enabled=adapter.status.ip_enabled,
+            state=adapter.status.operational_status,
+            media_connect_state=adapter.status.media_connect_state,
+            interface_type=interface_type,
+            ip_addresses=adapter.ipv4_addresses,
+            gateway_addresses=adapter.gateway_addresses,
         )
 
         for neighbor_ip, neighbor_mac in adapter.neighbors:
@@ -100,6 +100,9 @@ def populate_network_interfaces_info() -> None:
                     vendor_name=vendor_name,
                 ),
             )
+        built_interfaces.append(interface)
+
+    AllInterfaces.replace_all(built_interfaces)
 
 
 def get_filtered_capture_interfaces() -> list[tuple[str, str]]:
@@ -129,16 +132,16 @@ def get_filtered_capture_interfaces() -> list[tuple[str, str]]:
 def refresh_available_interfaces() -> list[Interface]:
     """Re-query the OS for network adapters and return capture-capable interfaces.
 
-    Clears the AllInterfaces registry, re-populates it from the network adapter APIs,
+    Atomically replaces the AllInterfaces registry from the network adapter APIs,
     then populates device names.
 
     Returns:
         The updated list of capture-capable Interface objects.
     """
-    AllInterfaces.clear()
     try:
         populate_network_interfaces_info()
     except OSError as e:
+        AllInterfaces.clear()
         logger.warning('Failed to refresh network interfaces: %s', e)
         return []
 
