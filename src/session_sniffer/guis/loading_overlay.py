@@ -190,7 +190,7 @@ class LoadingOverlay(QWidget):
             app_inst.removeEventFilter(self)
             self._app_filter_installed = False
 
-    def present_immediately(self) -> None:
+    def present_immediately(self, *, process_events: bool = True) -> None:
         """Show, raise, and synchronously flush one painted frame before main-thread Qt work."""
         if not isValid(self) or self._closed or not isValid(self._host):
             return
@@ -201,8 +201,9 @@ class LoadingOverlay(QWidget):
         self.show()
         self.raise_()
         self.repaint()
-        _PUMP_STATE.last_pump_at = time.perf_counter()
-        QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
+        if process_events:
+            _PUMP_STATE.last_pump_at = time.perf_counter()
+            QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
 
     @contextmanager
     def suspended(self) -> Generator[None]:
@@ -370,8 +371,11 @@ def run_async_with_loading[T](
 
     Returns a non-blocking cancel handle that dismisses the overlay, interrupts the worker, and suppresses *on_done*.
     """
+    if not isValid(parent) or gui_is_closing():
+        return lambda: None
+
     overlay = LoadingOverlay(parent, title, status)
-    overlay.present_immediately()
+    overlay.present_immediately(process_events=False)
 
     worker = AsyncCallableWorker(work_fn, name='GuiAsyncTask')
     worker_ref = weakref.ref(worker)
