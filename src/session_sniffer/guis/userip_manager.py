@@ -4,7 +4,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, override
 
-from PySide6.QtCore import QModelIndex, QSignalBlocker, QSize, Qt, QUrl
+from PySide6.QtCore import QModelIndex, QSignalBlocker, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QCloseEvent, QColor, QDesktopServices, QIcon, QKeySequence, QResizeEvent, QShortcut, QShowEvent, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -982,8 +982,7 @@ class UserIPDatabasesManager(
         super().showEvent(a0)
         if self._closed:
             self._closed = False
-            self._rebuild_fs_watch()
-            self._refresh_stats()
+            QTimer.singleShot(0, self, self._sync_on_reopen)
         apply_maximize_on_show(self)
         self._adjust_username_column_width()
 

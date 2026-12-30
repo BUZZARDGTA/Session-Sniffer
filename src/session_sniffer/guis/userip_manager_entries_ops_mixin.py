@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QItemSelectionModel, QModelIndex, QPersistentModelIndex, QSignalBlocker, Qt
 from PySide6.QtWidgets import QAbstractItemView, QDialog, QFrame, QInputDialog, QLineEdit, QMessageBox, QTreeView
+from shiboken6 import isValid
 
 from session_sniffer.constants.local import APP_DIR_ROAMING, USERIP_DATABASES_DIR_PATH, USERIP_GROUPS_PATH
 from session_sniffer.constants.standalone import TITLE
@@ -80,6 +81,7 @@ class UserIPEntriesOperationsMixin(QDialog):
     _disk_snapshot: str
     _settings_snapshot: UserIPSettingsModel
     _dirty: bool
+    _closed: bool
     _search_input: QLineEdit
     _settings_container: QFrame
 
@@ -117,7 +119,13 @@ class UserIPEntriesOperationsMixin(QDialog):
         files = [p for p in (*USERIP_DATABASES_DIR_PATH.rglob('*.json'), USERIP_GROUPS_PATH) if p.is_file()]
         self._fs_watcher.watch(files=files, directories=directories)
 
-    def _sync_from_disk(self) -> None:
+    def _sync_on_reopen(self) -> None:
+        """Reconcile open database/global-search views with disk after reopening a closed manager window."""
+        if self._closed or not isValid(self):
+            return
+        self._sync_from_disk(reload_global_only_if_changed=True)
+
+    def _sync_from_disk(self, *, reload_global_only_if_changed: bool = False) -> None:
         """Reconcile the entries view and stats with the current on-disk state."""
         self._refresh_tree_visuals()
         _, databases_rebuilt = update_userip_databases()
@@ -129,7 +137,8 @@ class UserIPEntriesOperationsMixin(QDialog):
         self._refresh_stats()
 
         if self._global_search_active:
-            self._load_all_databases()
+            if not reload_global_only_if_changed or databases_rebuilt or build_version_changed:
+                self._load_all_databases()
             return
         if self._current_path is None:
             return
