@@ -86,7 +86,7 @@ class SessionsLogTab(QWidget):
         """Initialize the sessions log tab for *sessions_dir*."""
         super().__init__(parent)
         self._sessions_dir = sessions_dir
-        self._multi_selected = self._global_search_active = self._global_search_interrupted = False
+        self._multi_selected = self._global_search_active = self._global_search_interrupted = self._cleanup_paused = False
         self._load_requested = self._fs_root_initialized = self._suppress_global_search_start = False
         self._current_rendered_text = ''
         self._global_search_generation = self._loading_spinner_index = self._metadata_generation = 0
@@ -224,9 +224,7 @@ class SessionsLogTab(QWidget):
         """Refresh UI strings and cached session previews after a live language change."""
         self._invalidate_rendered_cache()
         self._search_input.setPlaceholderText(
-            tr('Search across all session JSON files (press Enter)\u2026')
-            if self._global_search_active
-            else tr('Search in displayed file\u2026'),
+            tr('Search across all session JSON files (press Enter)\u2026') if self._global_search_active else tr('Search in displayed file\u2026'),
         )
         with QSignalBlocker(self._search_column_combo):
             for idx in range(self._search_column_combo.count()):
@@ -243,10 +241,15 @@ class SessionsLogTab(QWidget):
         self._open_file_button.setText(f" {tr('Open File')}")
         self._open_file_button.setToolTip(tr('Open the selected log file in the default text editor'))
 
-        if self._load_requested:
+        is_paused = self._watching_stopped or self._cleanup_paused
+        if self._load_requested and not is_paused:
             self.update_dir_metadata()
         if self._global_search_active:
-            if self._search_poll_timer.isActive():
+            if is_paused:
+                self._global_search_interrupted = bool(self._search_input.text())
+                if not self._global_search_interrupted:
+                    self._reset_selection_display()
+            elif self._search_poll_timer.isActive():
                 self._loading_label.setText(self._build_loading_text())
             elif not self._global_search_interrupted:
                 if search_text := self._search_input.text():
@@ -256,8 +259,7 @@ class SessionsLogTab(QWidget):
             return
 
         if self._multi_selected:
-            selected_paths = self._get_selected_tree_paths()
-            if len(selected_paths) > 1:
+            if len(selected_paths := self._get_selected_tree_paths()) > 1:
                 self._apply_multi_selection_ui(selected_paths)
             else:
                 self._reset_selection_display()
@@ -278,16 +280,20 @@ class SessionsLogTab(QWidget):
 
     def start_watching(self) -> None:
         """Resume watching the currently selected session file."""
-        was_stopped = self._watching_stopped
+        was_stopped, self._watching_stopped = self._watching_stopped, False
+        if self._cleanup_paused:
+            return
         if was_stopped:
-            self._watching_stopped = False
             self.update_dir_metadata()
         if self._global_search_interrupted and self._global_search_active and self._search_input.text():
             self._global_search_interrupted = False
             self._start_global_search(self._search_input.text())
-        elif was_stopped and not self._global_search_active and not self._multi_selected and self._selected_path is not None and self._selected_path.is_file():
-            self._file_watcher.watch(files=[self._selected_path])
-            self._on_current_file_changed()
+        elif was_stopped and not self._global_search_active:
+            if self._multi_selected:
+                self._sync_tree_selection()
+            elif self._selected_path is not None and self._selected_path.is_file():
+                self._file_watcher.watch(files=[self._selected_path])
+                self._on_current_file_changed()
 
     def cancel_metadata_scan(self, *, wait_ms: int = 0) -> None:
         """Invalidate and cancel any in-flight sessions directory metadata scan."""
@@ -301,12 +307,16 @@ class SessionsLogTab(QWidget):
 
     def pause_for_cleanup(self) -> None:
         """Pause file watching, global search, and metadata scanning to release directory handles."""
+        self._cleanup_paused = True
         self._file_watcher.stop()
         self._interrupt_global_search()
         self.cancel_metadata_scan(wait_ms=500)
 
-    def resume_after_cleanup(self) -> None:
-        """Re-arm file watching and refresh directory metadata after an external sessions cleanup."""
+    def resume_after_cleanup(self, *, restart_watching: bool = True) -> None:
+        """Clear cleanup pause and optionally re-arm file watching and directory metadata refresh."""
+        self._cleanup_paused = False
+        if not restart_watching or not self._load_requested:
+            return
         self._watching_stopped = True
         self.start_watching()
 
@@ -404,6 +414,8 @@ class SessionsLogTab(QWidget):
 
     def _sync_tree_selection(self) -> None:
         """Synchronize viewer content and action buttons with single or multi-item tree selection."""
+        if self._cleanup_paused:
+            return
         selected_paths = self._get_selected_tree_paths()
         if not selected_paths:
             self._file_watcher.stop()
@@ -526,15 +538,10 @@ class SessionsLogTab(QWidget):
         self._current_file = None
         self._set_viewer_content('', tr(_SINGLE_FILE_VIEWER_PLACEHOLDER))
         total_size, file_count = count_json_files_and_size(folder_path)
-        self._file_info_label.setText(
-            tr_plural(
-                '{name}  (folder)  |  {size}  |  {count} json file',
-                '{name}  (folder)  |  {size}  |  {count} json files',
-                file_count,
-                name=folder_path.name,
-                size=human_readable_size(total_size),
-            ),
-        )
+        self._file_info_label.setText(tr_plural(
+            '{name}  (folder)  |  {size}  |  {count} json file', '{name}  (folder)  |  {size}  |  {count} json files',
+            file_count, name=folder_path.name, size=human_readable_size(total_size),
+        ))
         self._match_label.setText('')
         self._delete_button.setText(f" {tr('Delete Folder')}")
         self._delete_button.setToolTip(tr('Delete the currently selected folder and all its contents'))
@@ -544,7 +551,8 @@ class SessionsLogTab(QWidget):
 
     def _load_file(self, file_path: Path) -> None:
         self._current_file = file_path
-        self._file_watcher.watch(files=[file_path])
+        if not self._watching_stopped and not self._cleanup_paused:
+            self._file_watcher.watch(files=[file_path])
         text = self._render_session_file(file_path)
         if text is None:
             self._current_file = None
@@ -554,12 +562,10 @@ class SessionsLogTab(QWidget):
             return
         self._set_viewer_content(text, tr(_SINGLE_FILE_VIEWER_PLACEHOLDER))
         line_count = text.count('\n') + (1 if text and not text.endswith('\n') else 0)
-        self._file_info_label.setText(
-            tr_plural(
-                '{filename}  |  {size}  |  {count:,} rendered line', '{filename}  |  {size}  |  {count:,} rendered lines',
-                line_count, filename=file_path.name, size=human_readable_size(file_path.stat().st_size),
-            ),
-        )
+        self._file_info_label.setText(tr_plural(
+            '{filename}  |  {size}  |  {count:,} rendered line', '{filename}  |  {size}  |  {count:,} rendered lines',
+            line_count, filename=file_path.name, size=human_readable_size(file_path.stat().st_size),
+        ))
         if self._search_input.text():
             self._on_search_changed(self._search_input.text())
         else:
@@ -799,12 +805,10 @@ class SessionsLogTab(QWidget):
             if result_lines:
                 result_lines.append('')
             result_lines.append(f'── {relative} ──')
-            if line_matches:
-                result_lines.extend(
-                    render_aligned_line_matches(line_matches=line_matches, line_number_width=line_number_width, column_widths_by_length=column_widths_by_length),
-                )
-            else:
-                result_lines.extend(structured_matches)
+            result_lines.extend(
+                render_aligned_line_matches(line_matches=line_matches, line_number_width=line_number_width, column_widths_by_length=column_widths_by_length)
+                if line_matches else structured_matches,
+            )
 
         if not result_lines:
             result_lines = [tr('No matches found for "{query}" in any session JSON file.', query=text)]
@@ -934,8 +938,7 @@ class SessionsLogTab(QWidget):
             dir_sel = len(selected_paths) - file_sel
             if file_sel and dir_sel:
                 confirm_text = tr(
-                    'Delete {files_part}, {folders_part}?\n\nThis cannot be undone.',
-                    files_part=tr_plural('{count} file', '{count} files', file_sel),
+                    'Delete {files_part}, {folders_part}?\n\nThis cannot be undone.', files_part=tr_plural('{count} file', '{count} files', file_sel),
                     folders_part=tr_plural('{count} folder (and all their contents)', '{count} folders (and all their contents)', dir_sel),
                 )
             elif file_sel:
@@ -951,28 +954,27 @@ class SessionsLogTab(QWidget):
 
         self.pause_for_cleanup()
         delete_fn = partial(delete_session_paths, top_paths, protected_active_file=protected_active)
-        _, _, skipped_active, failed_count = (
-            run_blocking_with_loading(self.window(), tr('Deleting Session Logs\u2026'), tr('Removing selected session files and folders\u2026'), delete_fn)
-            if self.isVisible() else delete_fn()
-        )
+        try:
+            _, _, skipped_active, failed_count = run_blocking_with_loading(
+                self.window(), tr('Deleting Session Logs\u2026'), tr('Removing selected session files and folders\u2026'), delete_fn,
+            ) if self.isVisible() else delete_fn()
+        finally:
+            self._cleanup_paused = False
         if not isValid(self):
             return
 
         with self._cache_lock:
             for cached_path in [p for p in self._session_file_cache if not p.exists()]:
                 self._session_file_cache.pop(cached_path, None)
+        self._clear_tree_selection()
         if self._watching_stopped:
             return
-
-        self._clear_tree_selection()
         self.update_dir_metadata()
         if failed_count:
-            QMessageBox.warning(
-                self, TITLE, tr_plural(
-                    'Failed to delete {count} selected item because it is in use or cannot be removed.',
-                    'Failed to delete {count} selected items because they are in use or cannot be removed.', failed_count,
-                ),
-            )
+            QMessageBox.warning(self, TITLE, tr_plural(
+                'Failed to delete {count} selected item because it is in use or cannot be removed.',
+                'Failed to delete {count} selected items because they are in use or cannot be removed.', failed_count,
+            ))
         if skipped_active:
             QMessageBox.information(self, TITLE, tr('The active session log file was kept because GUI session logging is currently enabled.'))
 

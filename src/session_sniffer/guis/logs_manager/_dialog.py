@@ -221,7 +221,7 @@ class LogsManager(QDialog):
     def search_in_sessions_logging(self, text: str) -> None:
         """Switch to the Sessions Logging tab and start a global search for `text`."""
         self._tabs.setCurrentWidget(self._sessions_tab)
-        self._sessions_tab.set_search_global(text, defer_start=self._cleaning_sessions)
+        self._sessions_tab.set_search_global(text, defer_start=self._cleaning_sessions or self._purging or not self._is_actively_visible())
 
     # ------------------------------------------------------------------
     # Clean empty sessions
@@ -251,11 +251,11 @@ class LogsManager(QDialog):
             if not self._is_actively_visible():
                 if self._sessions_tab.is_loaded:
                     self._sessions_tab.stop_watching()
+                self._sessions_tab.resume_after_cleanup(restart_watching=False)
                 return
             files_deleted, folders_deleted = outcome
-            if self._sessions_tab.is_loaded:
-                self._sessions_tab.resume_after_cleanup()
-            else:
+            self._sessions_tab.resume_after_cleanup()
+            if not self._sessions_tab.is_loaded:
                 self._on_tab_changed(self._tabs.currentIndex())
             QMessageBox.information(
                 self,
