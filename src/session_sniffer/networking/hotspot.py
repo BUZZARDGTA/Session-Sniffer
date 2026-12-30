@@ -26,6 +26,7 @@ from session_sniffer.utils import run_elevated_powershell_command
 logger = logging.getLogger(__name__)
 
 _SUBPROCESS_TIMEOUT_SECONDS: Final[float] = 12.0
+_ICS_TIMEOUT_SECONDS: Final[float] = 30.0
 MIN_SSID_LENGTH: Final[int] = 1
 MAX_SSID_LENGTH: Final[int] = 32
 MIN_PASSPHRASE_LENGTH: Final[int] = 8
@@ -293,21 +294,27 @@ def _decode_stream(raw_bytes: bytes) -> str:
             return raw_bytes.decode('utf-8', errors='replace')
 
 
-def _run_elevated_powershell_script(script_text: str) -> tuple[str, str]:
+def _run_elevated_powershell_script(script_text: str, *, timeout_seconds: float) -> tuple[str, str]:
     """Execute a PowerShell script via UAC elevation and return `(stdout_text, stderr_text)`."""
-    with tempfile.TemporaryDirectory(prefix='session_sniffer_ics_') as temp_dir:
+    with tempfile.TemporaryDirectory(prefix='session_sniffer_ics_', ignore_cleanup_errors=True) as temp_dir:
         temp_dir_path = Path(temp_dir)
         script_path = temp_dir_path / 'script.ps1'
         output_path = temp_dir_path / 'output.json'
-        script_path.write_text(script_text, encoding='utf-8')
+        # Write UTF-8 with BOM so Windows PowerShell 5.1 preserves non-ASCII adapter names.
+        script_path.write_text(script_text, encoding='utf-8-sig')
+        # Pre-create the output file as the invoking user so the elevated process overwrites
+        # it in place instead of creating a new file owned by BUILTIN\Administrators (which
+        # would be unreadable to the non-elevated user under Python's 0o700 OWNER RIGHTS ACL).
+        output_path.touch()
         escaped_script = str(script_path).replace("'", "''")
         escaped_output = str(output_path).replace("'", "''")
-        ps_command = f"& '{escaped_script}' | Out-File -FilePath '{escaped_output}' -Encoding utf8"
-        if not run_elevated_powershell_command(ps_command, timeout_ms=int(_SUBPROCESS_TIMEOUT_SECONDS * 1000)):
+        ps_command = f"& '{escaped_script}' | Out-File -LiteralPath '{escaped_output}' -Encoding utf8"
+        if not run_elevated_powershell_command(ps_command, timeout_ms=int(timeout_seconds * 1000)):
             return '', tr('Administrator elevation was declined or failed.')
-        if not output_path.is_file():
+        output_text = output_path.read_text(encoding='utf-8-sig').strip() if output_path.is_file() else ''
+        if not output_text:
             return '', tr('Elevated PowerShell command produced no output.')
-        return output_path.read_text(encoding='utf-8-sig').strip(), ''
+        return output_text, ''
 
 
 def _run_powershell_script(script_text: str, *, elevate: bool = False) -> dict[str, object]:
@@ -315,8 +322,10 @@ def _run_powershell_script(script_text: str, *, elevate: bool = False) -> dict[s
     if sys.platform != 'win32':
         return {'Success': False, 'Error': tr('Hotspot and ICS management is only supported on Windows.')}
 
+    timeout_seconds = _ICS_TIMEOUT_SECONDS if elevate else _SUBPROCESS_TIMEOUT_SECONDS
+
     if elevate and not is_admin():
-        stdout_text, stderr_text = _run_elevated_powershell_script(script_text)
+        stdout_text, stderr_text = _run_elevated_powershell_script(script_text, timeout_seconds=timeout_seconds)
     else:
         command_args = ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script_text]
 
@@ -330,7 +339,7 @@ def _run_powershell_script(script_text: str, *, elevate: bool = False) -> dict[s
                     command_args,
                     stdout=stdout_file,
                     stderr=stderr_file,
-                    timeout=_SUBPROCESS_TIMEOUT_SECONDS,
+                    timeout=timeout_seconds,
                     creationflags=creation_flags,
                     check=False,
                 )
