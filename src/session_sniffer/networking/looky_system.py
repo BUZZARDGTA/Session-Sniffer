@@ -77,33 +77,31 @@ class _CancelStreamError(Exception):
 
 
 class LookyState:
-    """Runtime-only Looky System state derived from token verification.
-
-    Not persisted to `settings.json` — populated by the `looky_core` background thread
-    and read by the GUI to gate Looky-related actions.
-    """
+    """Runtime-only Looky System state derived from token verification (not persisted to `settings.json`)."""
 
     api_access: ClassVar[bool] = False
     user_data: ClassVar[LookyWhoAmI | None] = None
-    verified_api_key: ClassVar[str] = ''
-
-    # Monotonic deadline of the last server-imposed crawler rate limit, so the GUI can show the
-    # remaining cooldown when re-opening the crawler without needlessly re-hitting the API.
+    _verified_snapshot: ClassVar[tuple[str, LookyWhoAmI] | None] = None
     _crawler_cooldown_until: ClassVar[float] = 0.0
 
     @classmethod
     def reset(cls) -> None:
         """Clear verified state (used when no/invalid API key, on errors, or when Looky is disabled)."""
+        cls._verified_snapshot = cls.user_data = None
         cls.api_access = False
-        cls.user_data = None
-        cls.verified_api_key = ''
 
     @classmethod
     def set(cls, user_data: LookyWhoAmI, *, api_key: str) -> None:
         """Apply a successful token-verification response for *api_key*."""
+        cls._verified_snapshot = (api_key.strip(), user_data)
         cls.api_access = user_data.api_access
         cls.user_data = user_data
-        cls.verified_api_key = api_key.strip()
+
+    @classmethod
+    def get_verified_user_data(cls, api_key: str) -> LookyWhoAmI | None:
+        """Atomically return cached `LookyWhoAmI` data only if it was verified for *api_key*."""
+        stripped, snapshot = api_key.strip(), cls._verified_snapshot
+        return snapshot[1] if stripped and snapshot is not None and snapshot[0] == stripped else None
 
     @classmethod
     def record_crawler_cooldown(cls, wait_seconds: int) -> None:
@@ -175,14 +173,11 @@ def extract_rate_limit_wait_seconds(exc: requests.HTTPError) -> int | None:
         else:
             if math.isfinite(header_seconds) and header_seconds > 0:
                 return max(1, int(header_seconds))
-    parsed = _parse_api_error_response(exc)
-    if parsed is None:
+    if (parsed := _parse_api_error_response(exc)) is None:
         return None
     if parsed.retry_after_seconds is not None:
         return parsed.retry_after_seconds
-    if parsed.message is not None and (match := re.search(r'(\d+)\s+second', parsed.message)):
-        return max(1, int(match.group(1)))
-    return None
+    return max(1, int(match.group(1))) if parsed.message is not None and (match := re.search(r'(\d+)\s+second', parsed.message)) else None
 
 
 def is_looky_auth_error(exc: requests.HTTPError) -> bool:
@@ -962,15 +957,16 @@ def watch_instruction_status(
             reconnect_delay, completed = 2, False
             try:
                 sse_headers = {**headers, 'Accept': 'text/event-stream', 'Cache-Control': 'no-cache', 'Pragma': 'no-cache', 'Priority': 'u=4'}
-                sse_url = f'{LOOKY_INSTRUCTION_STATUS_URL}/{context.tracking_id}'
-                with session.get(sse_url, headers=sse_headers, params={'token': context.api_key}, stream=True, timeout=(3.0, 300.0)) as response:
+                with session.get(
+                    f'{LOOKY_INSTRUCTION_STATUS_URL}/{context.tracking_id}', headers=sse_headers, params={'token': context.api_key}, stream=True, timeout=(3.0, 300.0),
+                ) as response:
                     if on_response is not None:
                         on_response(response)
                     response.raise_for_status()
                     for raw_line in response.iter_lines():
                         check_cancel()
                         line = raw_line.decode('utf-8') if isinstance(raw_line, bytes) else raw_line
-                        if not line or not line.startswith('data: '):
+                        if not line.startswith('data: '):
                             continue
                         event = LookyInstructionStatusEvent.model_validate_json(line[6:])
                         yield event.data.status, event.data.result

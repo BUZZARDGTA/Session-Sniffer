@@ -355,7 +355,7 @@ class _LanguageComboBox(QComboBox):
         """Populate remaining flag icons in small event-loop slices so opening Settings stays responsive."""
         self._pending_flag_indices = indices
         if self._pending_flag_indices:
-            QTimer.singleShot(0, self._populate_next_flag_batch)
+            QTimer.singleShot(0, self, self._populate_next_flag_batch)
 
     def _populate_next_flag_batch(self) -> None:
         if not isValid(self) or not self._pending_flag_indices:
@@ -365,7 +365,7 @@ class _LanguageComboBox(QComboBox):
         for index in batch:
             self.apply_flag_icon_for_index(index)
         if self._pending_flag_indices:
-            QTimer.singleShot(0, self._populate_next_flag_batch)
+            QTimer.singleShot(0, self, self._populate_next_flag_batch)
 
     @override
     def showPopup(self) -> None:

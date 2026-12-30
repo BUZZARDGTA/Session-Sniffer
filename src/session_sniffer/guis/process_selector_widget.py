@@ -377,6 +377,7 @@ class ProcessSelectorWidget(QWidget):
     def _on_before_combo_popup(self) -> None:
         """Ensure the dropdown is populated before displaying the popup without blocking when freshly scanned."""
         if self._last_scan_monotonic > 0.0 and (time.monotonic() - self._last_scan_monotonic) < _POPUP_REFRESH_TTL_SECONDS:
+            self.cancel_pending_scan()
             return
         self.refresh_process_list(async_scan=False)
 
@@ -645,7 +646,8 @@ class ProcessSelectorWidget(QWidget):
         self._user_interacted = True
         self._specific_process_requested = True
         self.sync_scope_state()
-        self.refresh_process_list(show_overlay=False)
+        if self._last_scan_monotonic <= 0.0 or (time.monotonic() - self._last_scan_monotonic) >= _POPUP_REFRESH_TTL_SECONDS:
+            self.refresh_process_list(show_overlay=False)
 
     def _on_browse_clicked(self) -> None:
         """Open the target process selection dialog and update combo if changed."""

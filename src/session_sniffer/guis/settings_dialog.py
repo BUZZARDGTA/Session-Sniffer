@@ -143,10 +143,9 @@ class SettingsDialog(
         self._process_values_overridden = self._awaiting_initial_process_baseline = False
         self._manual_gui_language: str = normalize_language_code(Settings.gui_language) or 'en'
         initial_looky_key = (Settings.looky_api_key or '').strip()
-        live_looky_data = LookyState.user_data
-        looky_matches_live = bool(initial_looky_key) and live_looky_data is not None and LookyState.verified_api_key == initial_looky_key
-        self._last_verified_key: str = initial_looky_key if looky_matches_live else ''
-        self._looky_verified_data = live_looky_data if looky_matches_live else None
+        live_looky_data = LookyState.get_verified_user_data(initial_looky_key)
+        self._last_verified_key: str = initial_looky_key if live_looky_data is not None else ''
+        self._looky_verified_data = live_looky_data
         self._verify_worker = None
         self._verify_debounce: QTimer = QTimer(self)
         self._verify_debounce.setSingleShot(True)
@@ -716,7 +715,8 @@ class SettingsDialog(
 
         if (looky_error := self._verify_looky_api_key_for_save(new_values)) is not None:
             self.select_category('GTA V')
-            QMessageBox.critical(self, TITLE, looky_error)
+            self._show_looky_verify_error(looky_error[1])
+            QMessageBox.critical(self, TITLE, looky_error[0])
             return
 
         live_process_pid = Settings.capture_filter_process_pid
@@ -941,10 +941,14 @@ class SettingsDialog(
         if key == 'capture_filter_process_pid':
             if isinstance(widget, ProcessSelectorWidget):
                 current_name, track_by_name = widget.process_name(), widget.track_by_name
+                original_name = self._old_values.get('capture_filter_process_name')
             else:
                 track_by_name = bool(self._pending_values.get('capture_filter_process_track_by_name'))
                 current_name = self._resolve_pending_process_name(current_value if isinstance(current_value, int) else 0, track_by_name=track_by_name)
-            original_name = self._old_values.get('capture_filter_process_name')
+                old_pid = original_value if isinstance(original_value, int) else 0
+                old_track_by_name = bool(self._old_values.get('capture_filter_process_track_by_name'))
+                raw_original_name = self._old_values.get('capture_filter_process_name')
+                original_name = raw_original_name if isinstance(raw_original_name, str) and (old_pid > 0 or old_track_by_name) else None
             same_tracked_name = isinstance(current_name, str) and isinstance(original_name, str) and matches_process_name(current_name, original_name)
             if (
                 bool(self._old_values.get('capture_filter_process_track_by_name'))

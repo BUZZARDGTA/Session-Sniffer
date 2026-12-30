@@ -382,13 +382,22 @@ class SettingsDialogLookyMixin(QDialog):
         pending_key = raw_pending.strip() if isinstance(raw_pending, str) else ''
         if pending_key and pending_key == self._last_verified_key and self._looky_verified_data is not None:
             return
-        live_looky_data = LookyState.user_data
-        if pending_key and live_looky_data is not None and LookyState.verified_api_key == pending_key:
+        live_looky_data = LookyState.get_verified_user_data(pending_key)
+        if live_looky_data is not None:
             self._last_verified_key = pending_key
             self._looky_verified_data = live_looky_data
         else:
             self._last_verified_key = ''
             self._looky_verified_data = None
+
+    def _show_looky_verify_error(self, error_message: str) -> None:
+        """Display a Looky verification error and cancel any debounced re-verification triggered by lazy tab build."""
+        self._cancel_looky_verify_worker()
+        self._looky_verifying = False
+        if hasattr(self, '_looky_verify_status_label'):
+            self._looky_verify_status_label.setText(error_message)
+            self._looky_verify_status_label.setVisible(True)
+            self._looky_card_forms_container.setVisible(False)
 
     def _on_looky_api_key_changed(self, text: str) -> None:
         """Show/hide Account Information and schedule a debounced verify when the key changes."""
@@ -522,12 +531,12 @@ class SettingsDialogLookyMixin(QDialog):
             with QSignalBlocker(api_key_widget):
                 api_key_widget.clear()
 
-    def _handle_rejected_looky_key_for_save(self, new_values: dict[str, SettingValue], error_message: str, *, is_gta5: bool) -> str | None:
-        """Clear a hidden rejected key when GTA V is inactive, or return a localized save-blocking error message."""
+    def _handle_rejected_looky_key_for_save(self, new_values: dict[str, SettingValue], error_message: str, *, is_gta5: bool) -> tuple[str, str] | None:
+        """Clear a hidden rejected key when GTA V is inactive, or return `(dialog_error, status_error)`."""
         if not is_gta5:
             self._clear_hidden_invalid_looky_key(new_values)
             return None
-        return tr('Looky System API Key: {error}\n\nEnter a valid API key or clear the field before saving.', error=error_message)
+        return tr('Looky System API Key: {error}\n\nEnter a valid API key or clear the field before saving.', error=error_message), error_message
 
     def _handle_verify_exception_for_save(
         self,
@@ -537,18 +546,21 @@ class SettingsDialogLookyMixin(QDialog):
         *,
         is_gta5: bool,
         key_changed: bool,
-    ) -> str | None:
-        """Record a verification failure during Save and return a save-blocking error message when appropriate."""
+    ) -> tuple[str, str] | None:
+        """Record a verification failure during Save and return `(dialog_error, status_error)` when save should be blocked."""
         error_message, is_auth_error = _format_looky_verify_error(exc)
         self._on_verify_failed(_LookyVerifyFailure(api_key=api_key, error=error_message, is_auth_error=is_auth_error))
         if is_auth_error:
             return self._handle_rejected_looky_key_for_save(new_values, error_message, is_gta5=is_gta5)
         if is_gta5 and key_changed:
-            return tr('Looky System API Key could not be verified ({error}).\n\nPlease try again or clear the field before saving.', error=error_message)
+            return (
+                tr('Looky System API Key could not be verified ({error}).\n\nPlease try again or clear the field before saving.', error=error_message),
+                error_message,
+            )
         return None
 
-    def _verify_looky_api_key_for_save(self, new_values: dict[str, SettingValue]) -> str | None:
-        """Ensure any non-empty Looky API key is verified before saving; return an error message to block Save."""
+    def _verify_looky_api_key_for_save(self, new_values: dict[str, SettingValue]) -> tuple[str, str] | None:
+        """Ensure any non-empty Looky API key is verified before saving; return `(dialog_error, status_error)` to block Save."""
         raw_key = new_values.get('looky_api_key')
         api_key = raw_key.strip() if isinstance(raw_key, str) else ''
         if not api_key or (api_key == self._last_verified_key and self._looky_verified_data is not None):
