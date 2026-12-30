@@ -715,7 +715,7 @@ class SettingsDialog(
             QMessageBox.critical(self, TITLE, '\n\n'.join(errors))
             return
 
-        self._saving_settings = True
+        saving_during_shutdown = self._begin_saving()
         try:
             if (looky_error := self._verify_looky_api_key_for_save(new_values)) is not None:
                 if self._can_continue_saving():
@@ -757,21 +757,21 @@ class SettingsDialog(
             if self._pending_webhook_message_ids_reset:
                 Settings.discord_webhook_message_ids = self._old_values['discord_webhook_message_ids'] = None
                 self._pending_webhook_message_ids_reset = False
-
             self.cancel_pending_live_theme_switch()
             self._cancel_background_workers()
             Settings.rewrite_settings_file()
-            saved_looky_key = new_values.get('looky_api_key')
-            if not isinstance(saved_looky_key, str) or not saved_looky_key or not bool(new_values.get('looky_enabled')) or new_values.get('capture_feature_set') != 'GTA V':
-                LookyState.reset()
-            elif saved_looky_key.strip() == self._last_verified_key and self._looky_verified_data is not None:
-                LookyState.set(self._looky_verified_data, api_key=saved_looky_key)
-            apply_runtime_settings_changes(self._capture, runtime_old_values, new_values, dialog_parent=self)
+            if not saving_during_shutdown:
+                saved_looky_key = new_values.get('looky_api_key')
+                if not isinstance(saved_looky_key, str) or not saved_looky_key or not bool(new_values.get('looky_enabled')) or new_values.get('capture_feature_set') != 'GTA V':
+                    LookyState.reset()
+                elif saved_looky_key.strip() == self._last_verified_key and self._looky_verified_data is not None:
+                    LookyState.set(self._looky_verified_data, api_key=saved_looky_key)
+                apply_runtime_settings_changes(self._capture, runtime_old_values, new_values, dialog_parent=self)
             self._changed_settings = {key for key, value in new_values.items() if value != self._initial_values.get(key)}
             self._saved = True
         finally:
-            self._saving_settings = False
-        if self._can_continue_saving():
+            self._end_saving()
+        if self._can_accept_after_save():
             self.accept()
 
     def _resolve_pending_process_name(self, pid: int, *, track_by_name: bool) -> str | None:

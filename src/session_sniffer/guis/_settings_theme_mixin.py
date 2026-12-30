@@ -174,6 +174,7 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         self._pending_live_theme: Theme | None = None
         self._layout_saved = False
         self._saving_settings = False
+        self._saving_during_shutdown = False
         self._reset_layout_button: QPushButton | None = None
         set_live_follow_system_provider(self, self._is_follow_system_checked)
         set_live_follow_system_language_provider(self, self._is_follow_system_language_checked)
@@ -276,7 +277,22 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
             self.cancel_pending_live_theme_switch()
         super().done(result)
 
+    def _begin_saving(self) -> bool:
+        """Mark a save in progress and return whether app shutdown was already underway."""
+        self._saving_settings = True
+        self._saving_during_shutdown = gui_closed__event.is_set()
+        return self._saving_during_shutdown
+
+    def _end_saving(self) -> None:
+        """Clear in-progress save tracking flags."""
+        self._saving_settings = False
+        self._saving_during_shutdown = False
+
     def _can_continue_saving(self) -> bool:
+        """Return `True` when this dialog is still valid and not interrupted by an external shutdown."""
+        return isValid(self) and (self._saving_during_shutdown or not gui_closed__event.is_set())
+
+    def _can_accept_after_save(self) -> bool:
         """Return `True` when this dialog is still valid and the application is not shutting down."""
         return isValid(self) and not gui_closed__event.is_set()
 
@@ -284,7 +300,7 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
     def closeEvent(self, event: QCloseEvent) -> None:
         """Revert any unsaved live-previewed language and theme on discard and persist window geometry."""
         if self._saving_settings:
-            if not gui_closed__event.is_set():
+            if self._saving_during_shutdown or not gui_closed__event.is_set():
                 event.ignore()
                 return
             event.accept()
@@ -297,6 +313,8 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
                 self._revert_live_language_to_persisted()
                 self._revert_live_theme_to_persisted()
                 self._revert_live_christmas_snowfall_to_persisted()
+            elif gui_closed__event.is_set():
+                self.cancel_pending_live_theme_switch()
 
     def _update_restart_notice(self, *_args: object) -> None:
         """Update visibility of the packet capture restart notice banner."""
