@@ -531,8 +531,9 @@ def update_userip_databases(*, blocking: bool = True) -> tuple[float, bool]:
 def rebuild_userip_databases() -> None:
     """Rebuild in-memory UserIP lookup indexes under lock and republish the lock-free snapshot."""
     with _update_userip_databases_lock:
-        UserIPDatabases.build()
-        _publish_userip_cache_snapshot()
+        if not _update_userip_databases_locked()[1]:
+            UserIPDatabases.build()
+            _publish_userip_cache_snapshot()
 
 
 def get_userip_database_snapshot(*, allow_refresh: bool = True) -> UserIPDatabaseSnapshot:
