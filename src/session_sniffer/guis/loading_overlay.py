@@ -188,7 +188,7 @@ class LoadingOverlay(QWidget):
 
     def tick_frame(self) -> None:
         """Immediately advance and paint one spinner frame on this overlay."""
-        if not isValid(self) or self._closed or not self.isVisible():
+        if not isValid(self) or self._closed or not self.isVisible() or self.window().isMinimized():
             return
         self.raise_()
         self._spinner.advance(immediate=True)
@@ -215,7 +215,8 @@ class LoadingOverlay(QWidget):
         self._set_app_key_filter(enabled=True)
         self.show()
         self.raise_()
-        self.repaint()
+        if self.isVisible() and not self.window().isMinimized():
+            self.repaint()
         if process_events:
             _PUMP_STATE.last_pump_at = time.perf_counter()
             QApplication.processEvents(QEventLoop.ProcessEventsFlag.ExcludeUserInputEvents)
@@ -223,13 +224,13 @@ class LoadingOverlay(QWidget):
     @contextmanager
     def suspended(self) -> Generator[None]:
         """Temporarily hide this overlay while displaying an interactive modal prompt."""
-        was_visible = isValid(self) and not self._closed and self.isVisible()
-        if was_visible:
+        was_active = isValid(self) and not self._closed and not self.isHidden()
+        if was_active:
             self.hide()
         try:
             yield
         finally:
-            if was_visible:
+            if was_active:
                 self.present_immediately()
 
     def run_with_spinner[**P, T](self, fn: Callable[P, T], /, *args: P.args, **kwargs: P.kwargs) -> T:
@@ -264,12 +265,12 @@ class LoadingOverlay(QWidget):
         self._set_app_key_filter(enabled=True)
         if isValid(self._host):
             self.setGeometry(self._host.rect())
-        if not self._timer.isActive():
+        if not self._timer.isActive() and not self.window().isMinimized():
             self._timer.start()
 
     def _should_block_key_event(self, watched: QObject, event_type: QEvent.Type) -> bool:
         """Return `True` when *event_type* is a key or shortcut event targeting this overlay's active host."""
-        if event_type not in _BLOCKED_KEY_EVENTS or self._closed or not isValid(self) or not self.isVisible():
+        if event_type not in _BLOCKED_KEY_EVENTS or self._closed or not isValid(self) or self.isHidden():
             return False
         if not isValid(self._host):
             return False
@@ -290,8 +291,9 @@ class LoadingOverlay(QWidget):
                 self.setGeometry(self._host.rect())
         elif watched is self:
             if event_type == QEvent.Type.Hide and isValid(self):
-                _ACTIVE_OVERLAYS.discard(self)
-                self._set_app_key_filter(enabled=False)
+                if self.isHidden():
+                    _ACTIVE_OVERLAYS.discard(self)
+                    self._set_app_key_filter(enabled=False)
                 self._timer.stop()
             elif event_type in (QEvent.Type.MouseButtonDblClick, QEvent.Type.Wheel):
                 return True
@@ -324,12 +326,16 @@ class LoadingOverlay(QWidget):
 
 
 def has_active_loading_overlay(host: QWidget | None = None) -> bool:
-    """Return `True` when an active `LoadingOverlay` is visible (optionally scoped to *host*'s window)."""
-    target_window = host.window() if host is not None and isValid(host) else None
+    """Return `True` when an active `LoadingOverlay` is running (optionally scoped to *host*'s window)."""
+    target_window: QWidget | None = None
+    if host is not None:
+        if not isValid(host):
+            return False
+        target_window = host.window()
     return any(
         isValid(ov)
         and not ov.is_closed
-        and ov.isVisible()
+        and not ov.isHidden()
         and (target_window is None or ov.is_hosted_in_window(target_window))
         for ov in list(_ACTIVE_OVERLAYS)
     )
@@ -348,7 +354,7 @@ def pump_active_loading_overlays(*, force: bool = False) -> None:
     _PUMP_STATE.last_pump_at = now
     any_visible = False
     for overlay in list(_ACTIVE_OVERLAYS):
-        if isValid(overlay) and not overlay.is_closed and overlay.isVisible():
+        if isValid(overlay) and not overlay.is_closed and overlay.isVisible() and not overlay.window().isMinimized():
             overlay.tick_frame()
             any_visible = True
     if any_visible:
