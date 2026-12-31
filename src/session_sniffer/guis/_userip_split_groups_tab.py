@@ -77,6 +77,7 @@ if TYPE_CHECKING:
     from collections.abc import Set as AbstractSet
 
     from session_sniffer.models import GUIState
+    from session_sniffer.player.userip_loader import UserIPDatabaseSnapshot
 
 NO_USERNAME_ROLE = Qt.ItemDataRole.UserRole + 1
 DATABASE_COLUMN, IP_RANGE_COLUMN, USERNAMES_COLUMN, NOTES_COLUMN, SOURCE_COLUMN = 0, 1, 2, 3, 4
@@ -561,19 +562,19 @@ class SplitGroupsSnapshot(NamedTuple):
     details_by_side: dict[_SplitSide, SideDetails]
 
 
-def build_split_groups_snapshot(*, include_disabled: bool, allow_refresh: bool = True) -> SplitGroupsSnapshot:
+def build_split_groups_snapshot(*, include_disabled: bool, allow_refresh: bool = True, snapshot: UserIPDatabaseSnapshot | None = None) -> SplitGroupsSnapshot:
     """Compute split account groups and per-side details off the GUI thread."""
-    groups, disabled_dbs = collect_split_account_groups(include_disabled=include_disabled, allow_refresh=allow_refresh)
-    entries_by_db: dict[Path, list[UserIPEntryModel]] = {}
+    groups, disabled_dbs = collect_split_account_groups(include_disabled=include_disabled, allow_refresh=allow_refresh, snapshot=snapshot)
+    entries_by_db: dict[Path, Sequence[UserIPEntryModel]] = {}
     sides_per_group: list[list[_SplitSide]] = []
     details_by_side: dict[_SplitSide, SideDetails] = {}
     for group in groups:
-        group_sides = _build_group_sides(group)
+        sides_per_group.append(group_sides := _build_group_sides(group))
         for side in group_sides:
             if (entries := entries_by_db.get(side.db_path)) is None:
-                entries = entries_by_db[side.db_path] = load_userip_database_model(side.db_path).entries
+                cached = snapshot.entries_for(side.db_path) if snapshot is not None else None
+                entries = entries_by_db[side.db_path] = cached if cached is not None else load_userip_database_model(side.db_path).entries
             details_by_side[side] = _aggregate_split_side(entries, side)
-        sides_per_group.append(group_sides)
     return SplitGroupsSnapshot(groups, disabled_dbs, sides_per_group, details_by_side)
 
 

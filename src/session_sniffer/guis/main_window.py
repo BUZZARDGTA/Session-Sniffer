@@ -48,7 +48,8 @@ from session_sniffer.player.combo_rules import ComboRulesManager
 from session_sniffer.player.detections import GUIDetectionSettings
 from session_sniffer.player.registry import PlayersRegistry, SessionTracker
 from session_sniffer.player.session_host import SessionHost
-from session_sniffer.player.userip import UserIPDatabases, gui_dispatcher
+from session_sniffer.player.userip import gui_dispatcher
+from session_sniffer.player.userip_loader import rebuild_userip_databases
 from session_sniffer.rdr2.suspend_manager import RDR2SuspendManager
 from session_sniffer.rendering_core.events import wake_rendering_core
 from session_sniffer.rendering_core.status_bar_renderer import build_gui_status_sections, reset_status_bar_latency
@@ -703,7 +704,7 @@ class MainWindow(LookyMixin, GameMixin, StatsMixin, FilesMixin, ShortcutsMixin, 
         if changed is None and self._settings_dialog_window is not None:
             changed = self._settings_dialog_window.changed_settings
         if changed is None or 'userip_sync_known_alts' in changed:
-            UserIPDatabases.build()
+            rebuild_userip_databases()
             self._connected.table_view.viewport().update()
             self._disconnected.table_view.viewport().update()
         if changed is None or 'userip_auto_feed_from_usernames' in changed:

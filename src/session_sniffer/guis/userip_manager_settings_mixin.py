@@ -59,7 +59,7 @@ from session_sniffer.guis.utils import scale_by_ui
 from session_sniffer.guis.window_layout import clear_table_layout
 from session_sniffer.i18n import tr
 from session_sniffer.models.userip_settings_model import DEFAULT_USERIP_FILES_SETTINGS, UserIPSettingsModel
-from session_sniffer.player.userip_loader import get_cached_userip_database_settings, get_cached_userip_databases
+from session_sniffer.player.userip_loader import get_cached_userip_database_settings, get_userip_database_snapshot
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings import Settings
 from session_sniffer.text_utils import DEFAULT_MANUAL_SUSPEND_DURATION_SECONDS
@@ -118,9 +118,12 @@ class _UserIPStatsWorker(CrashingQThread):
     @override
     def _run(self) -> None:
         USERIP_DATABASES_DIR_PATH.mkdir(parents=True, exist_ok=True)
+        snapshot = get_userip_database_snapshot(allow_refresh=True)
+        if self.isInterruptionRequested():
+            return
         total_files, total_entries = 0, 0
         unique_ips, unique_usernames = set[str](), set[str]()
-        for _json_path, entries in get_cached_userip_databases():
+        for _json_path, entries in snapshot.iter_databases():
             if self.isInterruptionRequested():
                 return
             total_files += 1
@@ -130,7 +133,7 @@ class _UserIPStatsWorker(CrashingQThread):
                 unique_usernames.add(entry.username.casefold())
         if self.isInterruptionRequested():
             return
-        conflicts_n, split_n = count_userip_resolver_issues()
+        conflicts_n, split_n = count_userip_resolver_issues(snapshot=snapshot)
         if not self.isInterruptionRequested():
             self.stats_ready.emit((total_files, total_entries, len(unique_usernames), len(unique_ips), conflicts_n, split_n))
 

@@ -56,11 +56,21 @@ type _PublishedCacheEntry = tuple[FileSignature, UserIPSettingsModel, bool, tupl
 
 
 @dataclass(frozen=True, slots=True)
-class _PublishedUserIPSnapshot:
+class UserIPDatabaseSnapshot:
+    """Immutable point-in-time snapshot of parsed UserIP databases, enabled paths, and conflicts."""
+
     build_version: int
     databases: dict[Path, _PublishedCacheEntry]
     enabled_paths: tuple[Path, ...]
     conflicts: tuple[UserIPConflict, ...]
+
+    def entries_for(self, db_path: Path) -> tuple[UserIPEntryModel, ...] | None:
+        """Return cached entries for *db_path* from this snapshot, or `None` if absent."""
+        return cached[3] if (cached := self.databases.get(_normalize_db_key(db_path))) is not None else None
+
+    def iter_databases(self) -> list[tuple[Path, tuple[UserIPEntryModel, ...]]]:
+        """Return sorted `(db_path, entries)` pairs from this snapshot."""
+        return [(path, entry[3]) for path, entry in sorted(self.databases.items())]
 
 
 _update_userip_databases_lock = RLock()
@@ -69,7 +79,7 @@ _last_in_app_db_digests: dict[Path, bytes] = {}
 _last_userip_groups_token: list[tuple[int, FileSignature | None]] = []
 _parsed_userip_databases: dict[Path, tuple[UserIPSettings, list[UserIPEntryModel]]] = {}
 _parsed_userip_settings_models: dict[Path, UserIPSettingsModel] = {}
-_published_userip_snapshot: list[_PublishedUserIPSnapshot] = [_PublishedUserIPSnapshot(0, {}, (), ())]
+_published_userip_snapshot: list[UserIPDatabaseSnapshot] = [UserIPDatabaseSnapshot(0, {}, (), ())]
 _pending_in_app_prev_entries: dict[Path, list[UserIPEntryModel] | None] = {}
 _in_app_rebuild_pending: list[bool] = [False]
 _db_username_variants_cache: list[dict[str, set[str]] | None] = [None]
@@ -84,16 +94,21 @@ def _evict_cached_userip_paths(*paths: Path) -> None:
         _parsed_userip_settings_models.pop(path, None)
 
 
-def _publish_userip_cache_snapshot() -> None:
-    """Atomically publish a lock-free read snapshot of all parsed databases (caller must hold `_update_userip_databases_lock`)."""
+def _build_userip_cache_snapshot_locked() -> UserIPDatabaseSnapshot:
+    """Build an immutable read snapshot of all parsed databases (caller must hold `_update_userip_databases_lock`)."""
     databases = {
         path: (sig, settings_model, settings.enabled, tuple(entries))
         for path, (settings, entries) in _parsed_userip_databases.items()
         if (settings_model := _parsed_userip_settings_models.get(path)) is not None and (sig := _last_userip_db_mod_times.get(path)) is not None
     }
-    _published_userip_snapshot[0] = _PublishedUserIPSnapshot(
+    return UserIPDatabaseSnapshot(
         UserIPDatabases.build_version, databases, tuple(UserIPDatabases.get_userip_database_filepaths()), tuple(UserIPDatabases.get_conflicts()),
     )
+
+
+def _publish_userip_cache_snapshot() -> None:
+    """Atomically publish a lock-free read snapshot of all parsed databases (caller must hold `_update_userip_databases_lock`)."""
+    _published_userip_snapshot[0] = _build_userip_cache_snapshot_locked()
 
 
 def _invalidate_db_username_variants_cache() -> None:
@@ -513,6 +528,32 @@ def update_userip_databases(*, blocking: bool = True) -> tuple[float, bool]:
         return _update_userip_databases_locked()
 
 
+def rebuild_userip_databases() -> None:
+    """Rebuild in-memory UserIP lookup indexes under lock and republish the lock-free snapshot."""
+    with _update_userip_databases_lock:
+        UserIPDatabases.build()
+        _publish_userip_cache_snapshot()
+
+
+def get_userip_database_snapshot(*, allow_refresh: bool = True) -> UserIPDatabaseSnapshot:
+    """Return an atomic immutable snapshot of parsed UserIP databases, optionally refreshing under lock first."""
+    if allow_refresh:
+        with _update_userip_databases_lock:
+            update_userip_databases()
+            snap = _published_userip_snapshot[0]
+            return snap if snap.databases or not _parsed_userip_databases else _build_userip_cache_snapshot_locked()
+    snap = _published_userip_snapshot[0]
+    if snap.databases or not UserIPDatabases.userip_databases:
+        return snap
+    databases = {
+        _normalize_db_key(db.db_path): ((0, 0, 0, 0), UserIPSettingsModel(ENABLED=db.settings.enabled), db.settings.enabled, (*db.single_entries, *db.range_entries))
+        for db in UserIPDatabases.userip_databases
+    }
+    return UserIPDatabaseSnapshot(
+        UserIPDatabases.build_version, databases, tuple(UserIPDatabases.get_userip_database_filepaths()), tuple(UserIPDatabases.get_conflicts()),
+    )
+
+
 def get_cached_userip_usernames() -> list[str]:
     """Return all non-empty usernames currently cached across parsed UserIP databases without blocking."""
     if snapshot := _published_userip_snapshot[0].databases:
@@ -522,20 +563,10 @@ def get_cached_userip_usernames() -> list[str]:
 
 def get_cached_userip_databases(*, allow_refresh: bool = True, enabled_only: bool = False) -> list[tuple[Path, list[UserIPEntryModel]]]:
     """Return `(database_path, entries)` pairs from cached UserIP databases."""
-    if not allow_refresh:
-        snap = _published_userip_snapshot[0]
-        if snap.databases:
-            if enabled_only:
-                return [(p, list(e[3])) for p in snap.enabled_paths if (e := snap.databases.get(_normalize_db_key(p))) is not None]
-            return [(p, list(entries)) for p, (_, _, _, entries) in sorted(snap.databases.items())]
-        dbs = [(db.db_path, [*db.single_entries, *db.range_entries]) for db in UserIPDatabases.userip_databases]
-        return dbs if enabled_only else sorted(dbs, key=lambda item: item[0])
-    with _update_userip_databases_lock:
-        update_userip_databases()
-        if enabled_only:
-            enabled_paths = _published_userip_snapshot[0].enabled_paths or tuple(UserIPDatabases.get_userip_database_filepaths())
-            return [(p, list(parsed[1])) for p in enabled_paths if (parsed := _parsed_userip_databases.get(_normalize_db_key(p))) is not None]
-        return [(path, list(entries)) for path, (_, entries) in sorted(_parsed_userip_databases.items())]
+    snap = get_userip_database_snapshot(allow_refresh=allow_refresh)
+    if enabled_only:
+        return [(p, list(entries)) for p in snap.enabled_paths if (entries := snap.entries_for(p)) is not None]
+    return [(p, list(entries)) for p, entries in snap.iter_databases()]
 
 
 def _get_cached_userip_pair_nonblocking(db_path: Path) -> tuple[UserIPSettingsModel, tuple[UserIPEntryModel, ...]] | None:
@@ -586,12 +617,7 @@ def _load_raw_userip_db(db_path: Path, *, action_label: str) -> tuple[UserIPSett
 
 
 def _write_userip_db(
-    db_path: Path,
-    settings: UserIPSettingsModel,
-    entries: list[UserIPEntryModel],
-    *,
-    action_label: str,
-    sync_groups: bool = True,
+    db_path: Path, settings: UserIPSettingsModel, entries: list[UserIPEntryModel], *, action_label: str, sync_groups: bool = True,
 ) -> bool:
     """Serialize and write a UserIP database file, updating in-memory caches in-place when available."""
     serialized = UserIPDatabaseFile(settings=settings, entries=entries).serialize_to_json()
@@ -646,14 +672,12 @@ def find_userip_insert_index(entries: Sequence[UserIPEntryModel], username: str,
 
 def append_userip_entry_if_missing(db_path: Path, username: str, ip: str, *, is_looky: bool = False) -> bool:
     """Append a `{username, ip}` entry to the UserIP `.json` database file if not already covered."""
-    cleaned_username = username.strip()
-    cleaned_ip = ip.strip()
+    cleaned_username, cleaned_ip = username.strip(), ip.strip()
     if not cleaned_username or not cleaned_ip or not db_path.is_file():
         return False
 
     with _update_userip_databases_lock:
-        loaded = _load_raw_userip_db(db_path, action_label='auto-feed')
-        if loaded is None:
+        if (loaded := _load_raw_userip_db(db_path, action_label='auto-feed')) is None:
             return False
         validated_settings, entries = loaded
         username_cf = cleaned_username.casefold()
@@ -664,11 +688,7 @@ def append_userip_entry_if_missing(db_path: Path, username: str, ip: str, *, is_
         return _write_userip_db(db_path, validated_settings, entries, action_label='auto-feed')
 
 
-def _update_matching_userip_entries(
-    db_path: Path,
-    ip_address: str,
-    apply_update: Callable[[UserIPEntryModel], UserIPEntryModel],
-) -> UserIP | None:
+def _update_matching_userip_entries(db_path: Path, ip_address: str, apply_update: Callable[[UserIPEntryModel], UserIPEntryModel]) -> UserIP | None:
     """Rewrite every entry in `db_path` whose IP or range covers `ip_address` through `apply_update`."""
     cleaned_ip = ip_address.strip()
     if not cleaned_ip or not db_path.is_file():
@@ -677,8 +697,7 @@ def _update_matching_userip_entries(
     modified = False
     key = _normalize_db_key(db_path)
     with _update_userip_databases_lock:
-        loaded = _load_raw_userip_db(db_path, action_label='player activity')
-        if loaded is None:
+        if (loaded := _load_raw_userip_db(db_path, action_label='player activity')) is None:
             return None
         validated_settings, entries = loaded
         for idx, entry in enumerate(entries):
@@ -903,7 +922,7 @@ def move_userip_entries_to_database(
 
 
 def _read_db_entry_pairs(
-    db_path: Path, cached_by_key: Mapping[Path, tuple[bool, list[UserIPEntryModel]]], *, allow_disk_fallback: bool = True,
+    db_path: Path, cached_by_key: Mapping[Path, tuple[bool, Sequence[UserIPEntryModel]]], *, allow_disk_fallback: bool = True,
 ) -> tuple[bool, list[tuple[str, str]]]:
     """Return `(is_enabled, [(username, ip), ...])` for *db_path* from cache or disk."""
     if (cached := cached_by_key.get(_normalize_db_key(db_path))) is not None:
@@ -913,38 +932,23 @@ def _read_db_entry_pairs(
     return True, []
 
 
-def _snapshot_for_group_scan(*, allow_refresh: bool) -> tuple[dict[Path, tuple[bool, list[UserIPEntryModel]]], tuple[Path, ...], tuple[UserIPConflict, ...], bool]:
-    if allow_refresh:
-        with _update_userip_databases_lock:
-            update_userip_databases()
-            snap = _published_userip_snapshot[0]
-            if not snap.databases:
-                cached = {p: (s.enabled, list(es)) for p, (s, es) in _parsed_userip_databases.items()}
-                return cached, tuple(UserIPDatabases.get_userip_database_filepaths()), tuple(UserIPDatabases.get_conflicts()), False
-    else:
-        snap = _published_userip_snapshot[0]
-    if snap.databases:
-        return {p: (en, list(es)) for p, (_, _, en, es) in snap.databases.items()}, snap.enabled_paths, snap.conflicts, True
-    cached = {_normalize_db_key(db.db_path): (db.settings.enabled, [*db.single_entries, *db.range_entries]) for db in UserIPDatabases.userip_databases}
-    return cached, tuple(UserIPDatabases.get_userip_database_filepaths()), tuple(UserIPDatabases.get_conflicts()), False
-
-
 def _collect_database_entry_pairs(
-    *, include_disabled: bool = False, override_entries_by_db: Mapping[Path, Sequence[tuple[str, str]]] | None = None, allow_refresh: bool = True,
+    *, include_disabled: bool = False, override_entries_by_db: Mapping[Path, Sequence[tuple[str, str]]] | None = None,
+    allow_refresh: bool = True, snapshot: UserIPDatabaseSnapshot | None = None,
 ) -> tuple[list[tuple[Path, Sequence[tuple[str, str]]]], frozenset[Path], tuple[UserIPConflict, ...]]:
     """Collect `(databases_entries, disabled_db_paths, conflicts)` across enabled (and optionally disabled) UserIP databases."""
-    cached_by_key, enabled_paths, conflicts, from_snapshot = _snapshot_for_group_scan(allow_refresh=allow_refresh)
+    snap = snapshot if snapshot is not None else get_userip_database_snapshot(allow_refresh=allow_refresh)
+    from_snapshot = bool(snap.databases)
+    cached_by_key: dict[Path, tuple[bool, Sequence[UserIPEntryModel]]] = {p: (en, es) for p, (_, _, en, es) in snap.databases.items()} if from_snapshot else {}
     overrides_by_key = {_normalize_db_key(p): (p, pairs) for p, pairs in override_entries_by_db.items()} if override_entries_by_db is not None else {}
     seen_keys: set[Path] = set()
     disabled_paths: set[Path] = set()
     databases_entries: list[tuple[Path, Sequence[tuple[str, str]]]] = []
-
-    for db_path in (enabled_paths if from_snapshot else (p for p in enabled_paths if p.is_file())):
+    for db_path in (snap.enabled_paths if from_snapshot else (p for p in snap.enabled_paths if p.is_file())):
         norm_key = _normalize_db_key(db_path)
         seen_keys.add(norm_key)
         _, pairs = _read_db_entry_pairs(db_path, cached_by_key, allow_disk_fallback=allow_refresh)
         databases_entries.append((db_path, overrides_by_key[norm_key][1] if norm_key in overrides_by_key else pairs))
-
     if include_disabled:
         disabled_candidates = sorted(cached_by_key) if from_snapshot else (
             sorted(p for p in USERIP_DATABASES_DIR_PATH.rglob('*.json') if p.is_file()) if USERIP_DATABASES_DIR_PATH.exists() else []
@@ -957,13 +961,12 @@ def _collect_database_entry_pairs(
             if not is_enabled:
                 disabled_paths.add(json_path)
             databases_entries.append((json_path, overrides_by_key[norm_key][1] if norm_key in overrides_by_key else pairs))
-
     for norm_key, (orig_path, override_pairs) in overrides_by_key.items():
         if norm_key not in seen_keys:
             if not _read_db_entry_pairs(orig_path, cached_by_key, allow_disk_fallback=allow_refresh)[0]:
                 disabled_paths.add(orig_path)
             databases_entries.append((orig_path, override_pairs))
-    return databases_entries, frozenset(disabled_paths), conflicts
+    return databases_entries, frozenset(disabled_paths), snap.conflicts
 
 
 def collect_userip_account_groups(
@@ -975,23 +978,22 @@ def collect_userip_account_groups(
     return build_userip_account_groups(databases_entries, excluded_cfs=excluded_cfs, extra_seed_usernames=extra_seed_usernames)
 
 
-def collect_split_account_groups(*, include_disabled: bool = False, allow_refresh: bool = True) -> tuple[list[UserIPAccountGroup], frozenset[Path]]:
+def collect_split_account_groups(
+    *, include_disabled: bool = False, allow_refresh: bool = True, snapshot: UserIPDatabaseSnapshot | None = None,
+) -> tuple[list[UserIPAccountGroup], frozenset[Path]]:
     """Scan enabled (and optionally disabled) UserIP databases and return `(split_groups, disabled_db_paths)`."""
-    databases_entries, disabled_paths, conflicts = _collect_database_entry_pairs(include_disabled=include_disabled, allow_refresh=allow_refresh)
-    conflicting_entries = {
-        side for c in conflicts
-        for side in ((c.existing_userip.db_path, c.existing_userip.ip), (c.conflicting_database_path, c.conflicting_ip))
+    databases_entries, disabled_paths, conflicts = _collect_database_entry_pairs(include_disabled=include_disabled, allow_refresh=allow_refresh, snapshot=snapshot)
+    conflicting = {
+        side
+        for conflict in conflicts
+        for side in ((conflict.existing_userip.db_path, conflict.existing_userip.ip), (conflict.conflicting_database_path, conflict.conflicting_ip))
     }
-    return find_split_account_groups(databases_entries, conflicting_entries=conflicting_entries), disabled_paths
+    return find_split_account_groups(databases_entries, conflicting_entries=conflicting), disabled_paths
 
 
 def get_account_group_clusters_map(
     *, include_disabled: bool = False, override_entries_by_db: Mapping[Path, Sequence[tuple[str, str]]] | None = None, allow_refresh: bool = True,
 ) -> dict[str, list[str]]:
     """Return `{username_cf: [canonical_member, ...]}` across all multi-member `UserIPAccountGroup`s."""
-    return {
-        cf: list(group.usernames)
-        for group in collect_userip_account_groups(include_disabled=include_disabled, override_entries_by_db=override_entries_by_db, allow_refresh=allow_refresh)
-        if len(group.usernames) >= MIN_GROUP_USERNAMES
-        for cf in group.usernames_cf
-    }
+    groups = collect_userip_account_groups(include_disabled=include_disabled, override_entries_by_db=override_entries_by_db, allow_refresh=allow_refresh)
+    return {cf: list(group.usernames) for group in groups if len(group.usernames) >= MIN_GROUP_USERNAMES for cf in group.usernames_cf}

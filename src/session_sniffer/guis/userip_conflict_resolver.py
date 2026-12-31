@@ -90,8 +90,8 @@ from session_sniffer.player.userip_loader import (
     append_userip_entries,
     collect_split_account_groups,
     find_userip_insert_index,
+    get_userip_database_snapshot,
     move_userip_entries_to_database,
-    update_userip_databases,
     userip_databases_lock,
 )
 from session_sniffer.player.userip_log_history import enrich_userip_entry_from_logs
@@ -100,6 +100,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from session_sniffer.player.userip import UserIPConflict
+    from session_sniffer.player.userip_loader import UserIPDatabaseSnapshot
 
 _REFRESH_INTERVAL_MS = 1000
 _CONFLICTS_TAB_INDEX = 0
@@ -159,13 +160,14 @@ def _aggregate_side_entries(entries: Sequence[UserIPEntryModel], target_entry: s
     return aggregate_matching_entries(entries, lambda entry: entry.ip.strip() == target_entry)
 
 
-def _collect_side_details(sides: Sequence[_ConflictSide]) -> dict[_ConflictSide, SideDetails]:
-    """Read the aggregated entry metadata currently stored on disk for each conflicting side."""
-    entries_by_db: dict[Path, list[UserIPEntryModel]] = {}
+def _collect_side_details(sides: Sequence[_ConflictSide], *, snapshot: UserIPDatabaseSnapshot | None = None) -> dict[_ConflictSide, SideDetails]:
+    """Read the aggregated entry metadata for each conflicting side from *snapshot* or disk."""
+    entries_by_db: dict[Path, Sequence[UserIPEntryModel]] = {}
     details_by_side: dict[_ConflictSide, SideDetails] = {}
     for side in sides:
         if side.db_path not in entries_by_db:
-            entries_by_db[side.db_path] = load_userip_database_model(side.db_path).entries
+            cached = snapshot.entries_for(side.db_path) if snapshot is not None else None
+            entries_by_db[side.db_path] = cached if cached is not None else load_userip_database_model(side.db_path).entries
         details_by_side[side] = _aggregate_side_entries(entries_by_db[side.db_path], side.entry)
     return details_by_side
 
@@ -349,16 +351,13 @@ class _ResolverSnapshot(NamedTuple):
 
 def _build_resolver_snapshot(*, include_disabled: bool, split_only: bool = False) -> _ResolverSnapshot:
     """Compute resolver tab data snapshots off the GUI thread in one pass."""
-    with userip_databases_lock():
-        update_userip_databases()
-        build_version = UserIPDatabases.build_version
-        conflicts = () if split_only else tuple(UserIPDatabases.get_conflicts())
-    split_snapshot = build_split_groups_snapshot(include_disabled=include_disabled, allow_refresh=False)
+    snapshot = get_userip_database_snapshot(allow_refresh=True)
+    split_snapshot = build_split_groups_snapshot(include_disabled=include_disabled, allow_refresh=False, snapshot=snapshot)
     if split_only:
-        return _ResolverSnapshot(build_version, 0, [], {}, split_snapshot)
-    groups = _build_conflict_groups(conflicts)
-    details_by_side = _collect_side_details([side for group in groups for side in group.sides])
-    return _ResolverSnapshot(build_version, len(conflicts), groups, details_by_side, split_snapshot)
+        return _ResolverSnapshot(snapshot.build_version, 0, [], {}, split_snapshot)
+    groups = _build_conflict_groups(snapshot.conflicts)
+    details_by_side = _collect_side_details([side for group in groups for side in group.sides], snapshot=snapshot)
+    return _ResolverSnapshot(snapshot.build_version, len(snapshot.conflicts), groups, details_by_side, split_snapshot)
 
 
 class UserIPConflictResolverDialog(QDialog):
@@ -472,9 +471,13 @@ class UserIPConflictResolverDialog(QDialog):
 
     @override
     def showEvent(self, event: QShowEvent) -> None:
-        """Apply deferred maximization when the resolver dialog is shown."""
+        """Apply deferred maximization and resume polling when the resolver dialog is shown."""
         super().showEvent(event)
         apply_maximize_on_show(self)
+        if self._closed:
+            self._closed = False
+            self._refresh_timer.start()
+            self._refresh()
 
     @override
     def done(self, result: int) -> None:
@@ -951,13 +954,11 @@ class UserIPConflictResolverDialog(QDialog):
 _active_resolver_dialogs: ActiveDialogRegistry[str, UserIPConflictResolverDialog] = ActiveDialogRegistry()
 
 
-def count_userip_resolver_issues() -> tuple[int, int]:
+def count_userip_resolver_issues(*, snapshot: UserIPDatabaseSnapshot | None = None) -> tuple[int, int]:
     """Return `(ip_conflict_group_count, split_account_group_count)` across enabled UserIP databases."""
-    with userip_databases_lock():
-        update_userip_databases()
-        conflicts = tuple(UserIPDatabases.get_conflicts())
-    conflict_groups = _build_conflict_groups(conflicts)
-    split_groups, _ = collect_split_account_groups(include_disabled=False, allow_refresh=False)
+    snap = snapshot if snapshot is not None else get_userip_database_snapshot(allow_refresh=True)
+    conflict_groups = _build_conflict_groups(snap.conflicts)
+    split_groups, _ = collect_split_account_groups(include_disabled=False, allow_refresh=False, snapshot=snap)
     return len(conflict_groups), len(split_groups)
 
 
