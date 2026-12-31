@@ -236,6 +236,10 @@ class LoadingOverlay(QWidget):
         """Run *fn* on a background thread while continuously animating this overlay's spinner."""
         return run_with_active_loading(fn, *args, **kwargs)
 
+    def is_hosted_in_window(self, window: QWidget) -> bool:
+        """Return `True` when this overlay's host belongs to *window*."""
+        return isValid(self._host) and self._host.window() is window
+
     def close_overlay(self) -> None:
         """Stop animation, detach filters, and schedule the overlay widget for deletion."""
         if self._closed:
@@ -319,9 +323,16 @@ class LoadingOverlay(QWidget):
         painter.end()
 
 
-def has_active_loading_overlay() -> bool:
-    """Return `True` when at least one `LoadingOverlay` is currently visible."""
-    return any(isValid(ov) and not ov.is_closed and ov.isVisible() for ov in list(_ACTIVE_OVERLAYS))
+def has_active_loading_overlay(host: QWidget | None = None) -> bool:
+    """Return `True` when an active `LoadingOverlay` is visible (optionally scoped to *host*'s window)."""
+    target_window = host.window() if host is not None and isValid(host) else None
+    return any(
+        isValid(ov)
+        and not ov.is_closed
+        and ov.isVisible()
+        and (target_window is None or ov.is_hosted_in_window(target_window))
+        for ov in list(_ACTIVE_OVERLAYS)
+    )
 
 
 def pump_active_loading_overlays(*, force: bool = False) -> None:

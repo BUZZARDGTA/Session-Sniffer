@@ -24,6 +24,7 @@ from session_sniffer.ctypes_windows import (
     stop_win32_message_window,
     vk_key_scan_win32,
 )
+from session_sniffer.guis.loading_overlay import has_active_loading_overlay
 from session_sniffer.i18n import tr
 from session_sniffer.notifications_state import notifications_state
 from session_sniffer.player.registry import SessionTracker
@@ -459,7 +460,11 @@ class ShortcutsMixin(QMainWindow):
             return False
         if self._settings_dialog_window is not None and isValid(self._settings_dialog_window) and self._settings_dialog_window.isVisible():
             return False
-        return self._interface_switching_overlay is None and InterfaceSelectionDialog.get_active_instance() is None
+        return (
+            self._interface_switching_overlay is None
+            and InterfaceSelectionDialog.get_active_instance() is None
+            and not has_active_loading_overlay(self)
+        )
 
     def _trigger_toggle_capture_from_hotkey(self) -> None:
         if not self._can_trigger_shortcut() or not self._actions.toggle_capture.isEnabled():

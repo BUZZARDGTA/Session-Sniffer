@@ -685,12 +685,11 @@ class ProcessSelectorWidget(QWidget):
             return
         self._user_interacted = True
         self._stashed_untracked_target = None
-        self._selected_pid = dialog.selected_pid
-        self._selected_name = dialog.selected_process_name
-        self._track_by_name = dialog.selected_track_by_name
-
-        def _finish_selection() -> None:
-            self.process_selection_applied.emit()
-            self.sync_scope_state()
-
-        self.refresh_process_list(on_complete=_finish_selection)
+        self.set_value(
+            dialog.selected_pid,
+            dialog.selected_process_name,
+            track_by_name=dialog.selected_track_by_name,
+            allow_sync_scan=False,
+        )
+        self.process_selection_applied.emit()
+        self.refresh_process_list(on_complete=self.sync_scope_state)
