@@ -164,7 +164,7 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
     def __init__(self, parent: QWidget | None = None) -> None:
         """Initialize theme state, async switch state, and preview gallery containers."""
         super().__init__(parent)
-        self._cached_themes_file: ThemesFile = load_themes_file()[0]
+        self._cached_themes_file: ThemesFile | None = None
         self._theme_preview_cards: list[ThemePreviewCard] = []
         self._builtin_preview_grid: QGridLayout | None = None
         self._custom_themes_group: QGroupBox | None = None
@@ -493,6 +493,12 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
             grid.addWidget(card, index // _PREVIEW_GRID_COLUMNS, index % _PREVIEW_GRID_COLUMNS)
             self._theme_preview_cards.append(card)
 
+    def _get_themes_file(self) -> ThemesFile:
+        """Return the cached `ThemesFile`, loading `themes.json` lazily on first access."""
+        if self._cached_themes_file is None:
+            self._cached_themes_file = load_themes_file()[0]
+        return self._cached_themes_file
+
     def _rebuild_theme_preview_cards(self) -> None:
         """Rebuild built-in and custom theme preview cards to match `self._cached_themes_file`."""
         self._theme_preview_cards.clear()
@@ -502,7 +508,7 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         selected_cf = self._effective_dialog_theme_name().casefold()
 
         self._fill_preview_grid(self._builtin_preview_grid, BUILTIN_THEMES, selected_cf)
-        custom_themes = [model.to_theme() for model in self._cached_themes_file.custom_themes]
+        custom_themes = [model.to_theme() for model in self._get_themes_file().custom_themes]
         self._fill_preview_grid(self._custom_preview_grid, custom_themes, selected_cf)
         self._custom_themes_group.setVisible(bool(custom_themes))
 

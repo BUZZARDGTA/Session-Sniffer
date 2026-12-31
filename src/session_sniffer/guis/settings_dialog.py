@@ -527,7 +527,7 @@ class SettingsDialog(
             combo = create_enum_widget(meta)
             combo.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
             combo.clear()
-            for theme in self._cached_themes_file.all_themes():
+            for theme in self._get_themes_file().all_themes():
                 combo.addItem(theme.name, theme.name)
             return combo
 
@@ -810,9 +810,9 @@ class SettingsDialog(
     def refresh_from_external_settings(self) -> None:
         """Reload widget values from `Settings`."""
         self._refresh_interface_info_labels()
-        if not self.isVisible() or self._has_unsaved_changes_for_close():
+        if not self.isVisible() or self._saving_settings or self._has_unsaved_changes_for_close():
             return
-        self._cached_themes_file = load_themes_file()[0]
+        self._cached_themes_file = load_themes_file()[0] if 'Themes' in self._built_categories else None
         self._old_values = {key: getattr(Settings, key) for key in SETTING_METADATA}
         self._initial_values = dict(self._old_values)
         self._load_current_values()

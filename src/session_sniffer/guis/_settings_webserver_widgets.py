@@ -615,7 +615,6 @@ class WebServerSettingsSection:
                         selected_index = idx
                 if detected:
                     self._adapter_combo.setCurrentIndex(selected_index)
-        self._cached_firewall_check = None
         self.update_state()
 
     def _start_probe(
