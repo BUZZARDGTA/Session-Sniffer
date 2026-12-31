@@ -352,13 +352,13 @@ def _build_resolver_snapshot(*, include_disabled: bool, split_only: bool = False
     with userip_databases_lock():
         update_userip_databases()
         build_version = UserIPDatabases.build_version
-        split_snapshot = build_split_groups_snapshot(include_disabled=include_disabled, allow_refresh=False)
-        if split_only:
-            return _ResolverSnapshot(build_version, 0, [], {}, split_snapshot)
-        conflicts = UserIPDatabases.get_conflicts()
-        groups = _build_conflict_groups(conflicts)
-        details_by_side = _collect_side_details([side for group in groups for side in group.sides])
-        return _ResolverSnapshot(build_version, len(conflicts), groups, details_by_side, split_snapshot)
+        conflicts = () if split_only else tuple(UserIPDatabases.get_conflicts())
+    split_snapshot = build_split_groups_snapshot(include_disabled=include_disabled, allow_refresh=False)
+    if split_only:
+        return _ResolverSnapshot(build_version, 0, [], {}, split_snapshot)
+    groups = _build_conflict_groups(conflicts)
+    details_by_side = _collect_side_details([side for group in groups for side in group.sides])
+    return _ResolverSnapshot(build_version, len(conflicts), groups, details_by_side, split_snapshot)
 
 
 class UserIPConflictResolverDialog(QDialog):
@@ -955,8 +955,9 @@ def count_userip_resolver_issues() -> tuple[int, int]:
     """Return `(ip_conflict_group_count, split_account_group_count)` across enabled UserIP databases."""
     with userip_databases_lock():
         update_userip_databases()
-        conflict_groups = _build_conflict_groups(UserIPDatabases.get_conflicts())
-        split_groups, _ = collect_split_account_groups(include_disabled=False, allow_refresh=False)
+        conflicts = tuple(UserIPDatabases.get_conflicts())
+    conflict_groups = _build_conflict_groups(conflicts)
+    split_groups, _ = collect_split_account_groups(include_disabled=False, allow_refresh=False)
     return len(conflict_groups), len(split_groups)
 
 

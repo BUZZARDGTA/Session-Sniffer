@@ -134,12 +134,13 @@ class UserIPEntriesOperationsMixin(QDialog):
         build_version_changed = UserIPDatabases.build_version != self._last_seen_build_version
         self._last_seen_build_version = UserIPDatabases.build_version
         self._rebuild_fs_watch()
-        self._refresh_stats()
 
         if self._global_search_active:
             if not reload_global_only_if_changed or databases_rebuilt or build_version_changed:
                 self._load_all_databases()
+            self._refresh_stats()
             return
+        self._refresh_stats()
         if self._current_path is None:
             return
         if not self._current_path.is_file():
