@@ -188,11 +188,15 @@ class AsyncCallableWorker(CrashingQThread):
 
     def __init__(self, work_fn: Callable[[], object], *, name: str) -> None:
         super().__init__(name=name)
-        self._work_fn = work_fn
+        self._work_fn: Callable[[], object] | None = work_fn
 
     @override
     def _run(self) -> None:
-        result = self._work_fn()
+        work_fn = self._work_fn
+        self._work_fn = None
+        if work_fn is None or self.isInterruptionRequested():
+            return
+        result = work_fn()
         if not self.isInterruptionRequested():
             self.result_ready.emit(result)
 

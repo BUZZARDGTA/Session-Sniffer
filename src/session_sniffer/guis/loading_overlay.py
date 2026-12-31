@@ -8,10 +8,11 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, cast, override
 
 from PySide6.QtCore import QCoreApplication, QEvent, QEventLoop, QObject, QRectF, Qt, QThread, QTimer
-from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPaintEvent, QPen, QShowEvent
+from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPaintEvent, QPen, QShortcut, QShowEvent
 from PySide6.QtWidgets import QApplication, QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 from shiboken6 import isValid
 
+from session_sniffer.background.events import gui_closed__event
 from session_sniffer.guis._crashing_qthread import AsyncCallableWorker
 from session_sniffer.guis.fonts import get_ui_font
 from session_sniffer.guis.theming import themed_qcolor, themed_qss
@@ -29,7 +30,21 @@ _BLOCKED_KEY_EVENTS: Final = frozenset({
     QEvent.Type.KeyPress,
     QEvent.Type.KeyRelease,
     QEvent.Type.ShortcutOverride,
+    QEvent.Type.Shortcut,
 })
+
+
+def _resolve_key_event_widget(watched: QObject) -> QWidget | None:
+    """Return the `QWidget` targeted by *watched* (directly or as the owner of a `QShortcut`)."""
+    if isinstance(watched, QWidget):
+        return watched
+    if isinstance(watched, QShortcut):
+        parent = watched.parent()
+        while parent is not None:
+            if isinstance(parent, QWidget):
+                return parent
+            parent = parent.parent()
+    return None
 
 
 @dataclass(slots=True)
@@ -249,17 +264,22 @@ class LoadingOverlay(QWidget):
             self._timer.start()
 
     def _should_block_key_event(self, watched: QObject, event_type: QEvent.Type) -> bool:
-        """Return `True` when *event_type* is a key event targeting this overlay's active host window."""
+        """Return `True` when *event_type* is a key or shortcut event targeting this overlay's active host."""
         if event_type not in _BLOCKED_KEY_EVENTS or self._closed or not isValid(self) or not self.isVisible():
             return False
-        if not isValid(self._host) or not isinstance(watched, QWidget):
+        if not isValid(self._host):
             return False
-        return (watched is self._host or self._host.isAncestorOf(watched)) and watched.window() is self._host.window()
+        target_widget = _resolve_key_event_widget(watched)
+        if target_widget is None or not isValid(target_widget):
+            return False
+        return (target_widget is self._host or self._host.isAncestorOf(target_widget)) and target_widget.window() is self._host.window()
 
     @override
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         event_type = event.type()
         if self._should_block_key_event(watched, event_type):
+            if event_type in (QEvent.Type.ShortcutOverride, QEvent.Type.Shortcut):
+                event.accept()
             return True
         if watched is self._host:
             if event_type == QEvent.Type.Resize and isValid(self) and isValid(self._host):
@@ -402,4 +422,4 @@ def run_async_with_loading[T](
 
 def gui_is_closing() -> bool:
     """Return `True` when the QApplication instance is absent or shutting down."""
-    return QApplication.instance() is None or QApplication.closingDown()
+    return gui_closed__event.is_set() or QApplication.instance() is None or QApplication.closingDown()
