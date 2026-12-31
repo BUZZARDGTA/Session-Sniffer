@@ -210,8 +210,9 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
     def _revert_live_theme_to_persisted(self) -> None:
         """Restore the active runtime theme to the persisted effective theme when changes are discarded."""
         persisted_theme = resolve_effective_theme()
-        already_active = persisted_theme == get_active_theme()
-        self.cancel_pending_live_theme_switch(restore_active_icons=already_active)
+        active_theme = get_active_theme()
+        already_active = persisted_theme == active_theme
+        self.cancel_pending_live_theme_switch(restore_active_icons=persisted_theme.colors == active_theme.colors)
         if already_active:
             return
         if self.isVisible():
