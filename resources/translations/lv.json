@@ -2012,6 +2012,7 @@
     "Ports": "Porti",
     "Post the connected-players table.": "Publicēt pievienoto spēlētāju tabulu.",
     "Post the disconnected-players table.": "Publicēt atvienoto spēlētāju tabulu.",
+    "PowerShell command timed out after {seconds} seconds.": "PowerShell komandas izpildes noildze iestājās pēc {seconds} sekundēm.",
     "Pre-release": "Pirmsizlaides versija",
     "Preparing GUI": "Sagatavo GUI",
     "Preparing Looky System lookup...": "Sagatavo Looky System uzmeklēšanu...",

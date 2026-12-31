@@ -2012,6 +2012,7 @@
     "Ports": "連接埠清單",
     "Post the connected-players table.": "發布已連線玩家表格。",
     "Post the disconnected-players table.": "發布已中斷連線玩家表格。",
+    "PowerShell command timed out after {seconds} seconds.": "PowerShell 命令在 {seconds} 秒後逾時。",
     "Pre-release": "搶先體驗版",
     "Preparing GUI": "正在準備圖形介面",
     "Preparing Looky System lookup...": "正在準備 Looky System 查詢...",

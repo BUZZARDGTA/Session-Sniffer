@@ -355,8 +355,13 @@ def _run_powershell_script(script_text: str, *, elevate: bool = False) -> dict[s
                 stdout_text = _decode_stream(stdout_file.read()).strip()
                 stderr_text = _decode_stream(stderr_file.read()).strip()
         except (subprocess.TimeoutExpired, OSError) as e:
-            logger.warning('PowerShell script execution failed: %s', e)
-            return {'Success': False, 'Error': str(e)}
+            if isinstance(e, subprocess.TimeoutExpired):
+                logger.warning('PowerShell script execution timed out after %.1f seconds', timeout_seconds)
+                error_message = tr('PowerShell command timed out after {seconds} seconds.', seconds=int(timeout_seconds))
+            else:
+                logger.warning('PowerShell script execution failed: %s', e)
+                error_message = str(e)
+            return {'Success': False, 'Error': error_message}
 
     if not stdout_text:
         logger.warning('PowerShell returned empty stdout. Stderr: %s', stderr_text)
@@ -365,7 +370,7 @@ def _run_powershell_script(script_text: str, *, elevate: bool = False) -> dict[s
     try:
         raw_decoded = cast('object', json.loads(stdout_text))
     except json.JSONDecodeError:
-        logger.debug('Failed to decode JSON from PowerShell output: %s', stdout_text)
+        logger.debug('Failed to decode JSON from PowerShell output (%d chars)', len(stdout_text))
         return {'Success': False, 'RawOutput': stdout_text}
 
     if isinstance(raw_decoded, dict):

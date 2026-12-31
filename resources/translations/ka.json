@@ -2012,6 +2012,7 @@
     "Ports": "პორტები",
     "Post the connected-players table.": "დაკავშირებული მოთამაშეების ცხრილის გამოქვეყნება.",
     "Post the disconnected-players table.": "გათიშული მოთამაშეების ცხრილის გამოქვეყნება.",
+    "PowerShell command timed out after {seconds} seconds.": "PowerShell ბრძანების შესრულების დრო ამოიწურა {seconds} წამის შემდეგ.",
     "Pre-release": "წინასწარი ვერსია",
     "Preparing GUI": "GUI-ს მომზადება",
     "Preparing Looky System lookup...": "Looky System-ში მოძიების მომზადება...",

@@ -2012,6 +2012,7 @@
     "Ports": "Ennamba za Port",
     "Post the connected-players table.": "Teekawo emmeeza y'abazannyi abayungiddwa.",
     "Post the disconnected-players table.": "Teekawo emmeeza y'abazannyi abavuddeko.",
+    "PowerShell command timed out after {seconds} seconds.": "Ekiragiro kya PowerShell kiyise ku budde oluvannyuma lwa sikonda {seconds}.",
     "Pre-release": "Ekyokugezesa nga Tekinnafuluma",
     "Preparing GUI": "Etegeka Endabika ya GUI",
     "Preparing Looky System lookup...": "Etegeka okunoonya mu Looky System...",

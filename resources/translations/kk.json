@@ -2012,6 +2012,7 @@
     "Ports": "Порттар",
     "Post the connected-players table.": "Қосылған ойыншылар кестесін жариялау.",
     "Post the disconnected-players table.": "Ажыратылған ойыншылар кестесін жариялау.",
+    "PowerShell command timed out after {seconds} seconds.": "PowerShell пәрменінің орындалу уақыты {seconds} секундтан кейін аяқталды.",
     "Pre-release": "Алдын ала шығарылым",
     "Preparing GUI": "GUI дайындалуда",
     "Preparing Looky System lookup...": "Looky System іздеуі дайындалуда...",

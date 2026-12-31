@@ -2012,6 +2012,7 @@
     "Ports": "Portar",
     "Post the connected-players table.": "Publiser tabellen over tilkopla spelarar.",
     "Post the disconnected-players table.": "Publiser tabellen over fråkopla spelarar.",
+    "PowerShell command timed out after {seconds} seconds.": "PowerShell-kommandoen fekk tidsavbrot etter {seconds} sekund.",
     "Pre-release": "Førehandsutgåve",
     "Preparing GUI": "Førebur GUI",
     "Preparing Looky System lookup...": "Førebur Looky System-oppslag...",

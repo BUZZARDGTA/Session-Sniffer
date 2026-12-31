@@ -2012,6 +2012,7 @@
     "Ports": "Puirt",
     "Post the connected-players table.": "Postaich clàr nan cluicheadairean ceangailte.",
     "Post the disconnected-players table.": "Postaich clàr nan cluicheadairean dì-cheangailte.",
+    "PowerShell command timed out after {seconds} seconds.": "Dh'fhalbh an ùine air àithne PowerShell às dèidh {seconds} diogan.",
     "Pre-release": "Ro-fhoillseachadh",
     "Preparing GUI": "Ag ullachadh GUI",
     "Preparing Looky System lookup...": "Ag ullachadh sgrùdadh Looky System...",

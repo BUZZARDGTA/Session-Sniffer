@@ -2012,6 +2012,7 @@
     "Ports": "Portas",
     "Post the connected-players table.": "Publicar a tabela de jogadores conectados.",
     "Post the disconnected-players table.": "Publicar a tabela de jogadores desconectados.",
+    "PowerShell command timed out after {seconds} seconds.": "O comando do PowerShell atingiu o tempo limite após {seconds} segundos.",
     "Pre-release": "Pré-lançamento",
     "Preparing GUI": "Preparando interface gráfica",
     "Preparing Looky System lookup...": "Preparando consulta no Looky System...",

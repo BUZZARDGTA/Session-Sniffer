@@ -2012,6 +2012,7 @@
     "Ports": "포트 목록",
     "Post the connected-players table.": "연결된 플레이어 테이블을 게시합니다.",
     "Post the disconnected-players table.": "연결 해제된 플레이어 테이블을 게시합니다.",
+    "PowerShell command timed out after {seconds} seconds.": "PowerShell 명령이 {seconds}초 후 시간 초과되었습니다.",
     "Pre-release": "프리릴리스",
     "Preparing GUI": "GUI 준비 중",
     "Preparing Looky System lookup...": "Looky System 조회 준비 중...",

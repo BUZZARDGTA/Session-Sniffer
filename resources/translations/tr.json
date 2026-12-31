@@ -2012,6 +2012,7 @@
     "Ports": "Portlar",
     "Post the connected-players table.": "Bağlı oyuncular tablosunu gönder.",
     "Post the disconnected-players table.": "Bağlantısı kesilen oyuncular tablosunu gönder.",
+    "PowerShell command timed out after {seconds} seconds.": "PowerShell komutu {seconds} saniye sonra zaman aşımına uğradı.",
     "Pre-release": "Ön Sürüm",
     "Preparing GUI": "GUI hazırlanıyor",
     "Preparing Looky System lookup...": "Looky System sorgulaması hazırlanıyor...",

@@ -2012,6 +2012,7 @@
     "Ports": "ポート一覧",
     "Post the connected-players table.": "接続中のプレイヤーテーブルを投稿します。",
     "Post the disconnected-players table.": "切断済みのプレイヤーテーブルを投稿します。",
+    "PowerShell command timed out after {seconds} seconds.": "PowerShell コマンドが {seconds} 秒後にタイムアウトしました。",
     "Pre-release": "プレリリース",
     "Preparing GUI": "GUI を準備中",
     "Preparing Looky System lookup...": "Looky System 照会を準備中...",

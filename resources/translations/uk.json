@@ -2012,6 +2012,7 @@
     "Ports": "Порти",
     "Post the connected-players table.": "Опублікувати таблицю підключених гравців.",
     "Post the disconnected-players table.": "Опублікувати таблицю відключених гравців.",
+    "PowerShell command timed out after {seconds} seconds.": "Час очікування команди PowerShell вичерпано через {seconds} с.",
     "Pre-release": "Попередній випуск",
     "Preparing GUI": "Підготовка інтерфейсу",
     "Preparing Looky System lookup...": "Підготовка перевірки Looky System...",

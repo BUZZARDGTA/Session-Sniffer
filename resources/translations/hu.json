@@ -2012,6 +2012,7 @@
     "Ports": "Portok",
     "Post the connected-players table.": "A csatlakozott játékosok táblázatának közzététele.",
     "Post the disconnected-players table.": "A lecsatlakozott játékosok táblázatának közzététele.",
+    "PowerShell command timed out after {seconds} seconds.": "A PowerShell-parancs időtúllépés miatt megszakadt {seconds} másodperc után.",
     "Pre-release": "Előzetes kiadás",
     "Preparing GUI": "Felhasználói felület előkészítése",
     "Preparing Looky System lookup...": "Looky System-lekérdezés előkészítése...",

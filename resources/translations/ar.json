@@ -2012,6 +2012,7 @@
     "Ports": "المنافذ",
     "Post the connected-players table.": "نشر جدول اللاعبين المتصلين.",
     "Post the disconnected-players table.": "نشر جدول اللاعبين المنفصلين.",
+    "PowerShell command timed out after {seconds} seconds.": "انتهت مهلة أمر PowerShell بعد {seconds} ثانية.",
     "Pre-release": "ما قبل الإصدار",
     "Preparing GUI": "جارٍ تجهيز واجهة المستخدم الرسومية (GUI)",
     "Preparing Looky System lookup...": "جارٍ تجهيز استعلام Looky System...",

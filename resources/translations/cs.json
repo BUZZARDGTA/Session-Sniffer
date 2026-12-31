@@ -2012,6 +2012,7 @@
     "Ports": "Porty",
     "Post the connected-players table.": "Odeslat tabulku připojených hráčů.",
     "Post the disconnected-players table.": "Odeslat tabulku odpojených hráčů.",
+    "PowerShell command timed out after {seconds} seconds.": "Časový limit příkazu PowerShell vypršel po {seconds} sekundách.",
     "Pre-release": "Předběžná verze",
     "Preparing GUI": "Příprava grafického rozhraní",
     "Preparing Looky System lookup...": "Příprava vyhledávání v Looky System...",

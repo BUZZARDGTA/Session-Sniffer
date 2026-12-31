@@ -2012,6 +2012,7 @@
     "Ports": "Portit",
     "Post the connected-players table.": "Lähetä yhdistettyjen pelaajien taulukko.",
     "Post the disconnected-players table.": "Lähetä yhteyden katkaisseiden pelaajien taulukko.",
+    "PowerShell command timed out after {seconds} seconds.": "PowerShell-komento aikakatkaistiin {seconds} sekunnin kuluttua.",
     "Pre-release": "Esijulkaisu",
     "Preparing GUI": "Valmistellaan käyttöliittymää",
     "Preparing Looky System lookup...": "Valmistellaan Looky System -tiedustelua...",

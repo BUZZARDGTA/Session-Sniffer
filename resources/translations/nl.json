@@ -2012,6 +2012,7 @@
     "Ports": "Poorten",
     "Post the connected-players table.": "Plaats de tabel met verbonden spelers.",
     "Post the disconnected-players table.": "Plaats de tabel met losgekoppelde spelers.",
+    "PowerShell command timed out after {seconds} seconds.": "Time-out van PowerShell-opdracht na {seconds} seconden.",
     "Pre-release": "Pre-release",
     "Preparing GUI": "GUI voorbereiden",
     "Preparing Looky System lookup...": "Looky System-opzoeking voorbereiden...",

@@ -2012,6 +2012,7 @@
     "Ports": "پورت‌ها",
     "Post the connected-players table.": "ارسال جدول بازیکنان متصل.",
     "Post the disconnected-players table.": "ارسال جدول بازیکنان قطع‌شده.",
+    "PowerShell command timed out after {seconds} seconds.": "مهلت اجرای دستور PowerShell پس از {seconds} ثانیه به پایان رسید.",
     "Pre-release": "پیش‌انتشار",
     "Preparing GUI": "در حال آماده‌سازی GUI",
     "Preparing Looky System lookup...": "در حال آماده‌سازی استعلام Looky System...",

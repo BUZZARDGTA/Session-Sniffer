@@ -2012,6 +2012,7 @@
     "Ports": "Portovi",
     "Post the connected-players table.": "Objavi tablicu povezanih igrača.",
     "Post the disconnected-players table.": "Objavi tablicu odspojenih igrača.",
+    "PowerShell command timed out after {seconds} seconds.": "Isteklo je vrijeme izvršavanja PowerShell naredbe nakon {seconds} sekundi.",
     "Pre-release": "Predizdanje",
     "Preparing GUI": "Priprema GUI-ja",
     "Preparing Looky System lookup...": "Priprema Looky System pretraživanja...",
