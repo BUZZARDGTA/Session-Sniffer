@@ -140,20 +140,17 @@ class SelectedInterfaceRow:
 class AllInterfaces:
     """Store and query discovered network interfaces by index and name."""
 
-    all_interfaces: ClassVar[dict[int, Interface]] = {}
-    _name_map: ClassVar[dict[str, int]] = {}
+    _snapshot: ClassVar[tuple[dict[int, Interface], dict[str, int]]] = ({}, {})
 
     @classmethod
     def iterate(cls) -> Iterator[Interface]:
-        """Yield each interface from `all_interfaces`.
-
-        This is an iterator that will provide all interfaces stored in the dictionary.
-        The iteration will be done over the dictionary values (the Interface objects).
+        """Yield each interface from the active interface snapshot.
 
         Yields:
-            Each interface from `all_interfaces`.
+            Each registered `Interface` object.
         """
-        yield from list(cls.all_interfaces.values())
+        interfaces, _ = cls._snapshot
+        yield from list(interfaces.values())
 
     @classmethod
     def get_interface(cls, index: int) -> Interface | None:
@@ -165,7 +162,7 @@ class AllInterfaces:
         Returns:
             The interface matching the index, or None if not found.
         """
-        return cls.all_interfaces.get(index)
+        return cls._snapshot[0].get(index)
 
     @classmethod
     def get_interface_by_name(cls, name: str) -> Interface | None:
@@ -177,15 +174,13 @@ class AllInterfaces:
         Returns:
             The interface matching the name, or None if not found.
         """
-        normalized_name = name.casefold()
-        index = cls._name_map.get(normalized_name)
-        if index is not None:
-            return cls.get_interface(index)
-        return None
+        interfaces, name_map = cls._snapshot
+        index = name_map.get(name.casefold())
+        return interfaces.get(index) if index is not None else None
 
     @classmethod
     def replace_all(cls, interfaces: Iterable[Interface]) -> None:
-        """Atomically replace all registered interfaces so concurrent readers never observe an empty registry.
+        """Atomically replace all registered interfaces so concurrent readers never observe an empty or torn registry.
 
         Args:
             interfaces: The full collection of interfaces to register.
@@ -202,21 +197,26 @@ class AllInterfaces:
             new_interfaces[idx] = interface
             if interface.identity.name:
                 new_name_map[interface.identity.name.casefold()] = idx
-        cls.all_interfaces = new_interfaces
-        cls._name_map = new_name_map
+        cls._snapshot = (new_interfaces, new_name_map)
 
     @classmethod
     def rename_interface(cls, old_name: str, new_name: str) -> None:
         """Update the registry name lookup map when an interface's friendly name changes."""
-        index = cls._name_map.pop(old_name.casefold(), None)
-        if index is not None and new_name:
-            cls._name_map[new_name.casefold()] = index
-            interface = cls.all_interfaces.get(index)
+        interfaces, name_map = cls._snapshot
+        old_key = old_name.casefold()
+        index = name_map.get(old_key)
+        if index is None:
+            return
+        new_name_map = dict(name_map)
+        new_name_map.pop(old_key, None)
+        if new_name:
+            new_name_map[new_name.casefold()] = index
+            interface = interfaces.get(index)
             if interface is not None:
                 interface.identity.name = new_name
+        cls._snapshot = (interfaces, new_name_map)
 
     @classmethod
     def clear(cls) -> None:
         """Remove all interfaces from the registry."""
-        cls.all_interfaces = {}
-        cls._name_map = {}
+        cls._snapshot = ({}, {})
