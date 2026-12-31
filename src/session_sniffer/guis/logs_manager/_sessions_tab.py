@@ -89,7 +89,7 @@ class SessionsLogTab(QWidget):
         self._multi_selected = self._global_search_active = self._global_search_interrupted = self._cleanup_paused = False
         self._load_requested = self._fs_root_initialized = self._suppress_global_search_start = False
         self._current_rendered_text = ''
-        self._global_search_generation = self._loading_spinner_index = self._metadata_generation = 0
+        self._global_search_generation = self._loading_spinner_index = self._metadata_generation = self._render_cache_generation = 0
         self._global_search_thread: threading.Thread | None = None
         self._global_search_results_queue: queue.SimpleQueue[tuple[int, list[str], int, int]] = queue.SimpleQueue()
         self._cache_lock = threading.Lock()
@@ -203,9 +203,9 @@ class SessionsLogTab(QWidget):
     def _invalidate_rendered_cache(self) -> None:
         """Clear cached rendered text and parsed rows so previews re-render in the active language."""
         with self._cache_lock:
+            self._render_cache_generation += 1
             for cached in self._session_file_cache.values():
-                cached.rendered_text = None
-                cached.table_rows = None
+                cached.rendered_text = cached.table_rows = None
 
     def _retranslate(self) -> None:
         """Refresh UI strings and cached session previews after a live language change."""
@@ -238,11 +238,11 @@ class SessionsLogTab(QWidget):
                 self._global_search_interrupted = bool(self._search_input.text())
                 if not self._global_search_interrupted:
                     self._reset_selection_display()
-            elif self._search_poll_timer.isActive():
-                self._loading_label.setText(self._build_loading_text())
-            elif not self._global_search_interrupted:
+            elif self._search_poll_timer.isActive() or not self._global_search_interrupted:
                 if search_text := self._search_input.text():
                     self._start_global_search(search_text)
+                elif self._search_poll_timer.isActive():
+                    self._loading_label.setText(self._build_loading_text())
                 else:
                     self._reset_selection_display()
             return
@@ -768,7 +768,7 @@ class SessionsLogTab(QWidget):
             if not structured_matches:
                 continue
 
-            _, line_number_width, table_rows = ensure_cached_session_rendered(cached, self._cache_lock)
+            _, line_number_width, table_rows = ensure_cached_session_rendered(cached, self._cache_lock, get_cache_generation=lambda: self._render_cache_generation)
             relative = json_path.relative_to(self._sessions_dir)
             line_matches: list[tuple[int, str, list[str] | None]] = []
             is_search_all = selected_column == SEARCH_ALL
@@ -810,19 +810,21 @@ class SessionsLogTab(QWidget):
             result_lines = [tr('No matches found for "{query}" in any session JSON file.', query=text)]
         return result_lines, total_matches, files_with_matches
 
-    def _poll_global_search_result(self) -> None:
+    def _drain_global_search_result(self) -> tuple[int, list[str], int, int] | None:
         latest_result: tuple[int, list[str], int, int] | None = None
         while True:
             try:
                 queued = self._global_search_results_queue.get_nowait()
             except queue.Empty:
-                break
+                return latest_result
             if queued[0] == self._global_search_generation:
                 latest_result = queued
 
-        if latest_result is None:
-            if self._global_search_thread is not None and self._global_search_thread.is_alive():
-                return
+    def _poll_global_search_result(self) -> None:
+        latest_result = self._drain_global_search_result()
+        if latest_result is None and self._global_search_thread is not None and self._global_search_thread.is_alive():
+            return
+        if (latest_result := latest_result or self._drain_global_search_result()) is None:
             if self._search_poll_timer.isActive() and self._global_search_thread is not None:
                 self._stop_loading_animation()
                 self._match_label.setText(tr('Search failed'))
@@ -908,7 +910,7 @@ class SessionsLogTab(QWidget):
 
     def _render_session_file(self, file_path: Path) -> str | None:
         cached = self._get_or_load_cached_file(file_path)
-        return ensure_cached_session_rendered(cached, self._cache_lock)[0] if cached is not None else None
+        return ensure_cached_session_rendered(cached, self._cache_lock, get_cache_generation=lambda: self._render_cache_generation)[0] if cached else None
 
     def _delete_selected(self) -> None:
         if self._cleanup_paused:

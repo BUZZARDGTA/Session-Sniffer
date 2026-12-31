@@ -271,13 +271,6 @@ class TextLogTab(DeferredLogTabMixin, QWidget):
             if scrollbar:
                 scrollbar.setValue(scrollbar.maximum())
 
-    def start_watching(self) -> None:
-        """Start auto-refresh watcher from disk."""
-        self._watcher.watch(files=[self._file_path], directories=[self._file_path.parent])
-        if self._watching_stopped:
-            self._watching_stopped = False
-            self.load_data()
-
     # ------------------------------------------------------------------
     # Data loading and filtering
     # ------------------------------------------------------------------

@@ -465,11 +465,17 @@ def _build_disconnected_table(players: dict[str, dict[str, Any]]) -> str:
     return _build_session_table(players=players, column_names=Settings.GUI_ALL_DISCONNECTED_COLUMNS, config=config)
 
 
-def ensure_cached_session_rendered(cached: CachedSessionFile, cache_lock: threading.Lock) -> tuple[str, int, tuple[CachedTableRow, ...]]:
+def ensure_cached_session_rendered(
+    cached: CachedSessionFile,
+    cache_lock: threading.Lock,
+    *,
+    get_cache_generation: Callable[[], int] | None = None,
+) -> tuple[str, int, tuple[CachedTableRow, ...]]:
     """Ensure *cached* has its rendered ASCII table text and parsed table rows populated."""
     with cache_lock:
         if cached.rendered_text is not None and cached.table_rows is not None:
             return cached.rendered_text, cached.line_number_width, cached.table_rows
+        start_generation = get_cache_generation() if get_cache_generation is not None else None
     rendered = f'{_build_connected_table(cached.session_log.connected)}\n{_build_disconnected_table(cached.session_log.disconnected)}'
     lines = rendered.splitlines()
     line_number_width = max(len(str(len(lines))), 1)
@@ -495,5 +501,6 @@ def ensure_cached_session_rendered(cached: CachedSessionFile, cache_lock: thread
         table_rows.append(CachedTableRow(line_num, line, parsed_cells, cells_by_col_lower, all_cells_lower, has_headers))
     rows_tuple = tuple(table_rows)
     with cache_lock:
-        cached.rendered_text, cached.line_number_width, cached.table_rows = rendered, line_number_width, rows_tuple
+        if get_cache_generation is None or get_cache_generation() == start_generation:
+            cached.rendered_text, cached.line_number_width, cached.table_rows = rendered, line_number_width, rows_tuple
     return rendered, line_number_width, rows_tuple

@@ -268,6 +268,16 @@ class DeferredLogTabMixin:
             self._load_worker.cancel(0)
         self._load_worker = None
 
+    def start_watching(self) -> None:
+        """Start auto-refresh watcher from disk unless suspended for an active destructive write."""
+        if self._write_paused:
+            self._watching_stopped = False
+            return
+        self._watcher.watch(files=[self._file_path], directories=[self._file_path.parent])
+        if self._watching_stopped:
+            self._watching_stopped = False
+            self.load_data()
+
     def pause_watching_for_write(self) -> None:
         """Cancel any in-flight load and suspend the watcher during a destructive file write."""
         self._write_paused = True
