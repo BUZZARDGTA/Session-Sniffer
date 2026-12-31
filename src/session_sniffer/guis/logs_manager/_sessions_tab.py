@@ -111,20 +111,14 @@ class SessionsLogTab(QWidget):
         self._search_column_combo.currentIndexChanged.connect(self._on_search_column_changed)
         column_label = QLabel()
         set_i18n_colon_label(column_label, 'Column')
-        top_bar.addWidget(column_label)
-        top_bar.addWidget(self._search_column_combo)
         self._global_search_checkbox = QCheckBox(tr('Search All Files'))
         self._global_search_checkbox.setToolTip(tr('Search across all session JSON files (read-only)'))
         self._global_search_checkbox.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self._global_search_checkbox.toggled.connect(self._on_global_search_toggled)
-        top_bar.addWidget(self._global_search_checkbox)
-        self._match_label = QLabel('')
-        top_bar.addWidget(self._match_label)
-        self._loading_label = QLabel('')
+        self._match_label, self._loading_label, self._file_info_label = QLabel(''), QLabel(''), QLabel('')
         self._loading_label.setVisible(False)
-        top_bar.addWidget(self._loading_label)
-        self._file_info_label = QLabel('')
-        top_bar.addWidget(self._file_info_label)
+        for widget in (column_label, self._search_column_combo, self._global_search_checkbox, self._match_label, self._loading_label, self._file_info_label):
+            top_bar.addWidget(widget)
         layout.addLayout(top_bar)
 
         self._splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -154,7 +148,6 @@ class SessionsLogTab(QWidget):
         self._tree.setMinimumWidth(200)
         tree_container_layout.addWidget(self._tree)
         self._splitter.addWidget(self._tree_container)
-
         self._viewer = create_log_viewer()
         self._viewer.setPlaceholderText(tr(_SINGLE_FILE_VIEWER_PLACEHOLDER))
         self._splitter.addWidget(self._viewer)
@@ -162,12 +155,10 @@ class SessionsLogTab(QWidget):
         self._splitter.setStretchFactor(1, 3)
         layout.addWidget(self._splitter, stretch=1)
 
-        self._search_spinner_timer = QTimer(self)
-        self._search_spinner_timer.setInterval(80)
-        self._search_spinner_timer.timeout.connect(self._animate_search_spinner)
-        self._search_poll_timer = QTimer(self)
-        self._search_poll_timer.setInterval(40)
-        self._search_poll_timer.timeout.connect(self._poll_global_search_result)
+        self._search_spinner_timer, self._search_poll_timer = QTimer(self), QTimer(self)
+        for timer, interval, slot in ((self._search_spinner_timer, 80, self._animate_search_spinner), (self._search_poll_timer, 40, self._poll_global_search_result)):
+            timer.setInterval(interval)
+            timer.timeout.connect(slot)
 
         self._metadata_label = setup_metadata_label(layout)
         button_row, self._copy_button, self._save_button = setup_copy_save_button_row(
@@ -175,22 +166,18 @@ class SessionsLogTab(QWidget):
         )
         button_row.addStretch()
         self._delete_button = QPushButton(QIcon(str(ICONS_DIR_PATH / 'remove.svg')), f" {tr('Delete')}")
-        self._delete_button.setStyleSheet(DIALOG_DANGER_BUTTON_STYLESHEET)
-        self._delete_button.setToolTip(tr('Delete the currently selected file or folder'))
-        self._delete_button.setEnabled(False)
-        self._delete_button.clicked.connect(self._delete_selected)
-        button_row.addWidget(self._delete_button)
         self._open_location_button = QPushButton(QIcon(str(ICONS_DIR_PATH / 'folder.svg')), f" {tr('Open Folder Location')}")
-        self._open_location_button.setStyleSheet(DIALOG_BUTTON_STYLESHEET)
-        self._open_location_button.setToolTip(tr('Open the containing folder in your file manager'))
-        self._open_location_button.clicked.connect(self._open_location)
-        button_row.addWidget(self._open_location_button)
         self._open_file_button = QPushButton(QIcon(str(ICONS_DIR_PATH / 'file-text.svg')), f" {tr('Open File')}")
-        self._open_file_button.setStyleSheet(DIALOG_BUTTON_STYLESHEET)
-        self._open_file_button.setToolTip(tr('Open the selected log file in the default text editor'))
-        self._open_file_button.clicked.connect(self._open_file)
-        self._open_file_button.setEnabled(False)
-        button_row.addWidget(self._open_file_button)
+        for button, style, tooltip, slot, enabled in (
+            (self._delete_button, DIALOG_DANGER_BUTTON_STYLESHEET, tr('Delete the currently selected file or folder'), self._delete_selected, False),
+            (self._open_location_button, DIALOG_BUTTON_STYLESHEET, tr('Open the containing folder in your file manager'), self._open_location, True),
+            (self._open_file_button, DIALOG_BUTTON_STYLESHEET, tr('Open the selected log file in the default text editor'), self._open_file, False),
+        ):
+            button.setStyleSheet(style)
+            button.setToolTip(tooltip)
+            button.setEnabled(enabled)
+            button.clicked.connect(slot)
+            button_row.addWidget(button)
 
         self._watching_stopped: bool = False
         self._file_watcher = DebouncedFileWatcher(self, self._on_current_file_changed)
@@ -228,18 +215,20 @@ class SessionsLogTab(QWidget):
         )
         with QSignalBlocker(self._search_column_combo):
             for idx in range(self._search_column_combo.count()):
-                column_name = str(self._search_column_combo.itemData(idx) or '')
-                if column_name:
+                if column_name := str(self._search_column_combo.itemData(idx) or ''):
                     self._search_column_combo.setItemText(idx, tr(column_name))
         self._search_column_combo.setToolTip(tr('Select which session fields to search'))
-        self._global_search_checkbox.setText(tr('Search All Files'))
-        self._global_search_checkbox.setToolTip(tr('Search across all session JSON files (read-only)'))
-        self._copy_button.setText(f" {tr('Copy All')}")
-        self._save_button.setText(f" {tr('Save As...')}")
-        self._save_button.setToolTip(tr('Save the displayed file to a new location'))
-        self._open_location_button.setToolTip(tr('Open the containing folder in your file manager'))
-        self._open_file_button.setText(f" {tr('Open File')}")
-        self._open_file_button.setToolTip(tr('Open the selected log file in the default text editor'))
+        for button, text, tooltip in (
+            (self._global_search_checkbox, tr('Search All Files'), tr('Search across all session JSON files (read-only)')),
+            (self._copy_button, f" {tr('Copy All')}", None),
+            (self._save_button, f" {tr('Save As...')}", tr('Save the displayed file to a new location')),
+            (self._open_location_button, None, tr('Open the containing folder in your file manager')),
+            (self._open_file_button, f" {tr('Open File')}", tr('Open the selected log file in the default text editor')),
+        ):
+            if text is not None:
+                button.setText(text)
+            if tooltip is not None:
+                button.setToolTip(tooltip)
 
         is_paused = self._watching_stopped or self._cleanup_paused
         if self._load_requested and not is_paused:
@@ -257,7 +246,8 @@ class SessionsLogTab(QWidget):
                 else:
                     self._reset_selection_display()
             return
-
+        if is_paused:
+            return
         if self._multi_selected:
             if len(selected_paths := self._get_selected_tree_paths()) > 1:
                 self._apply_multi_selection_ui(selected_paths)
@@ -294,6 +284,10 @@ class SessionsLogTab(QWidget):
             elif self._selected_path is not None and self._selected_path.is_file():
                 self._file_watcher.watch(files=[self._selected_path])
                 self._on_current_file_changed()
+            elif self._selected_path is not None and self._selected_path.is_dir():
+                self._apply_folder_selection(self._selected_path)
+            elif self._selected_path is not None:
+                self._clear_tree_selection()
 
     def cancel_metadata_scan(self, *, wait_ms: int = 0) -> None:
         """Invalidate and cancel any in-flight sessions directory metadata scan."""
@@ -553,21 +547,25 @@ class SessionsLogTab(QWidget):
         self._current_file = file_path
         if not self._watching_stopped and not self._cleanup_paused:
             self._file_watcher.watch(files=[file_path])
-        text = self._render_session_file(file_path)
-        if text is None:
+        if (text := self._render_session_file(file_path)) is None:
             self._current_file = None
             self._set_viewer_content('', tr('[Failed to parse JSON session file: {filename}]', filename=file_path.name))
             self._file_info_label.setText(tr('{filename}  |  Failed to parse', filename=file_path.name))
             self._match_label.setText('')
             return
+        try:
+            file_size = file_path.stat().st_size
+        except OSError:
+            self._clear_tree_selection()
+            return
         self._set_viewer_content(text, tr(_SINGLE_FILE_VIEWER_PLACEHOLDER))
         line_count = text.count('\n') + (1 if text and not text.endswith('\n') else 0)
         self._file_info_label.setText(tr_plural(
             '{filename}  |  {size}  |  {count:,} rendered line', '{filename}  |  {size}  |  {count:,} rendered lines',
-            line_count, filename=file_path.name, size=human_readable_size(file_path.stat().st_size),
+            line_count, filename=file_path.name, size=human_readable_size(file_size),
         ))
-        if self._search_input.text():
-            self._on_search_changed(self._search_input.text())
+        if search_text := self._search_input.text():
+            self._on_search_changed(search_text)
         else:
             self._match_label.setText('')
             self._viewer.setExtraSelections([])
@@ -915,6 +913,8 @@ class SessionsLogTab(QWidget):
         return ensure_cached_session_rendered(cached, self._cache_lock)[0] if cached is not None else None
 
     def _delete_selected(self) -> None:
+        if self._cleanup_paused:
+            return
         selected_paths = self._get_selected_tree_paths()
         if not selected_paths and self._selected_path is not None and self._selected_path.exists():
             selected_paths = [self._selected_path]

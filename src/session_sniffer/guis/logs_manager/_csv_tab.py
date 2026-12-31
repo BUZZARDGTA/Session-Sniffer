@@ -881,7 +881,7 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         self._show_status(tr('Exported to {path}', path=path))
 
     def _delete_selected_rows(self) -> None:
-        if self.has_pending_load:
+        if self.has_pending_load or self._write_paused:
             return
         if not (selection_model := self._table.selectionModel()) or not (indexes := selection_model.selectedRows()):
             return

@@ -221,6 +221,7 @@ class DeferredLogTabMixin:
     _load_generation: int = 0
     _load_worker: AsyncCallableWorker | None = None
     _watching_stopped: bool = False
+    _write_paused: bool = False
     _watcher: DebouncedFileWatcher
     _purge_button: QPushButton
 
@@ -269,16 +270,19 @@ class DeferredLogTabMixin:
 
     def pause_watching_for_write(self) -> None:
         """Cancel any in-flight load and suspend the watcher during a destructive file write."""
+        self._write_paused = True
         self.cancel_pending_load()
         self._watcher.stop()
 
     def resume_watching_after_write(self) -> None:
         """Re-arm the watcher after a destructive file write when the tab is still actively watching."""
+        self._write_paused = False
         if not self._watching_stopped and self._load_requested:
             self._watcher.watch(files=[self._file_path], directories=[self._file_path.parent])
 
     def restart_watching_and_reload(self) -> None:
         """Clear stopped-watcher state, re-arm disk watching, and trigger a single reload."""
+        self._write_paused = False
         self._watching_stopped = False
         self._watcher.watch(files=[self._file_path], directories=[self._file_path.parent])
         self.load_data()
@@ -323,6 +327,7 @@ class DeferredLogTabMixin:
 
     def stop_watching(self) -> None:
         """Stop auto-refresh watcher and cancel any in-flight background log load."""
+        self._write_paused = False
         self._watching_stopped = True
         self._watcher.stop()
         self.cancel_pending_load()

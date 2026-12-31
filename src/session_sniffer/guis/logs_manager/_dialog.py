@@ -177,7 +177,6 @@ class LogsManager(QDialog):
         self._purge_poll_timer.setInterval(2000)
         self._purge_poll_timer.timeout.connect(self._poll_unloaded_purge_states)
         self.installEventFilter(self)
-        self._on_tab_changed(self._tabs.currentIndex())
         register_language_refresh(self, self._retranslate)
 
     def _is_actively_visible(self) -> bool:
@@ -186,7 +185,7 @@ class LogsManager(QDialog):
 
     def _on_tab_changed(self, index: int) -> None:
         """Lazily load and start watching a log tab when it becomes active."""
-        if self._purging:
+        if self._purging or not self._is_actively_visible():
             return
         if 0 <= index < len(self._all_tabs):
             tab = self._all_tabs[index]
@@ -194,7 +193,7 @@ class LogsManager(QDialog):
                 return
             was_loaded = tab.is_loaded
             tab.ensure_loaded()
-            if not was_loaded and self._is_actively_visible():
+            if not was_loaded:
                 tab.start_watching()
 
     def _retranslate(self) -> None:
@@ -369,6 +368,7 @@ class LogsManager(QDialog):
                     if tab.is_loaded:
                         tab.restart_watching_and_reload()
                     else:
+                        tab.resume_watching_after_write()
                         tab.refresh_purge_state()
                 if self._sessions_tab.is_loaded and not self._cleaning_sessions:
                     self._sessions_tab.start_watching()
@@ -376,6 +376,7 @@ class LogsManager(QDialog):
             else:
                 self._stop_all_watchers()
                 for tab in self._purgeable_tabs:
+                    tab.resume_watching_after_write()
                     tab.refresh_purge_state()
             self._update_purge_all_button()
             if not is_active:
