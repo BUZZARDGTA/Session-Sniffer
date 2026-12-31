@@ -6,20 +6,7 @@ from typing import TYPE_CHECKING, NamedTuple, cast, override
 
 from PySide6.QtCore import QPoint, QSignalBlocker, Qt, QTimer
 from PySide6.QtGui import QCloseEvent, QIcon, QShowEvent
-from PySide6.QtWidgets import (
-    QAbstractItemView,
-    QApplication,
-    QDialog,
-    QHBoxLayout,
-    QLabel,
-    QMenu,
-    QMessageBox,
-    QPushButton,
-    QTabWidget,
-    QTreeWidgetItem,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtWidgets import QAbstractItemView, QApplication, QDialog, QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton, QTabWidget, QTreeWidgetItem, QVBoxLayout, QWidget
 from shiboken6 import isValid
 
 from session_sniffer.constants.local import USERIP_DATABASES_DIR_PATH
@@ -469,6 +456,22 @@ class UserIPConflictResolverDialog(QDialog):
         if isValid(self._split_groups_tab):
             self._split_groups_tab.set_refreshing(refreshing=False)
 
+    @property
+    def is_refreshing(self) -> bool:
+        """Return `True` while an asynchronous conflict snapshot refresh is in progress."""
+        return self._refreshing
+
+    def _stop_and_save_layout(self) -> None:
+        if not self._closed and should_save_window_layout(self):
+            gui_state = GUIState.load()
+            if save_window_layout(self, 'userip_conflict_resolver', gui_state=gui_state) is not None:
+                save_table_layout('userip_conflicts', self._column_layout, gui_state=gui_state)
+                self._split_groups_tab.save_column_layout(gui_state)
+                gui_state.save()
+        self._closed = True
+        self._refresh_timer.stop()
+        self._cancel_refresh_workers()
+
     @override
     def showEvent(self, event: QShowEvent) -> None:
         """Apply deferred maximization and resume polling when the resolver dialog is shown."""
@@ -476,29 +479,22 @@ class UserIPConflictResolverDialog(QDialog):
         apply_maximize_on_show(self)
         if self._closed:
             self._closed = False
+            self._auto_select_relevant_tab = True
             self._refresh_timer.start()
             self._refresh()
 
     @override
     def done(self, result: int) -> None:
-        """Stop polling and cancel background refreshes when the dialog is dismissed (e.g. via Escape)."""
-        self._closed = True
-        self._refresh_timer.stop()
-        self._cancel_refresh_workers()
+        """Persist layouts, stop polling/workers, and schedule deletion when dismissed (e.g. via Escape)."""
+        self._stop_and_save_layout()
         super().done(result)
+        if self.testAttribute(Qt.WidgetAttribute.WA_DeleteOnClose):
+            self.deleteLater()
 
     @override
     def closeEvent(self, event: QCloseEvent) -> None:
         """Stop auto-refresh and persist window geometry and tree column layouts on close."""
-        self._closed = True
-        self._refresh_timer.stop()
-        self._cancel_refresh_workers()
-        if should_save_window_layout(self):
-            gui_state = GUIState.load()
-            if save_window_layout(self, 'userip_conflict_resolver', gui_state=gui_state) is not None:
-                save_table_layout('userip_conflicts', self._column_layout, gui_state=gui_state)
-                self._split_groups_tab.save_column_layout(gui_state)
-                gui_state.save()
+        self._stop_and_save_layout()
         super().closeEvent(event)
 
     def _retranslate(self) -> None:
@@ -995,5 +991,5 @@ def open_userip_conflict_resolver(focus_entry: str | None = None, *, focus_split
         dialog.focus_on_split_username(focus_split_username)
     elif focus_entry is not None:
         dialog.focus_on_entry(focus_entry)
-    elif not created:
+    elif not created and not dialog.is_refreshing:
         dialog.select_most_relevant_tab()
