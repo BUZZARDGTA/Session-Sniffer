@@ -1,7 +1,6 @@
 """Live runtime theme switching across all open Qt windows, widgets, icons, and stylesheets."""
 
 import threading
-import weakref
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, NamedTuple, cast, override
 
@@ -22,7 +21,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
-from session_sniffer.guis.app import WeakDialogBoolProvider, app
+from session_sniffer.guis.app import WeakDialogBoolProvider, WeakRefreshHooks, app
 from session_sniffer.guis.loading_overlay import (
     has_active_loading_overlay,
     pump_active_loading_overlays,
@@ -63,7 +62,7 @@ _NON_THEMED_ICON_MARKER: Final = '-'
 _SVG_ICON_TAG_ROLE: Final = int(Qt.ItemDataRole.UserRole) + 91
 _MAX_CACHED_THEME_SETS: Final = 16
 _MIN_TABS_FOR_CHUNKED_POLISH: Final = 3
-_POST_REFRESH_HOOKS: list[tuple[weakref.ref[QWidget], Callable[[], None]]] = []
+_POST_REFRESH_HOOKS: WeakRefreshHooks[QWidget] = WeakRefreshHooks()
 
 _QSS_CACHE_LOCK = threading.Lock()
 _GLOBAL_QSS_CACHE: dict[tuple[ThemeColors, float], str] = {}
@@ -621,15 +620,7 @@ def apply_prepared_runtime_theme(prepared: PreparedTheme) -> None:
             pump_active_loading_overlays()
 
         _apply_global_stylesheet_chunked(prepared.stylesheet)
-
-        alive_hooks: list[tuple[weakref.ref[QWidget], Callable[[], None]]] = []
-        for widget_ref, callback in _POST_REFRESH_HOOKS:
-            target = widget_ref()
-            if target is not None and isValid(target):
-                alive_hooks.append((widget_ref, callback))
-                callback()
-                pump_active_loading_overlays()
-        _POST_REFRESH_HOOKS[:] = alive_hooks
+        _POST_REFRESH_HOOKS.invoke_all(after_each=pump_active_loading_overlays)
     finally:
         _set_style_filter_attached(attached=True)
         _SYNC_STATE.applying = False
@@ -638,7 +629,7 @@ def apply_prepared_runtime_theme(prepared: PreparedTheme) -> None:
 
 def register_post_theme_refresh(widget: QWidget, callback: Callable[[], None]) -> None:
     """Register *callback* to run after a live theme switch while *widget* remains alive."""
-    _POST_REFRESH_HOOKS.append((weakref.ref(widget), callback))
+    _POST_REFRESH_HOOKS.register(widget, callback)
 
 
 def resolve_theme_by_name(theme_name: str) -> Theme:

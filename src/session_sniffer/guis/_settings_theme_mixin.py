@@ -32,11 +32,7 @@ from session_sniffer.error_messages import format_invalid_datetime_columns_setti
 from session_sniffer.guis._christmas_snowfall import apply_runtime_christmas_snowfall
 from session_sniffer.guis._crashing_qthread import CrashingQThread
 from session_sniffer.guis._dialog_mixins import UnsavedChangesMixin, equalize_button_sizes
-from session_sniffer.guis._settings_widget_builders import (
-    combo_canonical_value,
-    format_setting_tooltip,
-    set_combo_by_canonical,
-)
+from session_sniffer.guis._settings_widget_builders import combo_canonical_value, format_setting_tooltip, set_combo_by_canonical
 from session_sniffer.guis._theme_manager_io import sync_persisted_theme_after_delete, sync_persisted_theme_after_rename
 from session_sniffer.guis._theme_preview_card import ThemePreviewCard
 from session_sniffer.guis.live_language import apply_runtime_language, set_i18n_colon_label, set_live_follow_system_language_provider
@@ -53,12 +49,7 @@ from session_sniffer.guis.live_theme import (
 )
 from session_sniffer.guis.loading_overlay import LoadingOverlay, loading_overlay_scope, pump_active_loading_overlays
 from session_sniffer.guis.secret_line_edit import SecretLineEdit
-from session_sniffer.guis.stylesheets import (
-    COMPACT_BUTTON_STYLESHEET,
-    DIALOG_PRIMARY_BUTTON_STYLESHEET,
-    INTERFACE_INFO_CARD_STYLESHEET,
-    INTERFACE_INFO_VALUE_LABEL_STYLESHEET,
-)
+from session_sniffer.guis.stylesheets import COMPACT_BUTTON_STYLESHEET, DIALOG_PRIMARY_BUTTON_STYLESHEET, INTERFACE_INFO_CARD_STYLESHEET, INTERFACE_INFO_VALUE_LABEL_STYLESHEET
 from session_sniffer.guis.theming import (
     BUILTIN_THEMES,
     DEFAULT_THEME_NAME,
@@ -67,19 +58,13 @@ from session_sniffer.guis.theming import (
     detect_system_theme_name,
     get_active_theme,
     load_themes_file,
+    stage_theme_transform_and_icons,
     themed_qss,
     themed_text_qcolor,
 )
 from session_sniffer.guis.utils import animate_button_feedback, get_ui_scale, render_svg_icon_from_resource, scale_by_ui
 from session_sniffer.guis.window_layout import apply_maximize_on_show, reset_all_saved_layouts, save_window_layout, should_save_window_layout
-from session_sniffer.i18n import (
-    SUPPORTED_LANGUAGES,
-    detect_system_language,
-    get_active_language,
-    normalize_language_code,
-    resolve_effective_language,
-    tr,
-)
+from session_sniffer.i18n import SUPPORTED_LANGUAGES, detect_system_language, get_active_language, normalize_language_code, resolve_effective_language, tr
 from session_sniffer.models import GUIState
 from session_sniffer.rendering_core.types import CaptureState
 from session_sniffer.settings import SETTING_METADATA, SettingType
@@ -111,18 +96,19 @@ def _clear_grid_layout(grid: QGridLayout) -> None:
 class _ThemePrepWorker(CrashingQThread):
     """Background worker preparing SVG icons, `ThemeTransform`, and global QSS for a target theme."""
 
-    prepared_ready: Signal = Signal(object)
+    prepared_ready: Signal = Signal(object, int)
 
-    def __init__(self, theme: Theme, ui_scale: float) -> None:
+    def __init__(self, theme: Theme, ui_scale: float, generation: int) -> None:
         super().__init__(name='LiveThemePrep')
         self._theme = theme
         self._ui_scale = ui_scale
+        self._generation = generation
 
     @override
     def _run(self) -> None:
         prepared = prepare_theme_assets(self._theme, self._ui_scale)
         if not self.isInterruptionRequested():
-            self.prepared_ready.emit(prepared)
+            self.prepared_ready.emit(prepared, self._generation)
 
 
 class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
@@ -170,6 +156,8 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         self._custom_themes_group: QGroupBox | None = None
         self._custom_preview_grid: QGridLayout | None = None
         self._theme_prep_worker: _ThemePrepWorker | None = None
+        self._theme_prep_generation = 0
+        self._staged_theme_icons_dirty = False
         self._theme_loading_overlay: LoadingOverlay | None = None
         self._pending_live_theme: Theme | None = None
         self._layout_saved = False
@@ -192,36 +180,50 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         """Refresh the Target Process selector list asynchronously off the GUI thread."""
         raise NotImplementedError
 
-    def cancel_pending_live_theme_switch(self) -> None:
-        """Cancel any in-flight background theme preparation and dismiss its loading overlay."""
-        self._pending_live_theme = None
-        if self._theme_prep_worker is not None:
-            self._theme_prep_worker.cancel(2000)
-            self._theme_prep_worker = None
+    def _close_theme_overlay(self) -> None:
         if self._theme_loading_overlay is not None:
             self._theme_loading_overlay.close_overlay()
             self._theme_loading_overlay = None
 
+    def _restore_staged_theme_icons_if_dirty(self, *, restore: bool = True) -> None:
+        if self._staged_theme_icons_dirty:
+            self._staged_theme_icons_dirty = False
+            if restore and not gui_closed__event.is_set():
+                stage_theme_transform_and_icons(get_active_theme())
+
+    def cancel_pending_live_theme_switch(self, *, restore_active_icons: bool = True) -> None:
+        """Cancel any in-flight background theme preparation and dismiss its loading overlay."""
+        self._theme_prep_generation += 1
+        self._pending_live_theme = None
+        if self._theme_prep_worker is not None:
+            self._theme_prep_worker.cancel(2000)
+            self._theme_prep_worker = None
+        self._close_theme_overlay()
+        self._restore_staged_theme_icons_if_dirty(restore=restore_active_icons)
+
     def _revert_live_language_to_persisted(self) -> None:
         """Restore the active runtime language to the persisted effective language when changes are discarded."""
-        persisted_language = resolve_effective_language(
-            language=Settings.gui_language,
-            follow_system=Settings.gui_language_follow_system,
-        )
+        persisted_language = resolve_effective_language(language=Settings.gui_language, follow_system=Settings.gui_language_follow_system)
         if persisted_language != get_active_language():
             apply_runtime_language(persisted_language, wake_renderer=True)
 
     def _revert_live_theme_to_persisted(self) -> None:
         """Restore the active runtime theme to the persisted effective theme when changes are discarded."""
-        self.cancel_pending_live_theme_switch()
         persisted_theme = resolve_effective_theme()
-        if persisted_theme == get_active_theme():
+        already_active = persisted_theme == get_active_theme()
+        self.cancel_pending_live_theme_switch(restore_active_icons=already_active)
+        if already_active:
             return
         if self.isVisible():
             with loading_overlay_scope(self, tr('Restoring Theme…'), tr('Reverting to "{name}"…', name=persisted_theme.name)):
                 apply_runtime_theme(persisted_theme)
         else:
             apply_runtime_theme(persisted_theme)
+
+    def _revert_live_previews_to_persisted(self) -> None:
+        self._revert_live_language_to_persisted()
+        self._revert_live_theme_to_persisted()
+        self._revert_live_christmas_snowfall_to_persisted()
 
     def _cancel_background_workers(self) -> None:
         """Hook overridden by `SettingsDialog` to cancel in-flight tab background workers on close."""
@@ -270,9 +272,7 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         self._cancel_background_workers()
         self._save_dialog_layout_once()
         if result == QDialog.DialogCode.Rejected and not gui_closed__event.is_set():
-            self._revert_live_language_to_persisted()
-            self._revert_live_theme_to_persisted()
-            self._revert_live_christmas_snowfall_to_persisted()
+            self._revert_live_previews_to_persisted()
         else:
             self.cancel_pending_live_theme_switch()
         super().done(result)
@@ -310,9 +310,7 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
             self._cancel_background_workers()
             self._save_dialog_layout_once()
             if not self._saved and not gui_closed__event.is_set():
-                self._revert_live_language_to_persisted()
-                self._revert_live_theme_to_persisted()
-                self._revert_live_christmas_snowfall_to_persisted()
+                self._revert_live_previews_to_persisted()
             elif gui_closed__event.is_set():
                 self.cancel_pending_live_theme_switch()
 
@@ -524,17 +522,21 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         if target_theme is None or self._theme_prep_worker is not None:
             return
         prime_current_theme_icon_tags()
-        worker = _ThemePrepWorker(target_theme, get_ui_scale())
+        self._theme_prep_generation += 1
+        generation = self._theme_prep_generation
+        self._staged_theme_icons_dirty = True
+        worker = _ThemePrepWorker(target_theme, get_ui_scale(), generation)
         worker.prepared_ready.connect(self._on_theme_worker_ready)
         self._theme_prep_worker = worker
         worker.start()
 
-    def _on_theme_worker_ready(self, raw_prepared: object) -> None:
+    def _on_theme_worker_ready(self, raw_prepared: object, generation: int) -> None:
+        if generation != self._theme_prep_generation:
+            return
         self._theme_prep_worker = None
         if not isValid(self) or gui_closed__event.is_set() or self._pending_live_theme is None or not isinstance(raw_prepared, PreparedTheme):
-            if self._theme_loading_overlay is not None:
-                self._theme_loading_overlay.close_overlay()
-                self._theme_loading_overlay = None
+            self._restore_staged_theme_icons_if_dirty()
+            self._close_theme_overlay()
             return
 
         prepared = raw_prepared
@@ -548,10 +550,9 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
                 self._theme_loading_overlay.set_status(tr('Updating interface for "{name}"…', name=prepared.theme.name))
                 pump_active_loading_overlays(force=True)
             apply_prepared_runtime_theme(prepared)
+            self._staged_theme_icons_dirty = False
         finally:
-            if self._theme_loading_overlay is not None:
-                self._theme_loading_overlay.close_overlay()
-                self._theme_loading_overlay = None
+            self._close_theme_overlay()
 
     def _request_live_theme_switch(self, target_theme: Theme) -> None:
         if not self.isVisible():
@@ -559,9 +560,7 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
             return
         if self._theme_prep_worker is None and target_theme == get_active_theme():
             self._pending_live_theme = None
-            if self._theme_loading_overlay is not None:
-                self._theme_loading_overlay.close_overlay()
-                self._theme_loading_overlay = None
+            self._close_theme_overlay()
             return
 
         self._pending_live_theme = target_theme

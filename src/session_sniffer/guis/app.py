@@ -6,6 +6,7 @@ This module ensures there's only one QApplication instance throughout the applic
 import logging
 import os
 import sys
+import types
 import weakref
 from typing import TYPE_CHECKING, override
 
@@ -59,6 +60,48 @@ class WeakDialogBoolProvider:
         owner = self._owner_ref() if self._owner_ref is not None else None
         getter = self._getter_ref() if self._getter_ref is not None else None
         return getter() if owner is not None and getter is not None and isValid(owner) and owner.isVisible() else fallback
+
+
+class WeakRefreshHooks[T: QObject]:
+    """Registry of owner-scoped refresh callbacks that stores bound methods weakly to prevent dialog retention."""
+
+    __slots__ = ('_entries',)
+
+    def __init__(self) -> None:
+        """Initialize an empty hook registry."""
+        self._entries: list[
+            tuple[weakref.ref[T], weakref.WeakMethod[Callable[[], None]] | None, Callable[[], None] | None]
+        ] = []
+
+    def register(self, owner: T, callback: Callable[[], None]) -> None:
+        """Register *callback* to run while *owner* remains alive, pruning any dead entries."""
+        self._entries = [entry for entry in self._entries if (alive := entry[0]()) is not None and isValid(alive)]
+        if isinstance(callback, types.MethodType) and callback.__self__ is owner:
+            self._entries.append((weakref.ref(owner), weakref.WeakMethod(callback), None))
+        else:
+            self._entries.append((weakref.ref(owner), None, callback))
+
+    def invoke_all(self, *, after_each: Callable[[], None] | None = None) -> None:
+        """Invoke every registered callback whose owner is still valid and prune dead entries."""
+        snapshot = list(self._entries)
+        dead_ids: set[int] = set()
+        try:
+            for entry in snapshot:
+                owner_ref, weak_method, strong_callback = entry
+                owner = owner_ref()
+                if owner is None or not isValid(owner):
+                    dead_ids.add(id(entry))
+                    continue
+                callback = weak_method() if weak_method is not None else strong_callback
+                if callback is None:
+                    dead_ids.add(id(entry))
+                    continue
+                callback()
+                if after_each is not None:
+                    after_each()
+        finally:
+            if dead_ids:
+                self._entries[:] = [entry for entry in self._entries if id(entry) not in dead_ids]
 
 
 _SUPPRESSED_QT_MESSAGE_SUBSTRINGS = (

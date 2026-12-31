@@ -1,6 +1,5 @@
 """Live runtime language switching, QTranslator synchronization, and widget retranslation."""
 
-import weakref
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, cast, override
 
@@ -28,7 +27,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
-from session_sniffer.guis.app import WeakDialogBoolProvider, app
+from session_sniffer.guis.app import WeakDialogBoolProvider, WeakRefreshHooks, app
 from session_sniffer.i18n import (
     DEFAULT_LANGUAGE,
     SUPPORTED_LANGUAGES,
@@ -51,7 +50,7 @@ if TYPE_CHECKING:
 CANONICAL_HEADER_ROLE: Final[int] = int(Qt.ItemDataRole.UserRole) + 64
 CANONICAL_HEADER_TOOLTIP_ROLE: Final[int] = int(Qt.ItemDataRole.UserRole) + 65
 
-_REFRESH_HOOKS: list[tuple[weakref.ref[QObject], Callable[[], None]]] = []
+_REFRESH_HOOKS: WeakRefreshHooks[QObject] = WeakRefreshHooks()
 
 
 @dataclass(slots=True)
@@ -133,7 +132,7 @@ def add_i18n_menu_actions(
 
 def register_language_refresh(owner: QObject, callback: Callable[[], None]) -> None:
     """Register *callback* to run after a live language switch while *owner* remains alive."""
-    _REFRESH_HOOKS.append((weakref.ref(owner), callback))
+    _REFRESH_HOOKS.register(owner, callback)
 
 
 def _should_skip_widget(widget: QWidget) -> bool:
@@ -438,14 +437,7 @@ def apply_runtime_language(target_language: str | None = None, *, wake_renderer:
     _SYNC_STATE.applying = True
     try:
         retranslate_widget_tree(previous_language=previous_language)
-
-        alive_hooks: list[tuple[weakref.ref[QObject], Callable[[], None]]] = []
-        for owner_ref, callback in _REFRESH_HOOKS:
-            owner = owner_ref()
-            if owner is not None and isValid(owner):
-                alive_hooks.append((owner_ref, callback))
-                callback()
-        _REFRESH_HOOKS[:] = alive_hooks
+        _REFRESH_HOOKS.invoke_all()
     finally:
         _SYNC_STATE.applying = False
 
