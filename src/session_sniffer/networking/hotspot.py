@@ -392,7 +392,7 @@ def get_hotspot_info() -> HotspotInfo:
     if not response.get('Success', False):
         raw_error = response.get('Error')
         logger.debug('Hotspot info query returned error: %s', raw_error or 'Failed to query hotspot state')
-        error_message = str(raw_error) if raw_error is not None else tr('Failed to query hotspot state')
+        error_message = str(raw_error) if raw_error else tr('Failed to query hotspot state')
         return HotspotInfo(
             operational_state='Unavailable',
             ssid='',
@@ -447,7 +447,7 @@ def configure_hotspot(ssid: str, passphrase: str) -> tuple[bool, str | None]:
     if response.get('Success', False):
         return True, None
 
-    error_message = str(response.get('Error', tr('Failed to configure hotspot credentials')))
+    error_message = str(response.get('Error') or tr('Failed to configure hotspot credentials'))
     return False, error_message
 
 
@@ -463,7 +463,7 @@ def start_hotspot() -> tuple[bool, str | None]:
     if response.get('Success', False):
         return True, None
 
-    error_message = str(response.get('Error', response.get('Status', tr('Failed to start mobile hotspot'))))
+    error_message = str(response.get('Error') or response.get('Status') or tr('Failed to start mobile hotspot'))
     return False, error_message
 
 
@@ -479,7 +479,7 @@ def stop_hotspot() -> tuple[bool, str | None]:
     if response.get('Success', False):
         return True, None
 
-    error_message = str(response.get('Error', tr('Failed to stop mobile hotspot')))
+    error_message = str(response.get('Error') or tr('Failed to stop mobile hotspot'))
     return False, error_message
 
 
@@ -574,7 +574,7 @@ def enable_ics(public_adapter_name: str, private_adapter_name: str) -> tuple[boo
     if response.get('Success', False):
         return True, None
 
-    error_message = str(response.get('Error', tr('Failed to configure Internet Connection Sharing')))
+    error_message = str(response.get('Error') or tr('Failed to configure Internet Connection Sharing'))
     return False, error_message
 
 
@@ -588,5 +588,5 @@ def disable_ics() -> tuple[bool, str | None]:
     if response.get('Success', False):
         return True, None
 
-    error_message = str(response.get('Error', tr('Failed to disable Internet Connection Sharing')))
+    error_message = str(response.get('Error') or tr('Failed to disable Internet Connection Sharing'))
     return False, error_message

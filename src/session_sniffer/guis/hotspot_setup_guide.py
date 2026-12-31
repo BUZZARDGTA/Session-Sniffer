@@ -79,6 +79,31 @@ class HotspotActionWorker(CrashingQThread):
         """Return the hotspot or ICS task identifier executed by this worker."""
         return self._task_name
 
+    def _emit_action_result(
+        self,
+        *,
+        success: bool,
+        error_message: str | None,
+        success_key: str,
+        failure_key: str,
+        params: tuple[tuple[str, str], ...] = (),
+    ) -> None:
+        has_error = bool(error_message)
+        use_success_key = success and not has_error
+        resolved_message = (
+            error_message
+            if error_message is not None and error_message
+            else (tr(success_key, **dict(params)) if success else tr(failure_key))
+        )
+        self.action_completed.emit(
+            HotspotActionResult(
+                success=success,
+                message=resolved_message,
+                message_key=success_key if use_success_key else '',
+                message_params=params if use_success_key else (),
+            ),
+        )
+
     @override
     def _run(self) -> None:
         try:
@@ -100,66 +125,50 @@ class HotspotActionWorker(CrashingQThread):
                 ssid = str(self._kwargs.get('ssid', ''))
                 passphrase = str(self._kwargs.get('passphrase', ''))
                 success, error_message = configure_hotspot(ssid, passphrase)
-                has_error = bool(error_message)
-                default_key = 'Hotspot network name and password updated successfully.'
-                self.action_completed.emit(
-                    HotspotActionResult(
-                        success=success,
-                        message=error_message or tr(default_key),
-                        message_key='' if has_error else default_key,
-                    ),
+                self._emit_action_result(
+                    success=success,
+                    error_message=error_message,
+                    success_key='Hotspot network name and password updated successfully.',
+                    failure_key='Failed to configure hotspot credentials',
                 )
 
             elif self._task_name == 'start_hotspot':
                 success, error_message = start_hotspot()
-                has_error = bool(error_message)
-                default_key = 'Mobile Hotspot started.'
-                self.action_completed.emit(
-                    HotspotActionResult(
-                        success=success,
-                        message=error_message or tr(default_key),
-                        message_key='' if has_error else default_key,
-                    ),
+                self._emit_action_result(
+                    success=success,
+                    error_message=error_message,
+                    success_key='Mobile Hotspot started.',
+                    failure_key='Failed to start mobile hotspot',
                 )
 
             elif self._task_name == 'stop_hotspot':
                 success, error_message = stop_hotspot()
-                has_error = bool(error_message)
-                default_key = 'Mobile Hotspot stopped.'
-                self.action_completed.emit(
-                    HotspotActionResult(
-                        success=success,
-                        message=error_message or tr(default_key),
-                        message_key='' if has_error else default_key,
-                    ),
+                self._emit_action_result(
+                    success=success,
+                    error_message=error_message,
+                    success_key='Mobile Hotspot stopped.',
+                    failure_key='Failed to stop mobile hotspot',
                 )
 
             elif self._task_name == 'enable_ics':
                 public_adapter = str(self._kwargs.get('public_adapter', ''))
                 private_adapter = str(self._kwargs.get('private_adapter', ''))
                 success, error_message = enable_ics(public_adapter, private_adapter)
-                has_error = bool(error_message)
-                default_key = 'Internet Connection Sharing enabled between {public_adapter} and {private_adapter}.'
-                params = (('public_adapter', public_adapter), ('private_adapter', private_adapter))
-                self.action_completed.emit(
-                    HotspotActionResult(
-                        success=success,
-                        message=error_message or tr(default_key, public_adapter=public_adapter, private_adapter=private_adapter),
-                        message_key='' if has_error else default_key,
-                        message_params=() if has_error else params,
-                    ),
+                self._emit_action_result(
+                    success=success,
+                    error_message=error_message,
+                    success_key='Internet Connection Sharing enabled between {public_adapter} and {private_adapter}.',
+                    failure_key='Failed to configure Internet Connection Sharing',
+                    params=(('public_adapter', public_adapter), ('private_adapter', private_adapter)),
                 )
 
             elif self._task_name == 'disable_ics':
                 success, error_message = disable_ics()
-                has_error = bool(error_message)
-                default_key = 'Internet Connection Sharing disabled.'
-                self.action_completed.emit(
-                    HotspotActionResult(
-                        success=success,
-                        message=error_message or tr(default_key),
-                        message_key='' if has_error else default_key,
-                    ),
+                self._emit_action_result(
+                    success=success,
+                    error_message=error_message,
+                    success_key='Internet Connection Sharing disabled.',
+                    failure_key='Failed to disable Internet Connection Sharing',
                 )
 
         except (OSError, RuntimeError) as e:
