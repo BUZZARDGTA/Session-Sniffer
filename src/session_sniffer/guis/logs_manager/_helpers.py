@@ -327,7 +327,6 @@ class DeferredLogTabMixin:
 
     def stop_watching(self) -> None:
         """Stop auto-refresh watcher and cancel any in-flight background log load."""
-        self._write_paused = False
         self._watching_stopped = True
         self._watcher.stop()
         self.cancel_pending_load()

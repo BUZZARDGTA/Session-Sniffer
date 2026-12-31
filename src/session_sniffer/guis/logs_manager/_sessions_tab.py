@@ -247,17 +247,15 @@ class SessionsLogTab(QWidget):
                     self._reset_selection_display()
             return
         if is_paused:
-            return
-        if self._multi_selected:
-            if len(selected_paths := self._get_selected_tree_paths()) > 1:
-                self._apply_multi_selection_ui(selected_paths)
-            else:
+            if not self._multi_selected and self._selected_path is None:
                 self._reset_selection_display()
-        elif self._selected_path is not None and self._selected_path.exists():
-            if self._selected_path.is_file():
-                self._apply_file_selection(self._selected_path)
-            elif self._selected_path.is_dir():
-                self._apply_folder_selection(self._selected_path)
+            return
+        if self._multi_selected and len(selected_paths := self._get_selected_tree_paths()) > 1:
+            self._apply_multi_selection_ui(selected_paths)
+        elif not self._multi_selected and self._selected_path is not None and self._selected_path.is_file():
+            self._apply_file_selection(self._selected_path)
+        elif not self._multi_selected and self._selected_path is not None and self._selected_path.is_dir():
+            self._apply_folder_selection(self._selected_path)
         else:
             self._reset_selection_display()
 
@@ -282,8 +280,7 @@ class SessionsLogTab(QWidget):
             if self._multi_selected:
                 self._sync_tree_selection()
             elif self._selected_path is not None and self._selected_path.is_file():
-                self._file_watcher.watch(files=[self._selected_path])
-                self._on_current_file_changed()
+                self._apply_file_selection(self._selected_path, preserve_scroll=True)
             elif self._selected_path is not None and self._selected_path.is_dir():
                 self._apply_folder_selection(self._selected_path)
             elif self._selected_path is not None:
@@ -515,10 +512,16 @@ class SessionsLogTab(QWidget):
         self._open_location_button.setText(f" {tr('Open Folder Location')}")
         self._open_file_button.setEnabled(False)
 
-    def _apply_file_selection(self, file_path: Path) -> None:
+    def _apply_file_selection(self, file_path: Path, *, preserve_scroll: bool = False) -> None:
         """Select *file_path*, render its contents, and enable file action buttons."""
         self._selected_path = file_path
+        scrollbar = self._viewer.verticalScrollBar() if preserve_scroll else None
+        previous_scroll, at_bottom = (scrollbar.value(), scrollbar.value() >= scrollbar.maximum() - 5) if scrollbar else (0, False)
         self._load_file(file_path)
+        if self._selected_path != file_path:
+            return
+        if scrollbar:
+            scrollbar.setValue(scrollbar.maximum() if at_bottom else min(previous_scroll, scrollbar.maximum()))
         self._delete_button.setText(f" {tr('Delete File')}")
         self._delete_button.setToolTip(tr('Delete the currently selected session JSON file'))
         self._delete_button.setEnabled(True)
@@ -579,12 +582,7 @@ class SessionsLogTab(QWidget):
             self._clear_tree_selection()
             self.update_dir_metadata()
             return
-        scrollbar = self._viewer.verticalScrollBar()
-        previous_scroll = scrollbar.value() if scrollbar else 0
-        at_bottom = scrollbar and previous_scroll >= scrollbar.maximum() - 5
-        self._load_file(target_file)
-        if scrollbar:
-            scrollbar.setValue(scrollbar.maximum() if at_bottom else min(previous_scroll, scrollbar.maximum()))
+        self._apply_file_selection(target_file, preserve_scroll=True)
 
     def _on_search_column_changed(self, _index: int = 0) -> None:
         if self._global_search_active:
