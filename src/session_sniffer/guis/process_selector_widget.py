@@ -393,7 +393,12 @@ class ProcessSelectorWidget(QWidget):
             and self._last_scan_tracked_name is not None
             and matches_process_name(current_tracked_name, self._last_scan_tracked_name)
         )
-        if self._last_scan_monotonic > 0.0 and same_tracked_target and (time.monotonic() - self._last_scan_monotonic) < _POPUP_REFRESH_TTL_SECONDS:
+        if (
+            self._scan_worker is None
+            and self._last_scan_monotonic > 0.0
+            and same_tracked_target
+            and (time.monotonic() - self._last_scan_monotonic) < _POPUP_REFRESH_TTL_SECONDS
+        ):
             self.cancel_pending_scan()
             return
         self.refresh_process_list(async_scan=False)

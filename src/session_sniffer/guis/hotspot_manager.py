@@ -639,13 +639,13 @@ class HotspotManagerWidget(QWidget):
 
     def _guard_refresh_signal(self, generation: int, handler: Callable[[object], None]) -> Callable[[object], None]:
         def _wrapped(payload: object) -> None:
-            if not self._cleaned_up and isValid(self) and generation == self._refresh_generation and not self._is_worker_running(self._action_worker):
+            if not self._cleaned_up and isValid(self) and generation == self._refresh_generation and self._action_worker is None:
                 handler(payload)
         return _wrapped
 
     def _start_refresh_task(self) -> None:
         """Launch background task to refresh hotspot state, ICS state, and connected devices."""
-        if self._cleaned_up or not isValid(self) or self._is_worker_running(self._active_worker) or self._is_worker_running(self._action_worker):
+        if self._cleaned_up or not isValid(self) or self._is_worker_running(self._active_worker) or self._action_worker is not None:
             return
         self._refresh_generation += 1
         generation = self._refresh_generation

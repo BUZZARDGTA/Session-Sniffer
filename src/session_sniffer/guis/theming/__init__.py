@@ -293,6 +293,7 @@ def resolve_canonical_tint_pair(tint_color: str) -> tuple[str, str]:
 __all__ = [
     'BUILTIN_THEMES',
     'BUILTIN_THEME_NAMES',
+    'BUNDLED_ICONS_DIR_PATH',
     'CHECKBOX_CHECK_ICON_PATH',
     'DARK_THEME_COLORS',
     'DEFAULT_THEME_NAME',

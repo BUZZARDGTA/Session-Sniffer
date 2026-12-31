@@ -1,7 +1,6 @@
 """Custom pill switches, tactile keycap shortcut recorders, and row cards for the Shortcuts settings tab."""
 
 import sys
-from functools import cache
 from typing import TYPE_CHECKING, Final, override
 
 from PySide6.QtCore import QEvent, QKeyCombination, QPoint, QRectF, QSize, Qt, Signal
@@ -28,7 +27,7 @@ from session_sniffer.guis.stylesheets import (
     SHORTCUT_ROW_CARD_STYLESHEET,
     SHORTCUT_TITLE_LABEL_STYLESHEET,
 )
-from session_sniffer.guis.theming import ICONS_DIR_PATH, themed_qcolor, themed_text_qcolor
+from session_sniffer.guis.theming import BUNDLED_ICONS_DIR_PATH, ICONS_DIR_PATH, themed_qcolor, themed_text_qcolor
 from session_sniffer.guis.utils import scale_by_ui
 from session_sniffer.i18n import tr
 from session_sniffer.settings import SETTING_DEFAULTS, SETTING_METADATA, SettingType
@@ -240,10 +239,17 @@ class _ElidedDescriptionLabel(QLabel):
         self._sync_elided()
 
 
-@cache
+_CLEAR_SHORTCUT_SVG_RENDERER: list[QSvgRenderer] = []
+
+
 def _get_clear_shortcut_svg_renderer() -> QSvgRenderer:
     """Return a shared SVG renderer for `circle-x.svg` (painted via `CompositionMode_SourceIn`, so untinted)."""
-    return QSvgRenderer(str(ICONS_DIR_PATH / 'circle-x.svg'))
+    if _CLEAR_SHORTCUT_SVG_RENDERER:
+        return _CLEAR_SHORTCUT_SVG_RENDERER[0]
+    renderer = QSvgRenderer(str(BUNDLED_ICONS_DIR_PATH / 'circle-x.svg'))
+    if renderer.isValid():
+        _CLEAR_SHORTCUT_SVG_RENDERER.append(renderer)
+    return renderer
 
 
 class _ClearShortcutButton(QToolButton):

@@ -566,8 +566,9 @@ class SettingsDialog(
                 self._pending_values[key] = getter(key)
             process_keys = ('capture_filter_process_pid', 'capture_filter_process_name', 'capture_filter_process_track_by_name')
             if any(self._pending_values.get(k) != self._old_values.get(k) for k in process_keys):
-                self._process_values_overridden = True
-                self._awaiting_initial_process_baseline = False
+                self._process_values_overridden, self._awaiting_initial_process_baseline = True, False
+            elif 'Capture' not in self._built_categories:
+                self._process_values_overridden = False
             self._manual_gui_language = normalize_language_code(self._pending_values.get('gui_language')) or 'en'
             if 'Themes' in self._built_categories:
                 self._refresh_theme_combo_options()
@@ -591,13 +592,7 @@ class SettingsDialog(
         self._populate_widgets(lambda key: cast('SettingValue', getattr(Settings, key)))
 
     def _set_widget_value(
-        self,
-        key: str,
-        widget: QWidget,
-        value: SettingValue,
-        *,
-        source_getter: Callable[[str], SettingValue] | None = None,
-        allow_sync_process_scan: bool = True,
+        self, key: str, widget: QWidget, value: SettingValue, *, source_getter: Callable[[str], SettingValue] | None = None, allow_sync_process_scan: bool = True,
     ) -> None:
         """Push *value* into the appropriate *widget*."""
         meta = SETTING_METADATA[key]
