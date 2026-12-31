@@ -505,5 +505,5 @@ class TextLogTab(DeferredLogTabMixin, QWidget):
         if not isValid(self) or self._watching_stopped:
             return
         if message is not None:
-            QMessageBox.information(self, TITLE, message)
             self.load_data()
+            QMessageBox.information(self, TITLE, message)

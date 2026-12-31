@@ -881,6 +881,8 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         self._show_status(tr('Exported to {path}', path=path))
 
     def _delete_selected_rows(self) -> None:
+        if self.has_pending_load:
+            return
         if not (selection_model := self._table.selectionModel()) or not (indexes := selection_model.selectedRows()):
             return
         reload_generation = self._load_generation
@@ -901,9 +903,9 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
         )
         if (
             reply != QMessageBox.StandardButton.Yes
+            or not isValid(self)
             or self._load_generation != reload_generation
             or self._model.dataset_revision != dataset_revision
-            or self.has_pending_load
         ):
             return
 
@@ -925,13 +927,14 @@ class CsvLogTab(DeferredLogTabMixin, QWidget):
     def _purge_file(self) -> None:
         if not self._model.total_row_count() and not file_has_csv_rows(self._file_path):
             self._purge_button.setEnabled(False)
+            self.purge_state_changed.emit()
             return
         message = self._purge_file_with_paused_watcher(item_label='entries')
         if not isValid(self) or self._watching_stopped:
             return
         if message is not None:
-            self._show_status(message)
             self.load_data()
+            self._show_status(message)
 
     def _rewrite_csv_from_model(self) -> bool:
         """Rewrite the CSV file from the current model contents and return `True` on success."""
