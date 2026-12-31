@@ -5,6 +5,7 @@ the Windows Mobile Hotspot via WinRT NetworkOperatorTetheringManager, as well as
 Internet Connection Sharing (ICS) configuration via HNetCfg.HNetShare COM interfaces.
 """
 
+import base64
 import json
 import logging
 import subprocess
@@ -294,6 +295,12 @@ def _decode_stream(raw_bytes: bytes) -> str:
             return raw_bytes.decode('utf-8', errors='replace')
 
 
+def _ps_utf8_string_expr(value: str) -> str:
+    """Return a PowerShell expression decoding *value* from UTF-8 Base64 without string-quoting hazards."""
+    encoded = base64.b64encode(value.encode('utf-8')).decode('ascii')
+    return f"([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('{encoded}')))"
+
+
 def _run_elevated_powershell_script(script_text: str, *, timeout_seconds: float) -> tuple[str, str]:
     """Execute a PowerShell script via UAC elevation and return `(stdout_text, stderr_text)`."""
     with tempfile.TemporaryDirectory(prefix='session_sniffer_ics_', ignore_cleanup_errors=True) as temp_dir:
@@ -306,9 +313,9 @@ def _run_elevated_powershell_script(script_text: str, *, timeout_seconds: float)
         # it in place instead of creating a new file owned by BUILTIN\Administrators (which
         # would be unreadable to the non-elevated user under Python's 0o700 OWNER RIGHTS ACL).
         output_path.touch()
-        escaped_script = str(script_path).replace("'", "''")
-        escaped_output = str(output_path).replace("'", "''")
-        ps_command = f"& '{escaped_script}' | Out-File -LiteralPath '{escaped_output}' -Encoding utf8"
+        script_expr = _ps_utf8_string_expr(str(script_path))
+        output_expr = _ps_utf8_string_expr(str(output_path))
+        ps_command = f'& ([scriptblock]::Create([System.IO.File]::ReadAllText({script_expr}))) | Out-File -LiteralPath {output_expr} -Encoding utf8'
         if not run_elevated_powershell_command(ps_command, timeout_ms=int(timeout_seconds * 1000)):
             return '', tr('Administrator elevation was declined or failed.')
         output_text = output_path.read_text(encoding='utf-8-sig').strip() if output_path.is_file() else ''
@@ -434,10 +441,7 @@ def configure_hotspot(ssid: str, passphrase: str) -> tuple[bool, str | None]:
     if len(passphrase) < MIN_PASSPHRASE_LENGTH or len(passphrase) > MAX_PASSPHRASE_LENGTH:
         return False, tr('Password must be between {min_len} and {max_len} characters.', min_len=MIN_PASSPHRASE_LENGTH, max_len=MAX_PASSPHRASE_LENGTH)
 
-    # Escape parameters for PowerShell script call
-    escaped_ssid = ssid.replace("'", "''")
-    escaped_pass = passphrase.replace("'", "''")
-    script = f"& {{ {_WINRT_CONFIGURE_HOTSPOT_SCRIPT} }} -NewSsid '{escaped_ssid}' -NewPassphrase '{escaped_pass}'"
+    script = f'& {{ {_WINRT_CONFIGURE_HOTSPOT_SCRIPT} }} -NewSsid {_ps_utf8_string_expr(ssid)} -NewPassphrase {_ps_utf8_string_expr(passphrase)}'
 
     response = _run_powershell_script(script)
     if response.get('Success', False):
@@ -560,9 +564,11 @@ def enable_ics(public_adapter_name: str, private_adapter_name: str) -> tuple[boo
     Returns:
         Tuple of (success_boolean, optional_error_message).
     """
-    escaped_public = public_adapter_name.replace("'", "''")
-    escaped_private = private_adapter_name.replace("'", "''")
-    script = f"& {{ {_ICS_ENABLE_SCRIPT} }} -PublicAdapterName '{escaped_public}' -PrivateAdapterName '{escaped_private}'"
+    script = (
+        f'& {{ {_ICS_ENABLE_SCRIPT} }}'
+        f' -PublicAdapterName {_ps_utf8_string_expr(public_adapter_name)}'
+        f' -PrivateAdapterName {_ps_utf8_string_expr(private_adapter_name)}'
+    )
 
     response = _run_powershell_script(script, elevate=True)
     if response.get('Success', False):
