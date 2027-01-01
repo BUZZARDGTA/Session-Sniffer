@@ -279,6 +279,19 @@ class LoadingOverlay(QWidget):
             return False
         return (target_widget is self._host or self._host.isAncestorOf(target_widget)) and target_widget.window() is self._host.window()
 
+    def _sync_host_window_state(self, watched: QObject) -> None:
+        """Stop or resume spinner animation when the overlay's host window minimizes or restores."""
+        if self._closed or not isValid(self) or self.isHidden() or not isValid(self._host):
+            return
+        if watched is not self._host.window():
+            return
+        if self.window().isMinimized():
+            self._timer.stop()
+        elif self.isVisible():
+            self.setGeometry(self._host.rect())
+            if not self._timer.isActive():
+                self._timer.start()
+
     @override
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         event_type = event.type()
@@ -286,6 +299,8 @@ class LoadingOverlay(QWidget):
             if event_type in (QEvent.Type.ShortcutOverride, QEvent.Type.Shortcut):
                 event.accept()
             return True
+        if event_type == QEvent.Type.WindowStateChange:
+            self._sync_host_window_state(watched)
         if watched is self._host:
             if event_type == QEvent.Type.Resize and isValid(self) and isValid(self._host):
                 self.setGeometry(self._host.rect())
