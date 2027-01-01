@@ -215,7 +215,7 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
         self.cancel_pending_live_theme_switch(restore_active_icons=persisted_theme.colors == active_theme.colors)
         if already_active:
             return
-        if self.isVisible():
+        if isValid(self) and self.isVisible():
             with loading_overlay_scope(self, tr('Restoring Theme…'), tr('Reverting to "{name}"…', name=persisted_theme.name)):
                 apply_runtime_theme(persisted_theme)
         else:
@@ -254,7 +254,7 @@ class SettingsDialogThemeMixin(UnsavedChangesMixin, QDialog):
     def _save_dialog_layout_once(self) -> None:
         if not self._layout_saved:
             self._layout_saved = True
-            if should_save_window_layout(self):
+            if isValid(self) and should_save_window_layout(self):
                 gui_state = GUIState.load()
                 if (win_state := save_window_layout(self, 'settings_dialog', gui_state=gui_state)) is not None:
                     if self._tabs.currentIndex() >= 0 and isinstance(category := self._tabs.currentWidget().property('category'), str) and category:

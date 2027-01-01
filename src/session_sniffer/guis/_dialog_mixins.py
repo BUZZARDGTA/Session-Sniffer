@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QMessageBox, QPushButton, QWidget
 
+from session_sniffer.background.events import gui_closed__event
 from session_sniffer.constants.standalone import TITLE
 from session_sniffer.guis.stylesheets import DIALOG_DANGER_BUTTON_STYLESHEET, DIALOG_PRIMARY_BUTTON_STYLESHEET
 from session_sniffer.guis.theming import themed_text_qcolor
@@ -16,6 +17,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from PySide6.QtGui import QCloseEvent, QMouseEvent
+
+_ACTIVE_CLOSE_PROMPTS: set[int] = set()
 
 
 class DraggableDialogMixin(QDialog):
@@ -60,17 +63,30 @@ def prompt_unsaved_changes_close(
     Returns True if the dialog should proceed with closing (changes saved, discarded,
     or no unsaved changes). Returns False if close was canceled or save failed.
     """
+    dialog_id = id(dialog)
+    if dialog_id in _ACTIVE_CLOSE_PROMPTS:
+        if gui_closed__event.is_set():
+            event.accept()
+            return True
+        event.ignore()
+        return False
+
     if not has_unsaved_changes():
         event.accept()
         return True
 
-    result = QMessageBox.warning(
-        dialog,
-        TITLE,
-        tr('You have unsaved changes. Save before closing?'),
-        QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
-        QMessageBox.StandardButton.Save,
-    )
+    _ACTIVE_CLOSE_PROMPTS.add(dialog_id)
+    try:
+        result = QMessageBox.warning(
+            dialog,
+            TITLE,
+            tr('You have unsaved changes. Save before closing?'),
+            QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Save,
+        )
+    finally:
+        _ACTIVE_CLOSE_PROMPTS.discard(dialog_id)
+
     if result == QMessageBox.StandardButton.Save:
         if not save_on_close():
             event.ignore()

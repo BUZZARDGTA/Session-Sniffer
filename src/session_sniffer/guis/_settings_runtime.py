@@ -7,8 +7,10 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QMessageBox
+from shiboken6 import isValid
 
 from session_sniffer.background.cores import ensure_looky_core_running, wake_looky_core
+from session_sniffer.background.events import gui_closed__event
 from session_sniffer.background.tasks import retrigger_detections_scan
 from session_sniffer.capture.filters import build_capture_filters
 from session_sniffer.capture.pcap import validate_bpf_filter
@@ -197,7 +199,10 @@ def apply_runtime_settings_changes(
 
     busy_ctx = (
         loading_overlay_scope(dialog_parent, tr('Applying Settings\u2026'), tr('Updating runtime services and capture configuration\u2026'))
-        if dialog_parent is not None and dialog_parent.isVisible() and (theme_needs_apply or language_needs_apply or capture_will_restart or webserver_will_rebind)
+        if dialog_parent is not None
+        and isValid(dialog_parent)
+        and dialog_parent.isVisible()
+        and (theme_needs_apply or language_needs_apply or capture_will_restart or webserver_will_rebind)
         else nullcontext()
     )
     with busy_ctx:
@@ -234,14 +239,15 @@ def apply_runtime_settings_changes(
         elif Settings.webserver_enabled and webserver_credentials_changed:
             WebServer.update_auth_credentials(auth_username=Settings.webserver_username, auth_password=Settings.webserver_password)
 
-    if dialog_parent is not None:
+    if dialog_parent is not None and isValid(dialog_parent) and not gui_closed__event.is_set():
         if webserver_will_rebind and Settings.webserver_enabled:
             webserver_status = get_webserver_status()
             if not webserver_status.running and webserver_status.error_code is not None:
                 QMessageBox.warning(dialog_parent, TITLE, format_webserver_error(webserver_status))
             elif webserver_status.running and not is_loopback_ipv4(Settings.webserver_host):
                 _prompt_webserver_firewall_if_blocked(dialog_parent)
-        prompt_to_disable_gta5_relay_if_filtered(dialog_parent, context='settings')
+        if isValid(dialog_parent) and not gui_closed__event.is_set():
+            prompt_to_disable_gta5_relay_if_filtered(dialog_parent, context='settings')
 
     if new_values.get('userip_backup_frequency') != old_values.get('userip_backup_frequency') or new_values.get('userip_backup_retention_limit') != old_values.get(
         'userip_backup_retention_limit',

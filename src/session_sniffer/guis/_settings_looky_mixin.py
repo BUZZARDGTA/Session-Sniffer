@@ -368,7 +368,8 @@ class SettingsDialogLookyMixin(QDialog):
         """Stop Looky verification debounce and non-blockingly cancel any in-flight verify worker."""
         self._verify_generation += 1
         self._looky_verifying = False
-        self._verify_debounce.stop()
+        if isValid(self._verify_debounce):
+            self._verify_debounce.stop()
         if self._verify_worker is not None and self._verify_worker.isRunning():
             self._verify_worker.cancel(0)
         self._verify_worker = None
