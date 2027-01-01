@@ -222,17 +222,13 @@ class HotspotManagerWidget(QWidget):
             self._action_overlay = None
 
     @staticmethod
-    def _is_worker_running(worker: HotspotActionWorker | None) -> bool:
-        return worker is not None and worker.isRunning()
-
-    @staticmethod
     def _cancel_worker_nonblocking(worker: HotspotActionWorker | None) -> None:
         if worker is not None and worker.isRunning():
             worker.cancel(0)
 
     def _launch_action_worker(self, worker: HotspotActionWorker, *, overlay_title: str, status_message: str) -> None:
         """Show a loading overlay on this widget and start an explicit hotspot/ICS action worker."""
-        if self._cleaned_up or not isValid(self):
+        if self._cleaned_up or not isValid(self) or self._action_worker is not None:
             return
         self._refresh_generation += 1
         self._cancel_worker_nonblocking(self._active_worker)
@@ -645,7 +641,7 @@ class HotspotManagerWidget(QWidget):
 
     def _start_refresh_task(self) -> None:
         """Launch background task to refresh hotspot state, ICS state, and connected devices."""
-        if self._cleaned_up or not isValid(self) or self._is_worker_running(self._active_worker) or self._action_worker is not None:
+        if self._cleaned_up or not isValid(self) or self._active_worker is not None or self._action_worker is not None:
             return
         self._refresh_generation += 1
         generation = self._refresh_generation
@@ -863,7 +859,7 @@ class HotspotManagerWidget(QWidget):
 
     def _save_hotspot_credentials(self) -> None:
         """Validate and dispatch credential updates in background worker."""
-        if self._action_worker is not None and self._action_worker.isRunning():
+        if self._action_worker is not None:
             return
         ssid = self._ssid_input.text().strip()
         passphrase = self._password_input.text().strip()
@@ -888,7 +884,7 @@ class HotspotManagerWidget(QWidget):
 
     def _toggle_hotspot_state(self) -> None:
         """Start or stop the mobile hotspot."""
-        if self._action_worker is not None and self._action_worker.isRunning():
+        if self._action_worker is not None:
             return
         is_active = self._current_hotspot_info is not None and self._current_hotspot_info.operational_state == 'On'
         task = 'stop_hotspot' if is_active else 'start_hotspot'
@@ -901,7 +897,7 @@ class HotspotManagerWidget(QWidget):
 
     def _enable_sharing_action(self) -> None:
         """Enable Windows Internet Connection Sharing between selected adapters."""
-        if self._action_worker is not None and self._action_worker.isRunning():
+        if self._action_worker is not None:
             return
         public_name = self._public_combo.currentData()
         private_name = self._private_combo.currentData()
@@ -926,7 +922,7 @@ class HotspotManagerWidget(QWidget):
 
     def _disable_sharing_action(self) -> None:
         """Disable Internet Connection Sharing on all adapters."""
-        if self._action_worker is not None and self._action_worker.isRunning():
+        if self._action_worker is not None:
             return
         self._reset_sharing_button.setEnabled(False)
         self._status_bar_state = 'disabling_ics'
