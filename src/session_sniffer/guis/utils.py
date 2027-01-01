@@ -532,6 +532,11 @@ class ActiveDialogRegistry[K, V: QWidget]:
             return existing
         return None
 
+    def discard(self, key: K, dialog: V) -> None:
+        """Unregister *dialog* for *key* if it is still the active tracked instance."""
+        if self._dialogs.get(key) is dialog:
+            self._dialogs.pop(key, None)
+
     def focus(self, key: K) -> bool:
         """Focus the active dialog for *key* if one exists. Return True if focused, False otherwise."""
         existing = self.get(key)
@@ -563,7 +568,13 @@ class ActiveDialogRegistry[K, V: QWidget]:
         dialog = factory()
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self._dialogs[key] = dialog
-        dialog.destroyed.connect(lambda: self._dialogs.pop(key, None))
+        dialog_id = id(dialog)
+
+        def _on_destroyed(_obj: object = None) -> None:
+            if (tracked := self._dialogs.get(key)) is not None and id(tracked) == dialog_id:
+                self._dialogs.pop(key, None)
+
+        dialog.destroyed.connect(_on_destroyed)
         activate_window(dialog)
         return dialog
 

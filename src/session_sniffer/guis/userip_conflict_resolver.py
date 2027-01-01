@@ -456,10 +456,12 @@ class UserIPConflictResolverDialog(QDialog):
         if isValid(self._split_groups_tab):
             self._split_groups_tab.set_refreshing(refreshing=False)
 
-    @property
-    def is_refreshing(self) -> bool:
-        """Return `True` while an asynchronous conflict snapshot refresh is in progress."""
-        return self._refreshing
+    def request_relevant_tab_selection(self) -> None:
+        """Select the most relevant tab immediately, or defer until the active refresh completes."""
+        if self._refreshing:
+            self._auto_select_relevant_tab = True
+        else:
+            self.select_most_relevant_tab()
 
     def _stop_and_save_layout(self) -> None:
         if not self._closed and should_save_window_layout(self):
@@ -471,6 +473,8 @@ class UserIPConflictResolverDialog(QDialog):
         self._closed = True
         self._refresh_timer.stop()
         self._cancel_refresh_workers()
+        if self.testAttribute(Qt.WidgetAttribute.WA_DeleteOnClose):
+            _active_resolver_dialogs.discard('userip_conflict_resolver', self)
 
     @override
     def showEvent(self, event: QShowEvent) -> None:
@@ -991,5 +995,5 @@ def open_userip_conflict_resolver(focus_entry: str | None = None, *, focus_split
         dialog.focus_on_split_username(focus_split_username)
     elif focus_entry is not None:
         dialog.focus_on_entry(focus_entry)
-    elif not created and not dialog.is_refreshing:
-        dialog.select_most_relevant_tab()
+    elif not created:
+        dialog.request_relevant_tab_selection()
