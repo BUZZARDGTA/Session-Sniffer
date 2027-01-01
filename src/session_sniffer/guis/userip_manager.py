@@ -950,12 +950,13 @@ class UserIPDatabasesManager(UserIPEntriesOperationsMixin, UserIPImportExportMix
             gui_state.save()
         self._closed = True
         self._cancel_stats_worker()
-        self._fs_watcher.stop()
+        if isValid(self._fs_watcher):
+            self._fs_watcher.stop()
 
     @override
     def keyPressEvent(self, a0: QKeyEvent) -> None:
-        """Route Escape through `close()` so unsaved-changes prompts and layout persistence run."""
-        if a0.key() == Qt.Key.Key_Escape:
+        """Route Cancel/Escape through `close()` so unsaved-changes prompts and layout persistence run."""
+        if a0.matches(QKeySequence.StandardKey.Cancel):
             a0.accept()
             self.close()
             return
@@ -966,7 +967,7 @@ class UserIPDatabasesManager(UserIPEntriesOperationsMixin, UserIPImportExportMix
         """Persist layout, stop watchers/workers, and schedule deletion when dismissed."""
         self._stop_and_save_layout()
         super().done(result)
-        if self.testAttribute(Qt.WidgetAttribute.WA_DeleteOnClose):
+        if isValid(self) and self.testAttribute(Qt.WidgetAttribute.WA_DeleteOnClose):
             self.deleteLater()
 
     @override
