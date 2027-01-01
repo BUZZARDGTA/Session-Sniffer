@@ -78,13 +78,14 @@ class SettingsDialogDiscordMixin(QDialog):
     """Discord tab helpers — server webhook group and related actions.
 
     Expects these attributes on the concrete class:
-        `_widgets`, `_labels`, `_old_values`, `_pending_webhook_message_ids_reset`
+        `_widgets`, `_labels`, `_old_values`, `_pending_webhook_message_ids_reset`, `_cancel_discord_test`
     """
 
     _widgets: dict[str, QWidget]
     _labels: dict[str, QLabel]
     _old_values: dict[str, bool | str | int | float | tuple[str, ...] | None]
     _pending_webhook_message_ids_reset: bool
+    _cancel_discord_test: Callable[[], None] | None
 
     def _build_discord_webhook_group(
         self,
@@ -251,21 +252,31 @@ class SettingsDialogDiscordMixin(QDialog):
         self._pending_webhook_message_ids_reset = True
         QMessageBox.information(self, TITLE, tr('Stored Discord message IDs will be cleared when you click Save.'))
 
+    def _cancel_discord_test_worker(self) -> None:
+        """Cancel any in-flight Discord webhook test and dismiss its loading overlay."""
+        cancel_fn = self._cancel_discord_test
+        self._cancel_discord_test = None
+        if cancel_fn is not None:
+            cancel_fn()
+
     def _test_webhook(self, url_widget: QLineEdit) -> None:
         """Send a test message asynchronously to the URL currently in the URL widget."""
+        if self._cancel_discord_test is not None:
+            return
         url = url_widget.text().strip()
         if not url:
             QMessageBox.warning(self, TITLE, tr('Please enter a Discord webhook URL first.'))
             return
 
         def _on_done(result: tuple[bool, str]) -> None:
+            self._cancel_discord_test = None
             success, message = result
             if success:
                 QMessageBox.information(self, TITLE, message)
             else:
                 QMessageBox.critical(self, TITLE, message)
 
-        run_async_with_loading(
+        self._cancel_discord_test = run_async_with_loading(
             self,
             tr('Testing Discord Webhook…'),
             tr('Sending test message to Discord…'),

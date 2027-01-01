@@ -140,6 +140,7 @@ class SettingsDialog(
         self._tab_pages: dict[str, QWidget] = {}
         self._changed_settings: set[str] = set()
         self._saved = self._loading_settings = self._pending_webhook_message_ids_reset = False
+        self._cancel_discord_test: Callable[[], None] | None = None
         self._process_values_overridden = self._awaiting_initial_process_baseline = False
         self._manual_gui_language: str = normalize_language_code(Settings.gui_language) or 'en'
         initial_looky_key = (Settings.looky_api_key or '').strip()
@@ -249,12 +250,13 @@ class SettingsDialog(
 
     @override
     def _cancel_background_workers(self) -> None:
-        """Cancel any in-flight tab background workers (Web Server probes, Process Selector scan, and Looky verification)."""
+        """Cancel any in-flight tab background workers (Web Server probes, Process Selector scan, Looky verify, and Discord test)."""
         self._webserver_section.cancel_pending_probes()
         process_selector = self._widgets.get('capture_filter_process_pid')
         if isinstance(process_selector, ProcessSelectorWidget):
             process_selector.cancel_pending_scan()
         self._cancel_looky_verify_worker()
+        self._cancel_discord_test_worker()
 
     def _ensure_tab_built(self, category: str) -> bool:
         """Lazily construct, wire, and populate *category* on first visit; return `True` if newly built."""
