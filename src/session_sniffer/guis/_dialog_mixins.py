@@ -6,7 +6,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QMessageBox, QPushButton, QWidget
 
-from session_sniffer.background.events import gui_closed__event
 from session_sniffer.constants.standalone import TITLE
 from session_sniffer.guis.stylesheets import DIALOG_DANGER_BUTTON_STYLESHEET, DIALOG_PRIMARY_BUTTON_STYLESHEET
 from session_sniffer.guis.theming import themed_text_qcolor
@@ -65,9 +64,6 @@ def prompt_unsaved_changes_close(
     """
     dialog_id = id(dialog)
     if dialog_id in _ACTIVE_CLOSE_PROMPTS:
-        if gui_closed__event.is_set():
-            event.accept()
-            return True
         event.ignore()
         return False
 
