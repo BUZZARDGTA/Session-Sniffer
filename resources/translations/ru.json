@@ -1300,7 +1300,7 @@
     "Importing from ZIP…": "Импорт из ZIP…",
     "Import…": "Импорт…",
     "Impossible to keep Maxmind's GeoLite2 IP to Country, City and ASN resolutions feature up-to-date.": "Невозможно поддерживать в актуальном состоянии функцию определения страны, города и ASN по IP через базы MaxMind GeoLite2.",
-    "In the Sharing section, select your internet source as Public and the Ethernet adapter as Private, then click Enable Sharing.": "В разделе Раздача доступа выберите источник Интернета как Публичный, а адаптер Ethernet как Приватный, затем нажмите Включить общий доступ.",
+    "In the Sharing section, select your internet source as Public and the Ethernet adapter as Private, then click Enable Sharing.": "В разделе Общий доступ выберите источник Интернета как Публичный, а адаптер Ethernet как Приватный, затем нажмите Включить общий доступ.",
     "In-game usernames seen for this player across all recorded sessions, ordered from most recent to oldest seen (left to right).": "Внутриигровые имена пользователей этого игрока за все записанные сессии в порядке от самых новых к самым старым (слева направо).",
     "Inactive": "Неактивно",
     "Include": "Включить",
