@@ -300,6 +300,7 @@ class DeferredLogTabMixin:
     def _purge_file_with_paused_watcher(self, *, item_label: str) -> str | None:
         """Confirm and purge `self._file_path` while cancelling in-flight loads and suspending the watcher."""
         paused_watcher = False
+        purged_message: str | None = None
 
         def _on_confirmed() -> None:
             nonlocal paused_watcher
@@ -307,10 +308,13 @@ class DeferredLogTabMixin:
             self.pause_watching_for_write()
 
         try:
-            return purge_log_file(cast('QWidget', self), self._file_path, item_label=item_label, on_confirmed=_on_confirmed)
+            purged_message = purge_log_file(cast('QWidget', self), self._file_path, item_label=item_label, on_confirmed=_on_confirmed)
+            return purged_message
         finally:
             if paused_watcher and isValid(cast('QWidget', self)):
                 self.resume_watching_after_write()
+                if purged_message is None and not self._watching_stopped:
+                    self.load_data()
 
     def _begin_async_load(self) -> int | None:
         """Start a new load generation, sync purge state, and return the generation or `None` when missing."""
@@ -726,7 +730,7 @@ def purge_log_file(
         confirm_text,
         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
     )
-    if reply != QMessageBox.StandardButton.Yes:
+    if reply != QMessageBox.StandardButton.Yes or not isValid(parent):
         return None
     if on_confirmed is not None:
         on_confirmed()
@@ -742,7 +746,8 @@ def purge_log_file(
             else backup_and_truncate_log_file(file_path)
         )
     except OSError as e:
-        QMessageBox.warning(parent, TITLE, tr('Failed to purge {filename}:\n{error}', filename=file_path.name, error=e))
+        if isValid(parent):
+            QMessageBox.warning(parent, TITLE, tr('Failed to purge {filename}:\n{error}', filename=file_path.name, error=e))
         return None
     if bak:
         return tr('Purged {filename}.\nBackup saved to {backup}', filename=file_path.name, backup=bak.name)
