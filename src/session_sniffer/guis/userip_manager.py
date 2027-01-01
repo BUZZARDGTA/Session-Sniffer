@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, override
 
 from PySide6.QtCore import QModelIndex, QSignalBlocker, QSize, Qt, QTimer, QUrl
-from PySide6.QtGui import QAction, QCloseEvent, QColor, QDesktopServices, QIcon, QKeySequence, QResizeEvent, QShortcut, QShowEvent, QStandardItemModel
+from PySide6.QtGui import QAction, QCloseEvent, QColor, QDesktopServices, QIcon, QKeyEvent, QKeySequence, QResizeEvent, QShortcut, QShowEvent, QStandardItemModel
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
 from session_sniffer.constants.local import USERIP_DATABASES_DIR_PATH
 from session_sniffer.constants.standalone import TITLE
@@ -58,12 +59,7 @@ from session_sniffer.guis.userip_manager_helpers import (
 from session_sniffer.guis.userip_manager_import_export_mixin import UserIPImportExportMixin
 from session_sniffer.guis.userip_manager_settings_mixin import SettingsPanelMixin
 from session_sniffer.guis.userip_manager_tree_ops import TreeOperationsMixin, UserIPDatabaseTreeDelegate, UserIPDatabaseTreeSortProxy
-from session_sniffer.guis.utils import (
-    apply_search_icon,
-    resize_window_for_screen,
-    scale_by_ui,
-    set_dialog_window_flags,
-)
+from session_sniffer.guis.utils import apply_search_icon, resize_window_for_screen, scale_by_ui, set_dialog_window_flags
 from session_sniffer.guis.window_layout import (
     apply_maximize_on_show,
     capture_window_geometry,
@@ -157,14 +153,7 @@ def _save_userip_manager_sort_state(*, group_accounts: bool, sort_column: int, s
     gui_state.save()
 
 
-class UserIPDatabasesManager(
-    UserIPEntriesOperationsMixin,
-    UserIPImportExportMixin,
-    EntriesContextMenuMixin,
-    SettingsPanelMixin,
-    TreeOperationsMixin,
-    QDialog,
-):
+class UserIPDatabasesManager(UserIPEntriesOperationsMixin, UserIPImportExportMixin, EntriesContextMenuMixin, SettingsPanelMixin, TreeOperationsMixin, QDialog):
     """Non-modal dialog for managing UserIP database files and their entries."""
 
     _state_loaded_from_disk: ClassVar[bool] = False
@@ -935,25 +924,8 @@ class UserIPDatabasesManager(
         self._save_database()
         return not self._dirty
 
-    @override
-    def done(self, result: int) -> None:
-        """Stop watchers and cancel in-flight stats refresh when the dialog is dismissed (e.g. via Escape)."""
-        self._closed = True
-        self._cancel_stats_worker()
-        self._fs_watcher.stop()
-        super().done(result)
-
-    @override
-    def closeEvent(self, event: QCloseEvent) -> None:
-        """Prompt to save unsaved changes and persist window layout on close."""
-        if not prompt_unsaved_changes_close(self, self._has_unsaved_changes_for_close, self._save_on_close, event):
-            return
-
-        self._closed = True
-        self._cancel_stats_worker()
-        self._fs_watcher.stop()
-        super().closeEvent(event)
-        if event.isAccepted() and should_save_window_layout(self):
+    def _stop_and_save_layout(self) -> None:
+        if not self._closed and isValid(self) and should_save_window_layout(self):
             gui_state = GUIState.load()
             win_state = gui_state.ensure_window('userip_manager')
             capture_window_geometry(win_state, self)
@@ -968,13 +940,43 @@ class UserIPDatabasesManager(
             UserIPDatabasesManager._state_loaded_from_disk = True
             UserIPDatabasesManager._cached_geometry, UserIPDatabasesManager._cached_maximized = win_state.geometry, win_state.maximized
             UserIPDatabasesManager._cached_splitter = win_state.splitter
-            UserIPDatabasesManager._cached_column_widths = table_state.column_widths if table_state is not None else None
-            UserIPDatabasesManager._cached_column_order = table_state.column_order if table_state is not None else None
+            UserIPDatabasesManager._cached_column_widths, UserIPDatabasesManager._cached_column_order = (
+                (table_state.column_widths, table_state.column_order) if table_state is not None else (None, None)
+            )
             UserIPDatabasesManager._cached_group_accounts, UserIPDatabasesManager._cached_settings_panel_expanded = (
                 gui_state.userip_manager.group_accounts,
                 gui_state.userip_manager.settings_panel_expanded,
             )
             gui_state.save()
+        self._closed = True
+        self._cancel_stats_worker()
+        self._fs_watcher.stop()
+
+    @override
+    def keyPressEvent(self, a0: QKeyEvent) -> None:
+        """Route Escape through `close()` so unsaved-changes prompts and layout persistence run."""
+        if a0.key() == Qt.Key.Key_Escape:
+            a0.accept()
+            self.close()
+            return
+        super().keyPressEvent(a0)
+
+    @override
+    def done(self, result: int) -> None:
+        """Persist layout, stop watchers/workers, and schedule deletion when dismissed."""
+        self._stop_and_save_layout()
+        super().done(result)
+        if self.testAttribute(Qt.WidgetAttribute.WA_DeleteOnClose):
+            self.deleteLater()
+
+    @override
+    def closeEvent(self, event: QCloseEvent) -> None:
+        """Prompt to save unsaved changes and persist window layout on close."""
+        if not prompt_unsaved_changes_close(self, self._has_unsaved_changes_for_close, self._save_on_close, event):
+            return
+        self._stop_and_save_layout()
+        if isValid(self):
+            super().closeEvent(event)
 
     @override
     def showEvent(self, a0: QShowEvent) -> None:
