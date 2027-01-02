@@ -80,13 +80,13 @@ class HotspotManagerWidget(QWidget):
         self.setStyleSheet('QWidget#HotspotManagerWidget { background: transparent; background-color: transparent; }')
 
         self._current_hotspot_info: HotspotInfo | None = None
+        self._is_admin: bool = is_admin()
         self._hotspot_is_available = self._hotspot_pending_refresh = self._ics_loaded = self._ics_active = self._ics_pending_refresh = False
         self._current_devices: list[ConnectedDevice] = []
         self._status_bar_state: str = 'ready'
         self._status_bar_ics_adapters: tuple[str, str] = ('', '')
         self._last_action_result: HotspotActionResult | None = None
-        self._is_password_revealed: bool = False
-        self._cleaned_up: bool = False
+        self._is_password_revealed = self._cleaned_up = False
         self._refresh_generation = self._action_generation = 0
         self._action_task_name: str = ''
         self._active_worker: HotspotActionWorker | None = None
@@ -156,7 +156,7 @@ class HotspotManagerWidget(QWidget):
             self._apply_hotspot_availability(is_available=None)
 
         self._bridge_title_label.setText(tr('Sharing / Bridge'))
-        self._bridge_status_badge.setText(tr('Loading...') if not self._ics_loaded else (tr('ACTIVE') if self._ics_active else tr('OFF')))
+        self._sync_ics_ui(update_buttons=False)
         self._public_label.setText(tr('Public adapter (internet source)'))
         self._private_label.setText(tr('Private adapter (to console/device)'))
         self._show_all_adapters_checkbox.setText(tr('Show all adapters'))
@@ -298,7 +298,7 @@ class HotspotManagerWidget(QWidget):
 
         layout.addStretch()
 
-        if not is_admin():
+        if not self._is_admin:
             admin_badge = QLabel()
             admin_badge.setStyleSheet(
                 themed_qss(
@@ -818,6 +818,24 @@ class HotspotManagerWidget(QWidget):
             self._table.setItem(row, 3, QTableWidgetItem(device.vendor_name or tr('Unknown')))
             self._table.setItem(row, 4, QTableWidgetItem(device.connection_type))
 
+    def _sync_ics_ui(self, *, update_buttons: bool = True) -> None:
+        """Update ICS status badge text/style/tooltip and optionally synchronize action buttons."""
+        if not self._ics_loaded:
+            text, style, tip = tr('Loading...'), HOTSPOT_BADGE_INACTIVE_STYLESHEET, ''
+        elif self._ics_active:
+            text, style, tip = tr('ACTIVE'), HOTSPOT_BADGE_ACTIVE_STYLESHEET, ''
+        elif not self._is_admin:
+            text, style, tip = tr('Unknown'), HOTSPOT_BADGE_INACTIVE_STYLESHEET, self._admin_badge.toolTip() if self._admin_badge is not None else ''
+        else:
+            text, style, tip = tr('OFF'), HOTSPOT_BADGE_INACTIVE_STYLESHEET, ''
+        self._bridge_status_badge.setText(text)
+        self._bridge_status_badge.setStyleSheet(style)
+        self._bridge_status_badge.setToolTip(tip)
+        if update_buttons:
+            ready = self._ics_loaded and not self._ics_pending_refresh
+            self._enable_sharing_button.setEnabled(ready and (not self._ics_active or not self._is_admin))
+            self._reset_sharing_button.setEnabled(ready and (self._ics_active or not self._is_admin))
+
     def _on_ics_status_ready(self, status_object: object) -> None:
         """Handle updated ICS status received from worker thread."""
         if not isinstance(status_object, tuple):
@@ -830,17 +848,7 @@ class HotspotManagerWidget(QWidget):
         self._ics_pending_refresh = False
         self._ics_loaded = True
         self._ics_active = is_active
-
-        if is_active:
-            self._bridge_status_badge.setText(tr('ACTIVE'))
-            self._bridge_status_badge.setStyleSheet(HOTSPOT_BADGE_ACTIVE_STYLESHEET)
-            self._enable_sharing_button.setEnabled(False)
-            self._reset_sharing_button.setEnabled(True)
-        else:
-            self._bridge_status_badge.setText(tr('OFF'))
-            self._bridge_status_badge.setStyleSheet(HOTSPOT_BADGE_INACTIVE_STYLESHEET)
-            self._enable_sharing_button.setEnabled(True)
-            self._reset_sharing_button.setEnabled(False)
+        self._sync_ics_ui()
 
         if bool(public_adapter):
             idx = self._public_combo.findData(public_adapter)
@@ -943,8 +951,7 @@ class HotspotManagerWidget(QWidget):
         in_transition = self._current_hotspot_info is not None and self._current_hotspot_info.operational_state == 'InTransition'
         self._save_hotspot_button.setEnabled(hotspot_available)
         self._toggle_hotspot_button.setEnabled(hotspot_available and not self._hotspot_pending_refresh and not in_transition)
-        self._enable_sharing_button.setEnabled(not self._ics_pending_refresh and self._ics_loaded and not self._ics_active)
-        self._reset_sharing_button.setEnabled(not self._ics_pending_refresh and self._ics_loaded and self._ics_active)
+        self._sync_ics_ui()
         self._status_bar_state = 'action_result'
         self._last_action_result = result
         self._update_status_bar_label()
