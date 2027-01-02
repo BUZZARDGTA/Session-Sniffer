@@ -464,16 +464,17 @@ class UserIPConflictResolverDialog(QDialog):
             self.select_most_relevant_tab()
 
     def _stop_and_save_layout(self) -> None:
-        if not self._closed and should_save_window_layout(self):
+        if not self._closed and isValid(self) and should_save_window_layout(self):
             gui_state = GUIState.load()
             if save_window_layout(self, 'userip_conflict_resolver', gui_state=gui_state) is not None:
                 save_table_layout('userip_conflicts', self._column_layout, gui_state=gui_state)
                 self._split_groups_tab.save_column_layout(gui_state)
                 gui_state.save()
         self._closed = True
-        self._refresh_timer.stop()
+        if isValid(self._refresh_timer):
+            self._refresh_timer.stop()
         self._cancel_refresh_workers()
-        if self.testAttribute(Qt.WidgetAttribute.WA_DeleteOnClose):
+        if isValid(self) and self.testAttribute(Qt.WidgetAttribute.WA_DeleteOnClose):
             _active_resolver_dialogs.discard('userip_conflict_resolver', self)
 
     @override
@@ -482,8 +483,7 @@ class UserIPConflictResolverDialog(QDialog):
         super().showEvent(event)
         apply_maximize_on_show(self)
         if self._closed:
-            self._closed = False
-            self._auto_select_relevant_tab = True
+            self._closed, self._auto_select_relevant_tab = False, True
             self._refresh_timer.start()
             self._refresh()
 
@@ -492,14 +492,15 @@ class UserIPConflictResolverDialog(QDialog):
         """Persist layouts, stop polling/workers, and schedule deletion when dismissed (e.g. via Escape)."""
         self._stop_and_save_layout()
         super().done(result)
-        if self.testAttribute(Qt.WidgetAttribute.WA_DeleteOnClose):
+        if isValid(self) and self.testAttribute(Qt.WidgetAttribute.WA_DeleteOnClose):
             self.deleteLater()
 
     @override
     def closeEvent(self, event: QCloseEvent) -> None:
         """Stop auto-refresh and persist window geometry and tree column layouts on close."""
         self._stop_and_save_layout()
-        super().closeEvent(event)
+        if isValid(self):
+            super().closeEvent(event)
 
     def _retranslate(self) -> None:
         """Refresh dialog title, tab titles, tree headers, buttons, and dynamic summaries on language change."""
