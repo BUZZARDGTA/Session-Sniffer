@@ -255,7 +255,7 @@ class SessionsLogTab(QWidget):
         elif not self._multi_selected and self._selected_path is not None and self._selected_path.is_file():
             self._apply_file_selection(self._selected_path)
         elif not self._multi_selected and self._selected_path is not None and self._selected_path.is_dir():
-            self._apply_folder_selection(self._selected_path)
+            self._apply_folder_selection(self._selected_path, compute_stats=not self._load_requested)
         else:
             self._reset_selection_display()
 
@@ -282,7 +282,7 @@ class SessionsLogTab(QWidget):
             elif self._selected_path is not None and self._selected_path.is_file():
                 self._apply_file_selection(self._selected_path, preserve_scroll=True)
             elif self._selected_path is not None and self._selected_path.is_dir():
-                self._apply_folder_selection(self._selected_path)
+                self._apply_folder_selection(self._selected_path, compute_stats=False)
             elif self._selected_path is not None:
                 self._clear_tree_selection()
 
@@ -528,17 +528,17 @@ class SessionsLogTab(QWidget):
         self._open_location_button.setText(f" {tr('Open File Location')}")
         self._open_file_button.setEnabled(file_path.is_file())
 
-    def _apply_folder_selection(self, folder_path: Path) -> None:
+    def _apply_folder_selection(self, folder_path: Path, *, compute_stats: bool = True) -> None:
         """Select *folder_path*, display its folder summary, and update folder action buttons."""
-        self._selected_path = folder_path
+        self._selected_path, self._current_file = folder_path, None
         self._file_watcher.stop()
-        self._current_file = None
         self._set_viewer_content('', tr(_SINGLE_FILE_VIEWER_PLACEHOLDER))
-        total_size, file_count = count_json_files_and_size(folder_path)
-        self._file_info_label.setText(tr_plural(
-            '{name}  (folder)  |  {size}  |  {count} json file', '{name}  (folder)  |  {size}  |  {count} json files',
-            file_count, name=folder_path.name, size=human_readable_size(total_size),
-        ))
+        if compute_stats:
+            total_size, file_count = count_json_files_and_size(folder_path)
+            self._file_info_label.setText(tr_plural(
+                '{name}  (folder)  |  {size}  |  {count} json file', '{name}  (folder)  |  {size}  |  {count} json files',
+                file_count, name=folder_path.name, size=human_readable_size(total_size),
+            ))
         self._match_label.setText('')
         self._delete_button.setText(f" {tr('Delete Folder')}")
         self._delete_button.setToolTip(tr('Delete the currently selected folder and all its contents'))
