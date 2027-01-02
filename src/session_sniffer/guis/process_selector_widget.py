@@ -603,6 +603,7 @@ class ProcessSelectorWidget(QWidget):
                     and self._selected_name is not None
                 ):
                     stashed_target = (self._selected_pid, self._selected_name)
+                    self.cancel_pending_scan()
                     self.set_value(self._selected_pid, self._selected_name)
                     if self.value() <= 0:
                         self._stashed_untracked_target = stashed_target
@@ -614,6 +615,7 @@ class ProcessSelectorWidget(QWidget):
                 ):
                     stashed_pid, stashed_name = self._stashed_untracked_target
                     self._stashed_untracked_target = None
+                    self.cancel_pending_scan()
                     self.set_value(stashed_pid, stashed_name)
                     return
             else:
@@ -628,6 +630,7 @@ class ProcessSelectorWidget(QWidget):
                     ):
                         stashed_pid, stashed_name = self._stashed_untracked_target
                         self._stashed_untracked_target = None
+                        self.cancel_pending_scan()
                         self.set_value(stashed_pid, stashed_name)
                         return
                     if self._selected_name is not None:
@@ -656,7 +659,8 @@ class ProcessSelectorWidget(QWidget):
 
     def _on_sniff_all_traffic_clicked(self) -> None:
         """Clear process selection so capture includes traffic from every process."""
-        self._user_interacted = True
+        if self._specific_process_requested or self._selected_pid > 0 or self._selected_name is not None:
+            self._user_interacted = True
         self._stashed_untracked_target = None
         self._specific_process_requested = False
         self._selected_name = None
@@ -665,7 +669,8 @@ class ProcessSelectorWidget(QWidget):
 
     def _on_specific_process_clicked(self) -> None:
         """Enable process-specific capture controls without opening the advanced picker."""
-        self._user_interacted = True
+        if not self._specific_process_requested:
+            self._user_interacted = True
         self._specific_process_requested = True
         self.sync_scope_state()
         if self._last_scan_monotonic <= 0.0 or (time.monotonic() - self._last_scan_monotonic) >= _POPUP_REFRESH_TTL_SECONDS:
