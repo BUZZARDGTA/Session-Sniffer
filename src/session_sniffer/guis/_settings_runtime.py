@@ -282,7 +282,12 @@ def _prompt_webserver_firewall_if_blocked(dialog_parent: QWidget) -> None:
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.Yes,
         )
-        if reply == QMessageBox.StandardButton.Yes and not allow_webserver_firewall_port(port, local_ip=target_ip):
+        if (
+            reply == QMessageBox.StandardButton.Yes
+            and not allow_webserver_firewall_port(port, local_ip=target_ip)
+            and isValid(dialog_parent)
+            and not gui_closed__event.is_set()
+        ):
             QMessageBox.warning(dialog_parent, TITLE, format_webserver_firewall_failure(port))
     elif fw_status in ('explicitly_blocked', 'block_all_inbound'):
         QMessageBox.warning(dialog_parent, TITLE, format_webserver_firewall_warning(fw_status, port))

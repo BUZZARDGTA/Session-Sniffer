@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, override
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QMessageBox, QPushButton, QWidget
+from shiboken6 import isValid
 
 from session_sniffer.constants.standalone import TITLE
 from session_sniffer.guis.stylesheets import DIALOG_DANGER_BUTTON_STYLESHEET, DIALOG_PRIMARY_BUTTON_STYLESHEET
@@ -80,16 +81,19 @@ def prompt_unsaved_changes_close(
             QMessageBox.StandardButton.Save | QMessageBox.StandardButton.Discard | QMessageBox.StandardButton.Cancel,
             QMessageBox.StandardButton.Save,
         )
-    finally:
-        _ACTIVE_CLOSE_PROMPTS.discard(dialog_id)
-
-    if result == QMessageBox.StandardButton.Save:
-        if not save_on_close():
+        if not isValid(dialog):
             event.ignore()
             return False
-    elif result == QMessageBox.StandardButton.Cancel:
-        event.ignore()
-        return False
+
+        if result == QMessageBox.StandardButton.Save:
+            if not save_on_close() or not isValid(dialog):
+                event.ignore()
+                return False
+        elif result == QMessageBox.StandardButton.Cancel:
+            event.ignore()
+            return False
+    finally:
+        _ACTIVE_CLOSE_PROMPTS.discard(dialog_id)
 
     event.accept()
     return True
@@ -113,7 +117,7 @@ class UnsavedChangesMixin(QDialog):
     def done(self, result: int) -> None:
         """Finish the dialog and schedule deletion when `WA_DeleteOnClose` is set."""
         super().done(result)
-        if self.testAttribute(Qt.WidgetAttribute.WA_DeleteOnClose):
+        if isValid(self) and self.testAttribute(Qt.WidgetAttribute.WA_DeleteOnClose):
             self.deleteLater()
 
     @override
